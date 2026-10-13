@@ -175,23 +175,24 @@ export const LIFI_LIMITS = [
 ] as const;
 
 /**
- * LI.FI allowlists (decisions [O7], [O13], [L1], [L14]): exactly what the bot's own policy needs for the steered
- * quotes recorded in `fixtures/lifi-quotes-2026-10-13.json` (`steered-*`), every entry on Base (the only source chain)
- * and justified by one of them (`allowlists.test.ts`: a tool name, `transactionRequest.to`, an approval address or an
- * address decoded from the calldata). Nothing is widened automatically: a new tool is decoded in the guard
- * (`src/lifi/calldata.ts`) first, then added here after review (RUNBOOK 10.12, `lifi-probe`).
+ * LI.FI allowlists (decisions [O7], [O13], [L14]; `okx` dropped by the operator, [L15]): exactly what the bot's own
+ * policy needs to pass the steered LayerSwap and GasZip quotes recorded in
+ * `fixtures/lifi-quotes-2026-10-13.json` (`steered-*`), every entry on Base (the only source chain) and justified by
+ * one of them (`allowlists.test.ts`: a tool name, `transactionRequest.to`, an approval address or an address decoded
+ * from the calldata). Nothing is widened automatically: a new tool is decoded in the guard (`src/lifi/calldata.ts`)
+ * first, then added here after review (RUNBOOK 10.12, `lifi-probe`).
  *
- * With these tools the lifi client requests `allowBridges=layerswap,gasZipBridge&allowExchanges=okx` ([L14]: the
- * allowlisted tools the guard decodes). `okx` stays allowlisted per [O13]/[L1] but nothing depends on it: its steered
- * Base USDC 25 -> Base ETH quote is a permanent rejection (the guard's 1-wei minReturn check), so same-chain
- * USDC -> ETH on Base stays deferred.
+ * With these tools the lifi client requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none` ([L14]: the
+ * allowlisted tools the guard decodes, `none` for no exchange). That combination was recorded live (read-only) on
+ * 2026-10-13 returning LayerSwap for Base USDC 5 and 8.6 -> Arbitrum ETH and Base ETH 0.0034 -> Arbitrum ETH. `okx`
+ * was removed because with it (`allowExchanges=okx`) the Base USDC 5 class routed through an okx swap plus GasZip, a
+ * step the guard always rejects (its 1-wei minReturn check, [L1]), so a USDC refill would have stalled on a quote the
+ * bot never signs; same-chain USDC -> ETH on Base stays deferred.
  *
  * - Tools: `feeCollection` (LI.FI's fee step in every quote), `layerswap` (Base ETH 0.002 and Base USDC 5 to Arbitrum
- *   ETH), `gasZipBridge` (Base ETH 0.001 to Arbitrum ETH), `okx` (Base USDC 25 to Base ETH, the [L1] pin). `nordstern`
- *   and `relaydepository` stay out: the guard cannot decode them.
+ *   ETH), `gasZipBridge` (Base ETH 0.001 to Arbitrum ETH). `okx`, `nordstern` and `relaydepository` stay out.
  * - Targets and spenders: the LI.FI Diamond, every steered quote's `transactionRequest.to` and approval address.
- * - Swap contracts (`SwapData.callTo`/`approveTo`): LI.FI's fee collector, the fee step of every quote, and the okx
- *   router and approval proxy the okx quote's swap step names.
+ * - Swap contracts (`SwapData.callTo`/`approveTo`): LI.FI's fee collector, the fee step of every quote.
  * - Fee recipients: LI.FI's fee wallet, the payee of the fee forwarder in every steered quote's calldata. An
  *   observation from the fixture: verify it with LI.FI before launch (`src/lifi/README.md`, decisions [L41]).
  * - LayerSwap depositories: the depository the steered LayerSwap quotes (ETH and USDC input alike) pay. Verify it
@@ -199,20 +200,14 @@ export const LIFI_LIMITS = [
  */
 export const LIFI_DIAMOND = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
 export const LIFI_FEE_COLLECTOR = "0xCE40449B773a3E6E5e769ADb4e567179d4828cbd";
-export const OKX_ROUTER = "0x67d03631FE51B741C0C00c4E16eb662AC84381df";
-export const OKX_APPROVAL_PROXY = "0x57df6092665eb6058DE53939612413ff4B09114E";
 export const LIFI_FEE_WALLET = "0xC06ebbefD94032B85424D51906e2A335EFAe264B";
 export const LAYERSWAP_DEPOSITORY = "0x2Fc617E933a52713247CE25730f6695920B3befe";
 
 export const LIFI_ALLOWLISTS = {
-  allowedTools: ["feeCollection", "layerswap", "gasZipBridge", "okx"],
+  allowedTools: ["feeCollection", "layerswap", "gasZipBridge"],
   allowedTargets: [{ chainId: FOREIGN_CHAIN_ID, address: LIFI_DIAMOND }],
   allowedSpenders: [{ chainId: FOREIGN_CHAIN_ID, address: LIFI_DIAMOND }],
-  allowedSwapContracts: [
-    { chainId: FOREIGN_CHAIN_ID, address: LIFI_FEE_COLLECTOR },
-    { chainId: FOREIGN_CHAIN_ID, address: OKX_ROUTER },
-    { chainId: FOREIGN_CHAIN_ID, address: OKX_APPROVAL_PROXY },
-  ],
+  allowedSwapContracts: [{ chainId: FOREIGN_CHAIN_ID, address: LIFI_FEE_COLLECTOR }],
   feeRecipients: [{ chainId: FOREIGN_CHAIN_ID, address: LIFI_FEE_WALLET }],
   layerSwapDepositories: [{ chainId: FOREIGN_CHAIN_ID, address: LAYERSWAP_DEPOSITORY }],
 } as const;

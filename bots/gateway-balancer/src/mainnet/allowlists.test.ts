@@ -17,8 +17,8 @@ import { LIFI_ALLOWLISTS, USDC_BASE } from "./parameters";
 /**
  * The generated `lifi` allowlists against the steered LI.FI quotes recorded on 2026-10-13 (decisions [O7], [O13],
  * [L9], [L14]): every entry has evidence in a steered quote and is needed by one, every steered LayerSwap and GasZip
- * quote passes the bot's own policy, the okx one is a permanent rejection ([L1]), the unsteered ones are rejected.
- * `okx` stays allowlisted per [O13]/[L1]; nothing depends on it ([L14]).
+ * quote passes the bot's own policy, the okx one is a permanent rejection, the unsteered ones are rejected. `okx` is
+ * not allowlisted (decisions [L15], which supersedes [O13]'s tool list and [L1]'s single-violation pin).
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,8 +52,6 @@ const COMBINED = JSON.parse(readFileSync(join(FIXTURES, "lifi-quotes-2026-10-13.
 const STEERED = Object.keys(COMBINED.quotes).filter((name) => name.startsWith("steered-"));
 const UNSTEERED = { nordstern: "base-usdc-5-to-base-eth", relaydepository: "base-usdc-5-to-arbitrum-eth" } as const;
 const OKX_PIN = "steered-base-usdc-25-to-base-eth";
-/** The okx quote's single violation ([L1]): LI.FI's own minReturnAmount is 1 wei under its toAmountMin. */
-const MINIMUM_OUTPUT = /^calldata: .*minReturnAmount 9841507243397005 is under 9841507243397006$/;
 /** Every URL the client requested through `parse`, in order. */
 const REQUESTED: URL[] = [];
 
@@ -231,10 +229,10 @@ describe("recorded steered LI.FI quotes ([L9])", () => {
   });
 });
 
-describe("generated LI.FI allowlists ([O7], [O13])", () => {
+describe("generated LI.FI allowlists ([O7], [O13], [L15])", () => {
   it("are exactly the reviewed lists, all on Base", () => {
     const { lifi } = generated();
-    expect(lifi.allowedTools).toEqual(["feeCollection", "layerswap", "gasZipBridge", "okx"]);
+    expect(lifi.allowedTools).toEqual(["feeCollection", "layerswap", "gasZipBridge"]);
     for (const key of [
       "allowedTargets",
       "allowedSpenders",
@@ -248,12 +246,8 @@ describe("generated LI.FI allowlists ([O7], [O13])", () => {
     expect(lifi.allowedTargets.map((e) => e.address)).toEqual(["0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"]);
     expect(lifi.allowedSpenders.map((e) => e.address)).toEqual(["0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"]);
     expect(lifi.feeRecipients.map((e) => e.address)).toEqual(["0xC06ebbefD94032B85424D51906e2A335EFAe264B"]);
-    expect(lifi.allowedSwapContracts.map((e) => e.address)).toEqual([
-      "0xCE40449B773a3E6E5e769ADb4e567179d4828cbd",
-      "0x67d03631FE51B741C0C00c4E16eb662AC84381df",
-      "0x57df6092665eb6058DE53939612413ff4B09114E",
-    ]);
-    for (const tool of ["nordstern", "relaydepository"]) expect(lifi.allowedTools).not.toContain(tool);
+    expect(lifi.allowedSwapContracts.map((e) => e.address)).toEqual(["0xCE40449B773a3E6E5e769ADb4e567179d4828cbd"]);
+    for (const tool of ["okx", "nordstern", "relaydepository"]) expect(lifi.allowedTools).not.toContain(tool);
   });
 
   it("justifies every entry by a steered quote: a tool, a call target or approval, or a calldata address", () => {
@@ -293,15 +287,14 @@ describe("generated LI.FI allowlists ([O7], [O13])", () => {
     for (const e of evidence) expect([...e.feeRecipients]).toEqual(["0xC06ebbefD94032B85424D51906e2A335EFAe264B"]);
   });
 
-  // The okx entries are needed by the [L1] pin only: without one, the okx quote gains a second violation.
-  it("lists nothing no steered quote needs: removing any entry adds a violation to a steered quote", async () => {
+  it("lists nothing no steered quote needs: removing any entry makes the policy reject a passing quote", async () => {
     const config = generated();
     const parsed = new Map<string, ParsedQuote>();
     const passing = PASSING.filter((name) => name !== OKX_PIN);
-    for (const name of PASSING) {
+    for (const name of passing) {
       const result = await parse(name, config.lifi, config.topology.chains);
       if (result.kind !== "quote") throw new Error(`${name}: ${result.kind}`);
-      expect(evaluate(config.lifi, name, result.parsed), name).toHaveLength(name === OKX_PIN ? 1 : 0);
+      expect(evaluate(config.lifi, name, result.parsed), name).toEqual([]);
       parsed.set(name, result.parsed);
     }
     const keys = [
@@ -316,16 +309,14 @@ describe("generated LI.FI allowlists ([O7], [O13])", () => {
       const list = config.lifi[key] as readonly unknown[];
       list.forEach((entry, index) => {
         const narrowed = { ...config.lifi, [key]: list.filter((_, i) => i !== index) } as LifiConfig;
-        const needed =
-          passing.some((name) => evaluate(narrowed, name, parsed.get(name)!).length > 0) ||
-          evaluate(narrowed, OKX_PIN, parsed.get(OKX_PIN)!).length > 1;
+        const needed = passing.some((name) => evaluate(narrowed, name, parsed.get(name)!).length > 0);
         expect(needed, `${key} ${JSON.stringify(entry)}`).toBe(true);
       });
     }
   });
 });
 
-describe("steered quotes through the bot's own client and policy ([O13], [L1])", () => {
+describe("steered quotes through the bot's own client and policy ([O13], [L1], [L15])", () => {
   it("passes the three steered LayerSwap and GasZip quotes with no violation", async () => {
     const config = generated();
     const passing = PASSING.filter((name) => name !== OKX_PIN).sort();
@@ -344,8 +335,10 @@ describe("steered quotes through the bot's own client and policy ([O13], [L1])",
     expect(tools).toEqual(["gasZipBridge", "layerswap", "layerswap"]);
   });
 
+  // [L15]: okx is not allowlisted, so besides [L1]'s minimum-output check the permanent rejection names the unlisted
+  // tool and its two contracts.
   it.each([0.005, 0.01])(
-    "rejects the okx 25-USDC quote permanently, with exactly the minimum-output violation, at requestSlippage %s",
+    "rejects the okx 25-USDC quote permanently, with exactly the minimum-output and okx violations, at requestSlippage %s",
     async (requestSlippage) => {
       const config = generated();
       const lifi = { ...config.lifi, requestSlippage };
@@ -353,8 +346,14 @@ describe("steered quotes through the bot's own client and policy ([O13], [L1])",
       if (result.kind !== "quote") throw new Error(`${OKX_PIN}: ${result.kind}`);
       expect(result.parsed.quote.tool).toBe("okx");
       const violations = evaluate(lifi, OKX_PIN, result.parsed);
-      expect(violations, violations.join("\n")).toHaveLength(1);
-      expect(violations[0]).toMatch(MINIMUM_OUTPUT);
+      expect([...violations].sort(), violations.join("\n")).toEqual(
+        [
+          "tool: okx is not allowlisted",
+          "calldata: SwapData[1].callTo 0x67d03631FE51B741C0C00c4E16eb662AC84381df is not an allowed swap contract",
+          "calldata: SwapData[1].approveTo 0x57df6092665eb6058DE53939612413ff4B09114E is not an allowed swap contract",
+          "calldata: SwapData[1].callData dagSwapTo minReturnAmount 9841507243397005 is under 9841507243397006",
+        ].sort()
+      );
     }
   );
 
@@ -381,28 +380,23 @@ describe("the lifi client's tool steering under the generated allowlists ([L14])
     Object.values(ALLOWED_SELECTORS).flatMap((entry) => (entry.family === "bridge" && entry.tool ? [entry.tool] : []))
   );
 
-  it("derives allowBridges=layerswap,gasZipBridge and allowExchanges=okx", () => {
+  it("derives allowBridges=layerswap,gasZipBridge and allowExchanges=none", () => {
     const { lifi } = generated();
     expect([...DECODED_BRIDGES].sort()).toEqual(["gasZipBridge", "layerswap"]);
     const bridges = lifi.allowedTools.filter((tool) => DECODED_BRIDGES.has(tool));
-    // Besides LI.FI's fee step (never sent), the one other allowlisted tool is okx, whose swap call the guard decodes.
-    expect(lifi.allowedTools.filter((tool) => !DECODED_BRIDGES.has(tool))).toEqual(["feeCollection", "okx"]);
-    expect(SWAP_CALL_ABI.some((item) => item.type === "function" && item.name === "dagSwapTo")).toBe(true);
+    // Every other allowlisted tool is LI.FI's fee step: no exchange is allowlisted, so the exchange set is empty.
+    expect(lifi.allowedTools.filter((tool) => !DECODED_BRIDGES.has(tool))).toEqual(["feeCollection"]);
     expect(bridges.join(",")).toBe("layerswap,gasZipBridge");
   });
 
-  it("the client's requests for the recorded classes carry that steering, or none in a client without it", async () => {
+  it("the client's requests for the recorded classes carry exactly that steering", async () => {
     const config = generated();
     REQUESTED.length = 0;
     for (const name of STEERED) await parse(name, config.lifi, config.topology.chains);
     expect(REQUESTED).toHaveLength(STEERED.length);
     for (const url of REQUESTED) {
-      const steering = [url.searchParams.get("allowBridges"), url.searchParams.get("allowExchanges")];
-      // [null, null] only before the lifi lane's [L14] client; afterwards exactly the derived pair.
-      expect([
-        [null, null],
-        ["layerswap,gasZipBridge", "okx"],
-      ]).toContainEqual(steering);
+      expect(url.searchParams.getAll("allowBridges")).toEqual(["layerswap,gasZipBridge"]);
+      expect(url.searchParams.getAll("allowExchanges")).toEqual(["none"]);
     }
   });
 });

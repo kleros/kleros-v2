@@ -135,8 +135,7 @@
     "allowedTools": [
       "feeCollection",
       "layerswap",
-      "gasZipBridge",
-      "okx"
+      "gasZipBridge"
     ],
     "allowedTargets": [
       {
@@ -154,14 +153,6 @@
       {
         "chainId": 8453,
         "address": "0xCE40449B773a3E6E5e769ADb4e567179d4828cbd"
-      },
-      {
-        "chainId": 8453,
-        "address": "0x67d03631FE51B741C0C00c4E16eb662AC84381df"
-      },
-      {
-        "chainId": 8453,
-        "address": "0x57df6092665eb6058DE53939612413ff4B09114E"
       }
     ],
     "feeRecipients": [

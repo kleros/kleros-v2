@@ -120,11 +120,13 @@ decode: `nordstern` (Base USDC → Base ETH) and `relaydepository` (Base USDC �
 - `allowBridges`: the tools of `allowedTools` that are bridges the guard decodes;
 - `allowExchanges`: the tools of `allowedTools` that are exchanges the guard decodes;
 
-each comma-separated in the guard's order, or LI.FI's literal `none` when that set is empty. Under the mainnet
-allowlist (`feeCollection`, `layerswap`, `gasZipBridge`, `okx`) every request carries
-`allowBridges=layerswap,gasZipBridge&allowExchanges=okx`. `feeCollection` is LI.FI's fee step, neither a bridge nor
-an exchange, and is never sent; a tool the guard cannot decode (`nordstern`, `relaydepository`) is never sent even
-when allowlisted.
+each comma-separated in the guard's order, or LI.FI's literal `none` when that set is empty. Under the shipped
+mainnet allowlist (`src/mainnet/parameters.ts`: `feeCollection`, `layerswap`, `gasZipBridge`; decisions [L15]) every
+request carries `allowBridges=layerswap,gasZipBridge&allowExchanges=none`. With `okx` allowlisted as well it would
+carry `allowExchanges=okx`, and live LI.FI then routed Base USDC 5 → Arbitrum ETH through an okx swap plus GasZip, a
+quote the guard rejects (see the okx pin below), instead of LayerSwap: that is why `okx` stays out. `feeCollection` is
+LI.FI's fee step, neither a bridge nor an exchange, and is never sent; a tool the guard cannot decode (`nordstern`,
+`relaydepository`) is never sent even when allowlisted.
 
 `none` is LI.FI's value for an empty selection, recorded read-only on 2026-10-13 (decisions [O4]): Base USDC 5 →
 Arbitrum ETH with `allowBridges=layerswap,gasZipBridge&allowExchanges=none` answered HTTP 200 with tool `layerswap`

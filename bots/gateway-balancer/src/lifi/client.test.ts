@@ -261,7 +261,8 @@ async function steeredRequests(allowedTools: string[], requests: RouteRequest[])
   return fetch.urls.map(steering);
 }
 
-const MAINNET_TOOLS = ["feeCollection", "layerswap", "gasZipBridge", "okx"];
+/** Every tool the guard decodes, plus LI.FI's fee step; the shipped mainnet allowlist leaves out okx ([L15]). */
+const DECODABLE_TOOLS = ["feeCollection", "layerswap", "gasZipBridge", "okx"];
 const baseUsdcToArbEth = request({ fromAsset: ASSETS.baseUsdc, amount: 5_000_000n });
 const baseEthToArbEth = request({ amount: 2n * 10n ** 15n });
 const baseUsdcToBaseEth = request({
@@ -401,7 +402,7 @@ describe("LI.FI client: tool steering (decisions [L14])", () => {
 
   it("steers every request to the allowlisted decodable bridges and exchanges, in the guard's order", async () => {
     const cases: [string[], string, string][] = [
-      [MAINNET_TOOLS, "layerswap,gasZipBridge", "okx"],
+      [DECODABLE_TOOLS, "layerswap,gasZipBridge", "okx"],
       // The configuration's order does not matter; the guard's does.
       [["okx", "gasZipBridge", "feeCollection", "layerswap"], "layerswap,gasZipBridge", "okx"],
       [["feeCollection", "gasZipBridge"], "gasZipBridge", "none"],
@@ -415,19 +416,19 @@ describe("LI.FI client: tool steering (decisions [L14])", () => {
     }
   });
 
-  it("sends layerswap,gasZipBridge and okx for every recorded route class under the mainnet allowlist", async () => {
+  it("sends layerswap,gasZipBridge and okx for every recorded route class when okx is allowlisted", async () => {
     const entries = Object.values(RECORDED);
     expect(entries.length).toBeGreaterThan(0);
     const sent = await steeredRequests(
-      MAINNET_TOOLS,
+      DECODABLE_TOOLS,
       entries.map((entry) => recordedRequest(entry))
     );
     for (const url of sent) expect(url).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
   });
 
-  it("sends Base USDC -> Arbitrum ETH with allowExchanges=none when okx is not allowlisted", async () => {
+  it("sends Base USDC -> Arbitrum ETH with allowExchanges=none when okx is not allowlisted (as on mainnet, [L15])", async () => {
     // Recorded live on 2026-10-13: this exact selection returns HTTP 200 with tool layerswap.
-    const tools = MAINNET_TOOLS.filter((t) => t !== "okx");
+    const tools = DECODABLE_TOOLS.filter((t) => t !== "okx");
     expect(await steeredRequests(tools, [baseUsdcToArbEth])).toEqual([
       { allowBridges: "layerswap,gasZipBridge", allowExchanges: "none" },
     ]);
@@ -449,7 +450,7 @@ describe("LI.FI client: tool steering (decisions [L14])", () => {
   it("never sends nordstern or relaydepository, even allowlisted: the guard cannot decode their calldata", async () => {
     // Unsteered, LI.FI picks them for Base USDC; their entry points are not in calldata.ts, so any quote of theirs is
     // a `calldata:` rejection and asking for them only takes the place of a route the bot can sign.
-    const tools = [...MAINNET_TOOLS, "nordstern", "relaydepository"];
+    const tools = [...DECODABLE_TOOLS, "nordstern", "relaydepository"];
     for (const sent of await steeredRequests(tools, [baseEthToArbEth, baseUsdcToArbEth, baseUsdcToBaseEth])) {
       expect(sent).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
     }
@@ -555,7 +556,7 @@ describe("LI.FI client: recorded steered quotes through the policy", () => {
   it.each(["base-usdc-5-to-base-eth", "base-usdc-5-to-arbitrum-eth"])(
     "the unsteered %s quote (nordstern, relaydepository) still fails the guard even with its tool allowlisted",
     async (name) => {
-      const config = steeredConfig({ allowedTools: [...MAINNET_TOOLS, "nordstern", "relaydepository"] });
+      const config = steeredConfig({ allowedTools: [...DECODABLE_TOOLS, "nordstern", "relaydepository"] });
       const { violations } = await judgeRecorded(name, config);
       expect(violations?.some((v) => v.startsWith("calldata:"))).toBe(true);
     }

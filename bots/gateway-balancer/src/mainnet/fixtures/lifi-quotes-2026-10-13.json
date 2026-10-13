@@ -3,7 +3,7 @@
   "what": "Live LI.FI /v1/quote responses (read-only GET, no API key) for the bot's mainnet route classes; fromAddress/toAddress = the generated bot EOA. For deriving and reviewing LI.FI allowlists and minimums; never read by the bot at runtime.",
   "when": "2026-10-13",
   "endpoint": "https://li.quest/v1/quote",
-  "steered": "quotes named 'steered-*' were requested with allowBridges=layerswap,gasZipBridge,relaydepository and allowExchanges=okx, the tool steering the bot's LI.FI client is to send"
+  "steered": "quotes named 'steered-*' were requested with allowBridges=layerswap,gasZipBridge,relaydepository and allowExchanges=okx, the steering planned when they were recorded; the bot now sends allowBridges=layerswap,gasZipBridge&allowExchanges=none (decisions [L14], [L15])"
  },
  "quotes": {
   "base-eth-to-arbitrum-eth-0.002": {

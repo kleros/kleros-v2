@@ -426,24 +426,21 @@ Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configurat
 - `COINGECKO` (key from `COINGECKO_API_KEY`) and `MIN_PRICE_SOURCES` 2 (10.11).
 - `MINIMUM_GAS_RESERVE_WEI` and `LIFI_LIMITS` (a small test budget: 0.05 ETH per transfer and 0.1 per day, 100 USDC
   per transfer and 200 per day).
-- `LIFI_ALLOWLISTS` (decisions [O7], [O13], [L1]): no longer empty. Exactly what the bot's own policy needs for the
-  steered quotes recorded in `src/mainnet/fixtures/lifi-quotes-2026-10-13.json`, every entry on Base and justified by
-  one of them (a test checks each entry and that removing any one adds a violation to a steered quote): tools
-  `feeCollection`, `layerswap`, `gasZipBridge`, `okx`; targets and spenders the LI.FI Diamond
-  `0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`; swap contracts LI.FI's fee collector
-  `0xCE40449B773a3E6E5e769ADb4e567179d4828cbd`, the okx router `0x67d03631FE51B741C0C00c4E16eb662AC84381df` and
-  approval proxy `0x57df6092665eb6058DE53939612413ff4B09114E` (named by the okx quote's swap step); fee recipient
-  LI.FI's fee wallet `0xC06ebbefD94032B85424D51906e2A335EFAe264B` (the fee-forward payee in every steered quote);
-  LayerSwap depository `0x2Fc617E933a52713247CE25730f6695920B3befe` (the one both steered LayerSwap quotes pay, ETH
-  and USDC input alike). **Verify the fee wallet with LI.FI and the depository with LayerSwap before launch.** With
-  these tools the bot requests `allowBridges=layerswap,gasZipBridge&allowExchanges=okx` (the allowlisted tools the
-  calldata guard decodes, decisions [L14]). `okx` stays allowlisted per decisions [O13] and [L1], but nothing depends
-  on it: its steered Base USDC 25 → Base ETH quote is always rejected by the guard's 1-wei minReturn check. A
-  read-only quote on 2026-10-13 with exactly this steering (not recorded as a fixture) routed Base USDC 5 → Arbitrum
-  ETH through an okx swap plus GasZip, an okx step like the one the guard rejects; with `allowExchanges=none` the same
-  class returned LayerSwap (decisions [L14]). The launch gate (10.12) shows which route LI.FI returns; removing `okx`
-  changes [O13]'s tool list and is the operator's decision. `nordstern` and `relaydepository` stay out: the calldata
-  guard cannot decode them.
+- `LIFI_ALLOWLISTS` (decisions [O7], [O13]): no longer empty. Exactly what the bot's own policy needs for the steered
+  LayerSwap and GasZip quotes recorded in `src/mainnet/fixtures/lifi-quotes-2026-10-13.json`, every entry on Base and
+  justified by one of them (a test checks each entry and that removing any one makes a passing steered quote fail):
+  tools `feeCollection`, `layerswap`, `gasZipBridge`; targets and spenders the LI.FI Diamond
+  `0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`; swap contract LI.FI's fee collector
+  `0xCE40449B773a3E6E5e769ADb4e567179d4828cbd`; fee recipient LI.FI's fee wallet
+  `0xC06ebbefD94032B85424D51906e2A335EFAe264B` (the fee-forward payee in every steered quote); LayerSwap depository
+  `0x2Fc617E933a52713247CE25730f6695920B3befe` (the one both steered LayerSwap quotes pay, ETH and USDC input alike).
+  **Verify the fee wallet with LI.FI and the depository with LayerSwap before launch.** With these tools the bot
+  requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none` (the allowlisted tools the calldata guard decodes,
+  `none` for no exchange). That combination was recorded live (read-only) on 2026-10-13 returning LayerSwap for Base
+  USDC 5 and 8.6 → Arbitrum ETH and Base ETH 0.0034 → Arbitrum ETH. `okx` was removed (decisions [L15]): with
+  `allowExchanges=okx` the Base USDC 5 class routed through an okx swap plus GasZip, a step the guard always rejects
+  (its 1-wei minReturn check, decisions [L1]), so a USDC refill would stall on a quote the bot never signs. `nordstern`
+  and `relaydepository` stay out: the calldata guard cannot decode them.
 
 ### 10.5 Deploy
 
@@ -611,13 +608,12 @@ In Docker, mount the file over the configuration path:
 
 **LI.FI launch gate, before `start`** (decisions [O7], [L6]). Run `lifi-probe` for the route classes (quote only, never
 signs) and compare each verdict with the configuration: Base ETH → Arbitrum ETH and Base USDC → Arbitrum ETH must be
-`APPROVED` with tools from `allowedTools` (`layerswap` or `gasZipBridge`, plus `feeCollection`); a Base USDC → Arbitrum
-ETH `REJECTED` with an okx step is the case 10.4 describes, and a stop. Base USDC → Base ETH is the deferred same-chain
-path and nothing depends on it: expect `REJECTED` with okx's minimum-output violation (the guard's 1-wei minReturn
-check, decisions [L1]), or `NO ROUTE` (okx quoted none at 5 and 10 USDC); the bot never signs it, and section 4's
-"every class `APPROVED`" does not apply to it here. The probe's requests are steered
-(`allowBridges=layerswap,gasZipBridge&allowExchanges=okx`) to the allowlisted tools the calldata guard decodes, so it
-only checks that those tools still quote and pass the policy;
+`APPROVED` with tools from `allowedTools` (`layerswap` or `gasZipBridge`, plus `feeCollection`); Base USDC → Base ETH is
+the deferred same-chain path and nothing depends on it: no exchange is allowlisted (`allowExchanges=none`), so expect
+`NO ROUTE`, or a `REJECTED` the bot would never sign (an unlisted exchange such as `okx`, which the guard's 1-wei
+minReturn check rejects anyway, decisions [L1]); section 4's "every class `APPROVED`" does not apply to it here. The
+probe's requests are steered (`allowBridges=layerswap,gasZipBridge&allowExchanges=none`) to the allowlisted tools the
+calldata guard decodes, so it only checks that those tools still quote and pass the policy;
 it cannot discover a new tool. A `REJECTED` for any other reason (a new depository, fee wallet or contract) is a stop:
 review it before `start`. Adding a tool means decoding it in the guard (`src/lifi/calldata.ts`) first, then adding it to
 `LIFI_ALLOWLISTS` after review and regenerating; never widen allowlists automatically.
@@ -673,7 +669,8 @@ ETH.
    (LayerSwap or GasZip for ETH; LayerSwap for USDC, the swapping test), verifies the arrival and deposits on the
    HomeGateway (section 7, step 5). Then restore the configuration (regenerate it with `src/mainnet/cli.ts`) and restart.
    Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred
-   (decisions [L1]); **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**.
+   (decisions [L1]); **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**. With `okx` not
+   allowlisted (decisions [L15]) the bot asks LI.FI for no exchange, so the same-chain class quotes `NO ROUTE` (10.12).
 4. **Dispute leg.** The executor delivers a relayed Lightbulb dispute: the ruler has a new dispute, the HomeGateway's
    balance dropped by 0.00000039 ETH.
 5. **Reporter funding, Base routes.** Each relayed dispute made every Base reporter dispatch. Check each Base

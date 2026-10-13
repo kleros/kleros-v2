@@ -102,45 +102,42 @@ describe("RUNBOOK section 10", () => {
     const flat = block.replace(/\*\*/g, "").replace(/\s+/g, " ");
     expect(flat).toContain("LI.FI launch gate, before `start`");
     expect(flat).toContain(
-      "steered (`allowBridges=layerswap,gasZipBridge&allowExchanges=okx`) to the allowlisted tools the calldata " +
+      "steered (`allowBridges=layerswap,gasZipBridge&allowExchanges=none`) to the allowlisted tools the calldata " +
         "guard decodes"
     );
     expect(flat).toContain("it cannot discover a new tool");
     expect(flat).toContain("decoding it in the guard (`src/lifi/calldata.ts`) first, then adding it");
     expect(flat).toContain("after review");
     expect(flat).toContain("never widen allowlists automatically");
-    expect(flat).toContain(
-      "expect `REJECTED` with okx's minimum-output violation (the guard's 1-wei minReturn check, decisions [L1]), " +
-        "or `NO ROUTE`"
-    );
-    expect(flat).toContain(
-      "a Base USDC → Arbitrum ETH `REJECTED` with an okx step is the case 10.4 describes, and a stop"
-    );
+    expect(flat).toContain("no exchange is allowlisted (`allowExchanges=none`), so expect `NO ROUTE`");
   });
 
   it("no longer says the LI.FI allowlists stay empty, and names every shipped entry", () => {
     expect(FLAT).not.toMatch(/(tools|fee wallets)[^.]*stay empty/);
     expect(FLAT).toContain("no longer empty");
-    expect(FLAT).toContain("tools `feeCollection`, `layerswap`, `gasZipBridge`, `okx`;");
+    expect(FLAT).toContain("tools `feeCollection`, `layerswap`, `gasZipBridge`;");
     for (const entry of [
       "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
       "0xCE40449B773a3E6E5e769ADb4e567179d4828cbd",
-      "0x67d03631FE51B741C0C00c4E16eb662AC84381df",
-      "0x57df6092665eb6058DE53939612413ff4B09114E",
       "0xC06ebbefD94032B85424D51906e2A335EFAe264B",
       "0x2Fc617E933a52713247CE25730f6695920B3befe",
     ]) {
       expect(SECTION, entry).toContain(entry);
     }
+    // The okx router and approval proxy were dropped with okx (decisions [L15]).
+    expect(SECTION).not.toContain("0x67d03631FE51B741C0C00c4E16eb662AC84381df");
+    expect(SECTION).not.toContain("0x57df6092665eb6058DE53939612413ff4B09114E");
   });
 
-  it("states the requested steering, why okx stays ([O13], [L1], [L14]) and leaves dropping it to the operator", () => {
-    expect(FLAT).toContain("the bot requests `allowBridges=layerswap,gasZipBridge&allowExchanges=okx`");
-    expect(FLAT).toContain("`okx` stays allowlisted per decisions [O13] and [L1], but nothing depends on it");
-    expect(FLAT).toContain("with `allowExchanges=none` the same class returned LayerSwap (decisions [L14])");
-    expect(FLAT).toContain("removing `okx` changes [O13]'s tool list and is the operator's decision");
-    expect(FLAT).not.toContain("`okx` was removed");
-    expect(FLAT).not.toContain("the operator's answer");
+  it("states the requested steering, the live result that backs it and why okx was removed", () => {
+    expect(FLAT).toContain("the bot requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none`");
+    expect(FLAT).toContain(
+      "returning LayerSwap for Base USDC 5 and 8.6 → Arbitrum ETH and Base ETH 0.0034 → Arbitrum ETH"
+    );
+    expect(FLAT).toContain(
+      "`okx` was removed (decisions [L15]): with `allowExchanges=okx` " +
+        "the Base USDC 5 class routed through an okx swap plus GasZip, a step the guard always rejects"
+    );
   });
 
   it("has the seeding step: amounts, the rule and the never-relay warning ([O5], [O13])", () => {
