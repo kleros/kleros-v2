@@ -7593,6 +7593,7 @@ __metadata:
   resolution: "@kleros/veashi-switch@workspace:veashi-switch"
   dependencies:
     "@kleros/ui-components-library": "npm:^2.20.0"
+    "@kleros/veashi-sdk": "npm:^0.1.0"
     "@playwright/test": "npm:1.63.0"
     "@tanstack/react-query": "npm:^5.69.0"
     "@types/react": "npm:^18.3.12"
