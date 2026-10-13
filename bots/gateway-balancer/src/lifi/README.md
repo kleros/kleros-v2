@@ -3,8 +3,8 @@
 LI.FI is the only bridge and swap integration (specification section 5). This directory holds:
 
 - `client.ts`: the REST client (`GET /v1/quote`, `/v1/status`, `/v1/tools`) through `ports.fetch`; never the
-  `@lifi/sdk`. Responses are validated with zod; the bot encodes ERC20 approvals itself (bounded to the input) and
-  never signs API-provided approval calldata.
+  `@lifi/sdk`. Every quote request is steered to the tools the bot can sign (below). Responses are validated with
+  zod; the bot encodes ERC20 approvals itself (bounded to the input) and never signs API-provided approval calldata.
 - `policy.ts`: the signing policy every quote passes before anything is signed. Every violation is listed together.
 - `calldata.ts`: decodes the LI.FI Diamond calldata the bot signs (part of the policy).
 - `slippage.ts`: the operation-level loss budget.
@@ -105,9 +105,51 @@ or a swap selector on a cross-chain one, is rejected. Amounts are compared in th
 native USDC, not LI.FI's 6).
 
 A new LI.FI route (another facet) needs its fixture recorded and its entry point added to `calldata.ts`; until then
-`lifi-probe` reports it `REJECTED` with `calldata: selector … is not an allowed LI.FI entry point`.
+the client never asks LI.FI for it (tool steering, below), and should LI.FI return it anyway the policy rejects it
+with `calldata: selector … is not an allowed LI.FI entry point`.
 
 Chain switching is never requested (`allowSwitchChain=false`) and a quote that touches another chain is rejected.
+
+## Tool steering (decisions [L14])
+
+Unsteered, LI.FI picks whatever tool quotes best, and for Base USDC it picked tools whose calldata the guard cannot
+decode: `nordstern` (Base USDC → Base ETH) and `relaydepository` (Base USDC → Arbitrum ETH), both rejected with
+`calldata:` however the allowlists are set (recorded in `../mainnet/fixtures/lifi-quotes-2026-10-13.json`). So every
+`/v1/quote` request carries both of LI.FI's tool filters:
+
+- `allowBridges`: the tools of `allowedTools` that are bridges the guard decodes;
+- `allowExchanges`: the tools of `allowedTools` that are exchanges the guard decodes;
+
+each comma-separated in the guard's order, or LI.FI's literal `none` when that set is empty. Under the mainnet
+allowlist (`feeCollection`, `layerswap`, `gasZipBridge`, `okx`) every request carries
+`allowBridges=layerswap,gasZipBridge&allowExchanges=okx`. `feeCollection` is LI.FI's fee step, neither a bridge nor
+an exchange, and is never sent; a tool the guard cannot decode (`nordstern`, `relaydepository`) is never sent even
+when allowlisted.
+
+`none` is LI.FI's value for an empty selection, recorded read-only on 2026-10-13 (decisions [O4]): Base USDC 5 →
+Arbitrum ETH with `allowBridges=layerswap,gasZipBridge&allowExchanges=none` answered HTTP 200 with tool `layerswap`
+(steps `feeCollection` and `layerswap`, approval address and `transactionRequest.to` the LI.FI Diamond
+`0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`): LayerSwap converts USDC into ETH inside the bridge, so this route needs
+no exchange allowlisted. Base ETH 0.002 → Arbitrum ETH with `allowBridges=none&allowExchanges=okx` answered HTTP 404,
+code 1002 ("No available quotes for the requested transfer"), which the client maps to no-route. An omitted or empty
+parameter would let LI.FI choose any tool, so neither is ever omitted and neither is ever empty.
+
+The sets are derived from the guard, never configured separately: bridges are the tools of the bridge facets in
+`ALLOWED_SELECTORS` (`calldata.ts`); the guard names no tool for its DEX calls, so `client.ts` keeps one table,
+`EXCHANGE_SWAP_CALLS` (`okx` → `dagSwapTo`), and an entry counts only while `SWAP_CALL_ABI` still decodes its call
+(`client.test.ts` checks every entry). Asking for a tool the guard rejects only takes the place of a route the bot
+could sign.
+
+Steering is not a gate. The client never refuses a request locally for lack of a steerable tool (it sends `none` and
+LI.FI answers, usually no-route) and never retries with a wider selection; LI.FI may still return any tool, and the
+policy above stays the only check before signing. The recorded steered quotes pass the policy under their own
+addresses, except okx's same-chain Base USDC 25 → Base ETH: its calldata carries LI.FI's `toAmountMin` − 1 as the OKX
+`minReturnAmount`, so the guard rejects it with exactly one violation (`calldata: … dagSwapTo minReturnAmount … is
+under …`) at any `requestSlippage`; that path is deferred (decisions [L1]).
+
+Adding a tool means decoding it in the guard first: record a quote, add its entry point (and for an exchange its swap
+call, plus its key in `EXCHANGE_SWAP_CALLS`) to `calldata.ts` after review, then add it to `allowedTools`. Never widen
+the allowlists automatically.
 
 ## Loss budget
 
@@ -301,7 +343,10 @@ GATEWAY_BALANCER_CONFIG=config/production.json BALANCER_ADDRESS=0x… \
   yarn workspace @kleros/gateway-balancer-bot lifi-probe
 ```
 
-Quote only, never signs, never reads the key. For every route class it prints the quote's tools and steps (targets,
+Quote only, never signs, never reads the key. Its requests are steered like the bot's (above), so it checks that the
+allowlisted decodable tools still quote and pass the policy; it cannot discover a new tool (decisions [L6]). An okx
+same-chain `REJECTED` on the minimum-output check is the deferred path of decisions [L1]. For every route class it
+prints the quote's tools and steps (targets,
 spenders, bounded approvals, native value), estimated and minimum output, each fee, fees normalized into the
 output, the budget minimum and the policy verdict. Prices in the probe are the ones LI.FI reports (the bot itself
 uses its price oracle). Exit code 0 when every class has an approved quote, 1 when any has none, 2 on a usage error. Under the shipped example every recorded class is `REJECTED` on the fee recipient until LI.FI's fee wallet is

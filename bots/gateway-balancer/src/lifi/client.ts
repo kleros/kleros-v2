@@ -3,9 +3,46 @@ import { z } from "zod";
 import type { ChainConfig } from "../config/schema";
 import { NATIVE, type Address, type Asset, type ChainId, type Hex } from "../domain";
 import type { RouteQuote, RouteRequest, RouteStep, TransferStatus } from "../ports";
+import { ALLOWED_SELECTORS, ALLOWED_SWAP_SELECTORS } from "./calldata";
 import type { LifiConfig } from "./config";
 
 /** LI.FI REST client (`/v1/quote`, `/v1/status`, `/v1/tools`) through the injected `fetch`. Never signs. */
+
+/**
+ * LI.FI's exchange key for each DEX call the calldata guard decodes inside `SwapData.callData` (`SWAP_CALL_ABI`):
+ * the guard names the tool of its bridge facets (`ALLOWED_SELECTORS`) but not of its swap calls, so this table maps
+ * them. An entry counts only while the guard still decodes its call (decisions [L14]).
+ */
+export const EXCHANGE_SWAP_CALLS: Readonly<Record<string, string>> = { okx: "dagSwapTo" };
+
+const unique = (values: string[]) => [...new Set(values)];
+
+/** The LI.FI bridge keys whose entry point the guard decodes, in the guard's order. */
+export const DECODABLE_BRIDGES: readonly string[] = unique(
+  Object.values(ALLOWED_SELECTORS)
+    .filter((entry) => entry.family === "bridge" && entry.tool !== null)
+    .map((entry) => entry.tool!)
+);
+
+/** The LI.FI exchange keys whose swap call the guard decodes, in the table's order. */
+export const DECODABLE_EXCHANGES: readonly string[] = Object.entries(EXCHANGE_SWAP_CALLS)
+  .filter(([, call]) => Object.values(ALLOWED_SWAP_SELECTORS).includes(call))
+  .map(([tool]) => tool);
+
+/** LI.FI's literal for an empty tool selection: an omitted or empty parameter would let LI.FI pick any tool. */
+const NO_TOOLS = "none";
+
+/**
+ * `allowBridges` and `allowExchanges` of every quote request (decisions [L14]): the allowlisted tools the calldata
+ * guard can decode, in the guard's order, or LI.FI's `none` when there is none. Steering only spares quotes the
+ * guard would reject (unsteered LI.FI picks `nordstern`, `relaydepository`); the policy stays the gate. Never a
+ * local refusal and never a wider selection: `feeCollection` and undecodable tools are simply not sent.
+ */
+export function toolSelection(allowedTools: readonly string[]): { allowBridges: string; allowExchanges: string } {
+  const allowed = new Set(allowedTools);
+  const join = (tools: readonly string[]) => tools.filter((tool) => allowed.has(tool)).join(",") || NO_TOOLS;
+  return { allowBridges: join(DECODABLE_BRIDGES), allowExchanges: join(DECODABLE_EXCHANGES) };
+}
 
 const intString = z.string().regex(/^\d+$/);
 const hexString = z.string().regex(/^0x[0-9a-fA-F]*$/);
@@ -281,7 +318,10 @@ export class LifiClient {
     return { status: response.status, body };
   }
 
-  /** One-step quote with its `transactionRequest`; chain switching is never allowed. */
+  /**
+   * One-step quote with its `transactionRequest`; chain switching is never allowed and the tools are steered to the
+   * allowlisted ones the guard decodes (`toolSelection`).
+   */
   async quote(request: RouteRequest): Promise<LifiQuoteResult> {
     const { config } = this.options;
     const fromAmount = this.assets.toLifi(request.amount, request.fromAsset);
@@ -296,6 +336,7 @@ export class LifiClient {
       toAddress: request.recipient,
       slippage: String(config.requestSlippage),
       allowSwitchChain: "false",
+      ...toolSelection(config.allowedTools),
       integrator: config.integrator,
     });
     if (status !== 200) {

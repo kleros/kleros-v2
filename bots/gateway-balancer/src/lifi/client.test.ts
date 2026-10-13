@@ -1,18 +1,28 @@
 import { decodeFunctionData, erc20Abi } from "viem";
 import { describe, expect, it } from "vitest";
+import type { Address } from "../domain";
 import type { RouteRequest } from "../ports";
 import { FakePriceOracle } from "../testing";
-import { LifiClient } from "./client";
+import { ALLOWED_SELECTORS, ALLOWED_SWAP_SELECTORS, diamondToken } from "./calldata";
+import { DECODABLE_BRIDGES, DECODABLE_EXCHANGES, EXCHANGE_SWAP_CALLS, LifiClient } from "./client";
+import type { LifiConfig } from "./config";
+import { evaluateQuote } from "./policy";
 import { normalizeFees } from "./slippage";
 import {
   ARC_NATIVE_USDC,
   ASSETS,
   BASE_USDC,
+  FEE_COLLECTOR_BASE,
   GASZIP,
+  LAYERSWAP_DEPOSITORY_ETH,
   LIFI_DIAMOND,
+  LIFI_FEE_WALLET,
+  OKX_APPROVE_BASE,
+  OKX_ROUTER_BASE,
   QUOTE_ROUTES,
   SIGNER,
   approvingLifiConfig,
+  fixture,
   fixtureFetch,
   fixtureText,
   mainnetConfig,
@@ -88,6 +98,8 @@ describe("LI.FI client: quotes", () => {
       fromAddress: SIGNER,
       toAddress: SIGNER,
       allowSwitchChain: "false",
+      allowBridges: "layerswap,gasZipBridge",
+      allowExchanges: "okx",
     });
   });
 
@@ -219,6 +231,335 @@ describe("LI.FI client: quotes", () => {
     expect(tools.bridges).toContain("across");
     expect(tools.exchanges.length).toBeGreaterThan(0);
   });
+});
+
+/**
+ * The tool steering every quote request carries (decisions [L14]): both parameters, never omitted, never empty,
+ * each a comma-separated list of tool keys or LI.FI's literal `none`. A request that omits either parameter or sends
+ * an empty one fails here, as does a missing request (a local refusal sends nothing).
+ */
+function steering(url: URL): { allowBridges: string; allowExchanges: string } {
+  const read = (key: string) => {
+    expect(url.searchParams.getAll(key), `${key} is sent exactly once`).toHaveLength(1);
+    const value = url.searchParams.get(key)!;
+    expect(value, `${key} is LI.FI's "none" or a list of tool keys, never empty`).toMatch(/^(none|\w+(,\w+)*)$/);
+    return value;
+  };
+  return { allowBridges: read("allowBridges"), allowExchanges: read("allowExchanges") };
+}
+
+/** Quotes `requests` under `allowedTools` and returns the steering of each request sent (one per quote). */
+async function steeredRequests(allowedTools: string[], requests: RouteRequest[]) {
+  const fetch = fixtureFetch(QUOTE_ROUTES);
+  const lifi = new LifiClient({
+    fetch,
+    config: approvingLifiConfig({ allowedTools }),
+    chains: mainnetConfig().topology.chains,
+  });
+  for (const req of requests) await lifi.quote(req);
+  expect(fetch.urls, "every quote is requested from LI.FI, none refused locally").toHaveLength(requests.length);
+  return fetch.urls.map(steering);
+}
+
+const MAINNET_TOOLS = ["feeCollection", "layerswap", "gasZipBridge", "okx"];
+const baseUsdcToArbEth = request({ fromAsset: ASSETS.baseUsdc, amount: 5_000_000n });
+const baseEthToArbEth = request({ amount: 2n * 10n ** 15n });
+const baseUsdcToBaseEth = request({
+  fromAsset: ASSETS.baseUsdc,
+  toChainId: 8453,
+  toAsset: ASSETS.baseEth,
+  amount: 25_000_000n,
+});
+
+/** The recorded live quotes of the mainnet route classes (read-only `/v1/quote`, 2026-10-13). */
+interface RecordedQuote {
+  request: { fromChain: number; toChain: number; fromToken: string; toToken: string; fromAmount: string };
+  status: number;
+  response: unknown;
+}
+const RECORDED = fixture<{ quotes: Record<string, RecordedQuote> }>(
+  "../../mainnet/fixtures/lifi-quotes-2026-10-13.json"
+).quotes;
+/** The bot EOA the recorded quotes were requested for. */
+const MAINNET_SIGNER: Address = "0xe72BE6e4587F1e6B9387a60BF7f00DDF4B2a857a";
+
+function recordedRequest(entry: RecordedQuote, signer = SIGNER): RouteRequest {
+  const asset = (chainId: number, token: string) => {
+    const found = Object.values(ASSETS).find(
+      (a) => a.chainId === chainId && diamondToken(a.address).toLowerCase() === token.toLowerCase()
+    );
+    if (!found) throw new Error(`no test asset for ${token} on ${chainId}`);
+    return found;
+  };
+  return request({
+    fromChainId: entry.request.fromChain,
+    fromAsset: asset(entry.request.fromChain, entry.request.fromToken),
+    toChainId: entry.request.toChain,
+    toAsset: asset(entry.request.toChain, entry.request.toToken),
+    amount: BigInt(entry.request.fromAmount),
+    sender: signer,
+    recipient: signer,
+  });
+}
+
+/**
+ * A fake LI.FI answering with `entry`'s recorded response and status, only for its own route and amount, and only
+ * when every tool the client steers to is one the recorded request allowed (a steered recording answers a request
+ * at most as wide as its own); it records every URL.
+ */
+function recordedFetch(entry: RecordedQuote & { request: { allowBridges?: string; allowExchanges?: string } }) {
+  const urls: URL[] = [];
+  const fetchStub = (async (input: string | URL | Request) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    urls.push(url);
+    for (const key of ["fromChain", "toChain", "fromToken", "toToken", "fromAmount"] as const) {
+      if (url.searchParams.get(key)?.toLowerCase() !== String(entry.request[key]).toLowerCase()) {
+        throw new Error(`the recorded quote answers ${key}=${entry.request[key]}, not ${url.searchParams.get(key)}`);
+      }
+    }
+    for (const key of ["allowBridges", "allowExchanges"] as const) {
+      const recorded = entry.request[key]?.split(",");
+      const sent = steering(url)[key];
+      if (recorded && sent !== "none" && !sent.split(",").every((tool) => recorded.includes(tool))) {
+        throw new Error(`the recorded quote was steered to ${key}=${recorded.join(",")}, the request sends ${sent}`);
+      }
+    }
+    return new Response(JSON.stringify(entry.response), { status: entry.status });
+  }) as typeof globalThis.fetch & { urls: URL[] };
+  fetchStub.urls = urls;
+  return fetchStub;
+}
+
+/**
+ * What the `steered-*` quotes' own calldata pays, calls and approves on Base (each found in at least one of them,
+ * asserted below): LI.FI's fee wallet, the LayerSwap ETH depository, LI.FI's fee collector and the OKX router with
+ * its approval proxy.
+ */
+const STEERED_ADDRESSES = {
+  feeRecipients: [LIFI_FEE_WALLET],
+  layerSwapDepositories: [LAYERSWAP_DEPOSITORY_ETH],
+  allowedSwapContracts: [FEE_COLLECTOR_BASE, OKX_ROUTER_BASE, OKX_APPROVE_BASE],
+};
+
+/** `approvingLifiConfig` with its Base fee recipients, depositories and swap contracts the steered quotes' own. */
+function steeredConfig(overrides: Partial<LifiConfig> = {}): LifiConfig {
+  const base = approvingLifiConfig();
+  const replaceOnBase = (list: { chainId: number; address: Address }[], addresses: Address[]) => [
+    ...list.filter((entry) => entry.chainId !== 8453),
+    ...addresses.map((address) => ({ chainId: 8453, address })),
+  ];
+  return approvingLifiConfig({
+    feeRecipients: replaceOnBase(base.feeRecipients, STEERED_ADDRESSES.feeRecipients),
+    layerSwapDepositories: replaceOnBase(base.layerSwapDepositories, STEERED_ADDRESSES.layerSwapDepositories),
+    allowedSwapContracts: replaceOnBase(base.allowedSwapContracts, STEERED_ADDRESSES.allowedSwapContracts),
+    ...overrides,
+  });
+}
+
+/** Requests `name`'s recorded route through the client, serves its recording and runs the policy on the answer. */
+async function judgeRecorded(name: string, config: LifiConfig) {
+  const entry = RECORDED[name];
+  if (!entry) throw new Error(`no recorded quote ${name}`);
+  const req = recordedRequest(entry, MAINNET_SIGNER);
+  const fetch = recordedFetch(entry);
+  const lifi = new LifiClient({ fetch, config, chains: mainnetConfig().topology.chains });
+  const result = await lifi.quote(req);
+  expect(fetch.urls).toHaveLength(1);
+  if (result.kind !== "quote") return { result, violations: null, url: fetch.urls[0]! };
+  const { quote, fees, details } = result.parsed;
+  const oracle = new FakePriceOracle().set("ETH", 2500n * 10n ** 18n).set("USDC", 10n ** 18n);
+  const normalized = await normalizeFees(oracle, config.priceSymbols, fees, req.toAsset);
+  if (normalized.kind !== "fees") throw new Error(normalized.reason);
+  quote.feeCostsInOutput = normalized.amount;
+  const violations = evaluateQuote(config, {
+    request: req,
+    quote,
+    details,
+    spentLast24h: 0n,
+    signer: MAINNET_SIGNER,
+    feesPaidInOutput: normalized.included + normalized.onTop,
+  });
+  return { result, violations, url: fetch.urls[0]! };
+}
+
+describe("LI.FI client: tool steering (decisions [L14])", () => {
+  it("derives the steerable tools from the guard's own tables", () => {
+    // Bridges: the tool each bridge facet of the guard belongs to.
+    const facetTools = Object.values(ALLOWED_SELECTORS).flatMap((e) =>
+      e.family === "bridge" && e.tool ? [e.tool] : []
+    );
+    expect(DECODABLE_BRIDGES).toEqual([...new Set(facetTools)]);
+    expect(DECODABLE_BRIDGES).toEqual(["layerswap", "gasZipBridge"]);
+    // Exchanges: the guard names no tool for its swap calls; every entry of the client's table names one it decodes.
+    for (const [tool, call] of Object.entries(EXCHANGE_SWAP_CALLS)) {
+      expect(Object.values(ALLOWED_SWAP_SELECTORS), `${tool}'s ${call}`).toContain(call);
+    }
+    expect(DECODABLE_EXCHANGES).toEqual(["okx"]);
+    // LI.FI's fee step is neither a bridge nor an exchange to steer to.
+    expect([...DECODABLE_BRIDGES, ...DECODABLE_EXCHANGES]).not.toContain("feeCollection");
+  });
+
+  it("steers every request to the allowlisted decodable bridges and exchanges, in the guard's order", async () => {
+    const cases: [string[], string, string][] = [
+      [MAINNET_TOOLS, "layerswap,gasZipBridge", "okx"],
+      // The configuration's order does not matter; the guard's does.
+      [["okx", "gasZipBridge", "feeCollection", "layerswap"], "layerswap,gasZipBridge", "okx"],
+      [["feeCollection", "gasZipBridge"], "gasZipBridge", "none"],
+      [["feeCollection", "layerswap", "layerswap"], "layerswap", "none"],
+      [["okx"], "none", "okx"],
+      [["feeCollection"], "none", "none"],
+    ];
+    for (const [tools, allowBridges, allowExchanges] of cases) {
+      const sent = await steeredRequests(tools, [baseEthToArbEth, baseUsdcToArbEth, baseUsdcToBaseEth]);
+      expect(sent, tools.join(",")).toEqual(Array(3).fill({ allowBridges, allowExchanges }));
+    }
+  });
+
+  it("sends layerswap,gasZipBridge and okx for every recorded route class under the mainnet allowlist", async () => {
+    const entries = Object.values(RECORDED);
+    expect(entries.length).toBeGreaterThan(0);
+    const sent = await steeredRequests(
+      MAINNET_TOOLS,
+      entries.map((entry) => recordedRequest(entry))
+    );
+    for (const url of sent) expect(url).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
+  });
+
+  it("sends Base USDC -> Arbitrum ETH with allowExchanges=none when okx is not allowlisted", async () => {
+    // Recorded live on 2026-10-13: this exact selection returns HTTP 200 with tool layerswap.
+    const tools = MAINNET_TOOLS.filter((t) => t !== "okx");
+    expect(await steeredRequests(tools, [baseUsdcToArbEth])).toEqual([
+      { allowBridges: "layerswap,gasZipBridge", allowExchanges: "none" },
+    ]);
+  });
+
+  it("sends a cross-chain request with allowBridges=none when no decodable bridge is allowlisted", async () => {
+    // Recorded live on 2026-10-13: Base ETH -> Arbitrum ETH with this selection is a 404 code 1002 (no route).
+    expect(await steeredRequests(["feeCollection", "okx", "relaydepository"], [baseEthToArbEth])).toEqual([
+      { allowBridges: "none", allowExchanges: "okx" },
+    ]);
+  });
+
+  it("sends both as none under an empty allowlist, never a wider selection", async () => {
+    expect(await steeredRequests([], [baseEthToArbEth, baseUsdcToArbEth, baseUsdcToBaseEth])).toEqual(
+      Array(3).fill({ allowBridges: "none", allowExchanges: "none" })
+    );
+  });
+
+  it("never sends nordstern or relaydepository, even allowlisted: the guard cannot decode their calldata", async () => {
+    // Unsteered, LI.FI picks them for Base USDC; their entry points are not in calldata.ts, so any quote of theirs is
+    // a `calldata:` rejection and asking for them only takes the place of a route the bot can sign.
+    const tools = [...MAINNET_TOOLS, "nordstern", "relaydepository"];
+    for (const sent of await steeredRequests(tools, [baseEthToArbEth, baseUsdcToArbEth, baseUsdcToBaseEth])) {
+      expect(sent).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
+    }
+  });
+
+  it("fails the steering check on an omitted, empty or repeated parameter", () => {
+    const at = (query: string) => new URL(`https://li.quest/v1/quote?fromChain=8453&${query}`);
+    expect(steering(at("allowBridges=layerswap&allowExchanges=none"))).toEqual({
+      allowBridges: "layerswap",
+      allowExchanges: "none",
+    });
+    for (const query of [
+      "allowExchanges=okx",
+      "allowBridges=layerswap",
+      "allowBridges=&allowExchanges=okx",
+      "allowBridges=layerswap&allowExchanges=",
+      "allowBridges=layerswap,&allowExchanges=okx",
+      "allowBridges=layerswap&allowBridges=gasZipBridge&allowExchanges=okx",
+    ]) {
+      expect(() => steering(at(query)), query).toThrow();
+    }
+  });
+
+  it("parses LI.FI's 404 code 1002 with its errors object as no-route", async () => {
+    const body = {
+      message: "No available quotes for the requested transfer",
+      code: 1002,
+      errors: { filteredOut: [], failed: [] },
+    };
+    const result = await answering(body, 404).quote(baseUsdcToBaseEth);
+    expect(result).toEqual({
+      kind: "no-route",
+      reason: "LI.FI 404 code 1002: No available quotes for the requested transfer",
+    });
+  });
+});
+
+describe("LI.FI client: recorded steered quotes through the policy", () => {
+  const passing = [
+    "steered-base-eth-to-arbitrum-eth-0.002",
+    "steered-base-eth-to-arbitrum-eth-0.001",
+    "steered-base-usdc-5-to-arbitrum-eth",
+  ];
+
+  it("has exactly the steered recordings this suite judges", () => {
+    const steered = Object.keys(RECORDED).filter((name) => name.startsWith("steered-"));
+    expect(steered.sort()).toEqual(
+      [
+        ...passing,
+        "steered-base-usdc-25-to-base-eth",
+        "steered-base-usdc-5-to-base-eth",
+        "steered-base-usdc-10-to-base-eth",
+      ].sort()
+    );
+  });
+
+  it("allowlists only addresses the steered quotes' own calldata carries", () => {
+    const calldata = Object.entries(RECORDED)
+      .filter(([name, entry]) => name.startsWith("steered-") && entry.status === 200)
+      .map(([, entry]) => (entry.response as { transactionRequest: { data: string } }).transactionRequest.data)
+      .join("")
+      .toLowerCase();
+    for (const address of Object.values(STEERED_ADDRESSES).flat()) {
+      expect(calldata, address).toContain(address.slice(2).toLowerCase());
+    }
+  });
+
+  it.each(passing)("%s parses and passes the policy under its own addresses", async (name) => {
+    const { result, violations, url } = await judgeRecorded(name, steeredConfig());
+    expect(steering(url)).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
+    expect(result.kind).toBe("quote");
+    expect(violations).toEqual([]);
+  });
+
+  it.each([0.005, 0.01])(
+    "pins the okx 25-USDC quote at requestSlippage %s: exactly one violation, the minReturn check ([L1])",
+    async (requestSlippage) => {
+      const { result, violations, url } = await judgeRecorded(
+        "steered-base-usdc-25-to-base-eth",
+        steeredConfig({ requestSlippage })
+      );
+      expect(url.searchParams.get("slippage")).toBe(String(requestSlippage));
+      if (result.kind !== "quote") throw new Error(result.reason);
+      expect(result.parsed.quote.tool).toBe("okx");
+      // LI.FI's own calldata carries toAmountMin - 1 as the OKX minReturnAmount; the guard keeps no tolerance.
+      expect(violations).toEqual([
+        "calldata: SwapData[1].callData dagSwapTo minReturnAmount 9841507243397005 is under 9841507243397006",
+      ]);
+    }
+  );
+
+  it.each(["steered-base-usdc-5-to-base-eth", "steered-base-usdc-10-to-base-eth"])(
+    "%s (recorded 404 code 1002) parses as no-route",
+    async (name) => {
+      const { result } = await judgeRecorded(name, steeredConfig());
+      expect(result).toEqual({
+        kind: "no-route",
+        reason: "LI.FI 404 code 1002: No available quotes for the requested transfer",
+      });
+    }
+  );
+
+  it.each(["base-usdc-5-to-base-eth", "base-usdc-5-to-arbitrum-eth"])(
+    "the unsteered %s quote (nordstern, relaydepository) still fails the guard even with its tool allowlisted",
+    async (name) => {
+      const config = steeredConfig({ allowedTools: [...MAINNET_TOOLS, "nordstern", "relaydepository"] });
+      const { violations } = await judgeRecorded(name, config);
+      expect(violations?.some((v) => v.startsWith("calldata:"))).toBe(true);
+    }
+  );
 });
 
 describe("LI.FI client: status", () => {
