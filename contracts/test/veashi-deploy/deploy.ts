@@ -300,7 +300,7 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
       expect(await deployments.getOrNull(DEPLOYMENT_NAMES.homeGateway)).to.not.exist;
     });
 
-    it("the ruler deployed from the mainnet fee and court charges the bot's referenceCaseCostEth for the Lightbulb ([L7])", async () => {
+    it("the ruler deployed from the mainnet fee and court charges the bot's referenceCaseCostEth for the Lightbulb, under 0.000001 ETH ([L7], [O6])", async () => {
       const botConfig = JSON.parse(
         fs.readFileSync(path.join(REPO_ROOT, "bots", "gateway-balancer", "config", "mainnet.example.json"), "utf8")
       );
@@ -318,7 +318,10 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
         (await deployments.get(DEPLOYMENT_NAMES.lightbulb)).address,
         ethers.provider
       ).arbitratorExtraData();
-      expect(await ruler["arbitrationCost(bytes)"](extraData)).to.equal(ethers.parseEther(referenceCaseCostEth));
+      const cost = await ruler["arbitrationCost(bytes)"](extraData);
+      expect(cost).to.equal(ethers.parseEther(referenceCaseCostEth));
+      expect(cost < ethers.parseEther("0.000001")).to.equal(true);
+      expect(cost).to.equal(390_000_000_000n); // 1.3e11 wei x 3 jurors, about $0.001
     });
   });
 });

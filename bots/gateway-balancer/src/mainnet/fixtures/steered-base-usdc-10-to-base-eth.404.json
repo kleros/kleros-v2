@@ -1,0 +1,73 @@
+{
+  "message": "No available quotes for the requested transfer",
+  "code": 1002,
+  "errors": {
+    "filteredOut": [],
+    "failed": [
+      {
+        "overallPath": "8453:USDC~8453:USDC-8453:USDC~8453:ETH",
+        "subpaths": {
+          "8453:USDC~8453:ETH": [
+            {
+              "errorType": "NO_QUOTE",
+              "code": "TOOL_NOT_ALLOWED",
+              "tool": "okx",
+              "message": "Tool okx not applied.",
+              "durationMs": 0,
+              "action": {
+                "fromChainId": 8453,
+                "fromAmount": "9975000",
+                "fromToken": {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "chainId": 8453,
+                  "symbol": "USDC",
+                  "decimals": 6,
+                  "name": "USD Coin",
+                  "coinKey": "USDC",
+                  "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+                  "priceUSD": "1.0013635702",
+                  "tags": [
+                    "stablecoin"
+                  ],
+                  "verificationStatus": "verified",
+                  "verificationStatusBreakdown": [
+                    {
+                      "provider": "hypernative",
+                      "result": "verified",
+                      "providerResult": "accept"
+                    }
+                  ]
+                },
+                "toChainId": 8453,
+                "toToken": {
+                  "address": "0x0000000000000000000000000000000000000000",
+                  "chainId": 8453,
+                  "symbol": "ETH",
+                  "decimals": 18,
+                  "name": "ETH",
+                  "coinKey": "ETH",
+                  "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+                  "priceUSD": "2507.2",
+                  "tags": [
+                    "major_asset"
+                  ],
+                  "verificationStatus": "verified",
+                  "verificationStatusBreakdown": [
+                    {
+                      "provider": "hypernative",
+                      "result": "verified",
+                      "providerResult": "accept"
+                    }
+                  ]
+                },
+                "slippage": 0.01,
+                "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+                "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

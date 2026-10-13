@@ -59,7 +59,8 @@ mainnet feed addresses) that do not belong in a testnet topology.
    records observations. That is the intended first state.
 4. `lifi`: copy `src/lifi/example-config.json`, then edit it for your chains. With `"lifi": {}` every quote is rejected
    (nothing is approved by default). `feeRecipients` ships empty and must stay empty until LI.FI confirms its fee
-   wallet per chain (see section 4). `limits` must name every source asset.
+   wallet per chain (see section 4). `limits` must name every source asset. (The generated mainnet configuration of
+   section 10 ships reviewed allowlists instead, each entry justified by a recorded quote: 10.4.)
 5. `reporter`: copy `src/reporter/example-config.json` (its `reporter` object is the section). Every route needs a
    `costPerMessage`; a route without one is suspended with a critical notification.
 6. `rates`: copy `src/rates/example-config.json`. Verify each Chainlink feed address and heartbeat on data.chain.link
@@ -286,30 +287,42 @@ without deploy output; the two gateway values there are dummies). SDK 0.1.0 reso
 | `arbitrum->base:lz`    | LayerZero | `0x40126673C226c4dc4329332E761993e0d7215cA4` (Arbitrum) | `0x9a8b9BE75F5811989a47b7b3749EAC3D95bbDD80` |
 | `arbitrum->base:axelar`| Axelar    | `0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB` (Arbitrum) | `0xc8763f92fCf64b37dB9eC840406E22D01BBe0A29` |
 
-The calls use the SDK reporters' ABI (`CCIPReporter.feeToken()`, `chainSelectors(uint256)`;
-`LayerZeroReporter.endpointIds(uint256)`, `peers(uint32)`, `fee()`; `AxelarReporter.chainNames(uint256)`, `fee()`).
+The deployed reporters are an **older build** than the SDK's 0.1.0 sources: the CCIP reporters have no `feeToken()`
+(they always pay native fees through their router) and the LayerZero reporters expose `gasLimit()`, not `fee()`. The
+calls below are for that build; the live answers recorded on 2026-10-13
+(`src/mainnet/fixtures/live-quotes-2026-10-13.json`) are in the comments.
 
 ```sh
 B=$BASE_RPC; A=$ARBITRUM_RPC
-# CCIP: fees in native ETH (feeToken = 0x0) and a selector for the counterpart chain.
-cast call --rpc-url $B 0xDb364bDCbE89319A28dbaaD7B2225767316f845e "feeToken()(address)"            # 0x0000000000000000000000000000000000000000
+# CCIP: no feeToken() on the deployed build. The call reverts, and the code holds no PUSH4 of its selector 0x647846a5
+# (count 0); fees are native, quoted by the reporter's router. Then the counterpart chain's selector.
+cast code --rpc-url $B 0xDb364bDCbE89319A28dbaaD7B2225767316f845e | grep -oi 63647846a5 | wc -l             # 0
+cast code --rpc-url $A 0xA6243C9DDf54de341De4D30F6955bdF50dE8e488 | grep -oi 63647846a5 | wc -l             # 0
 cast call --rpc-url $B 0xDb364bDCbE89319A28dbaaD7B2225767316f845e "chainSelectors(uint256)(uint64)" 42161  # 4949039107694359620
-cast call --rpc-url $A 0xA6243C9DDf54de341De4D30F6955bdF50dE8e488 "feeToken()(address)"            # 0x0000000000000000000000000000000000000000
 cast call --rpc-url $A 0xA6243C9DDf54de341De4D30F6955bdF50dE8e488 "chainSelectors(uint256)(uint64)" 8453   # 15971525489660198786
-# LayerZero: endpoint id of the counterpart chain, and that endpoint's peer = the route's adapter, left-padded.
+# CCIP fee of one message, through the reporter's router: receiver = the adapter, data = one (id, hash) pair,
+# no tokens, native fee token, extraArgs = EVMExtraArgsV1 (tag 0x97a657c9) with the reporter's 200000 gas.
+ROUTER=$(cast call --rpc-url $B 0xDb364bDCbE89319A28dbaaD7B2225767316f845e "CCIP_ROUTER()(address)")
+cast call --rpc-url $B 0xDb364bDCbE89319A28dbaaD7B2225767316f845e "defaultGasLimit()(uint256)"            # 200000
+cast call --rpc-url $B $ROUTER "getFee(uint64,(bytes,bytes,(address,uint256)[],address,bytes))(uint256)" \
+  4949039107694359620 "($(cast abi-encode 'f(address)' 0x55d6eE3D0ebbB82D58E7437FC905Fc19229Be424),$(cast abi-encode 'f(uint256[],bytes32[])' '[1]' '[0x0000000000000000000000000000000000000000000000000000000000000001]'),[],0x0000000000000000000000000000000000000000,0x97a657c9$(cast abi-encode 'f(uint256)' 200000 | cut -c3-))"
+#   about 63883476538787 wei (0.0000639 ETH); the same on Arbitrum ($A, 0xA624…e488, selector 15971525489660198786,
+#   adapter 0xE8A0…b6b3): about 43693467393620 wei
+# LayerZero: endpoint id of the counterpart chain, that endpoint's peer = the route's adapter (left-padded), and the
+# executor gas the reporter asks for (its quote is the endpoint's quote with this lzReceive gas).
 cast call --rpc-url $B 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 "endpointIds(uint256)(uint32)" 42161  # 30110
 cast call --rpc-url $B 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 "peers(uint32)(bytes32)" 30110
 #   0x000000000000000000000000ffa5a8a87b81b7087039a6df4a71d819db66fe54
 cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "endpointIds(uint256)(uint32)" 8453   # 30184
 cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "peers(uint32)(bytes32)" 30184
 #   0x0000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd80
-cast call --rpc-url $B 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 "fee()(uint128)"
-cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "fee()(uint128)"
-# Axelar: Axelar's name of the counterpart chain, and a non-zero fixed fee.
+cast call --rpc-url $B 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 "gasLimit()(uint128)"                 # 100000
+cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "gasLimit()(uint128)"                 # 100000
+# Axelar: Axelar's name of the counterpart chain, and the fixed fee per message (decisions [O8]).
 cast call --rpc-url $B 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1 "chainNames(uint256)(string)" 42161   # "arbitrum"
-cast call --rpc-url $B 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1 "fee()(uint256)"                       # > 0
+cast call --rpc-url $B 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1 "fee()(uint256)"                       # 20000000000000
 cast call --rpc-url $A 0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB "chainNames(uint256)(string)" 8453    # "base"
-cast call --rpc-url $A 0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB "fee()(uint256)"                       # > 0
+cast call --rpc-url $A 0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB "fee()(uint256)"                       # 20000000000000
 # Balances: what anyone can already spend through Yaho (10.9).
 for r in 0xDb364bDCbE89319A28dbaaD7B2225767316f845e 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1; do cast balance --rpc-url $B $r; done
 for r in 0xA6243C9DDf54de341De4D30F6955bdF50dE8e488 0x40126673C226c4dc4329332E761993e0d7215cA4 0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB; do cast balance --rpc-url $A $r; done
@@ -318,16 +331,23 @@ for r in 0xA6243C9DDf54de341De4D30F6955bdF50dE8e488 0x40126673C226c4dc4329332E76
 Do not accept "any non-zero mapping": derive each expected value from its source and compare.
 
 - CCIP chain selectors: Chainlink's CCIP directory (docs.chain.link/ccip/directory/mainnet), Arbitrum One and Base.
-  The values in the comments were recorded from it; re-check them.
+  The values in the comments were recorded from it; re-check them. The bot's preflight accepts these reporters because
+  `feeToken()` cannot dispatch on their code (`src/reporter/README.md`); a reporter whose code has the selector must
+  return `0x0`.
 - LayerZero endpoint ids: LayerZero V2 deployed endpoints (docs.layerzero.network, "Deployed Endpoints"): Arbitrum
   `30110`, Base `30184` as recorded. The peer must be the route's LayerZero adapter on the other chain, i.e.
   `getAdapter(<reporter chain>, <other chain>, Bridges.LZ)`, as a bytes32 with 12 leading zero bytes.
 - Axelar chain names: Axelar's GMP chain identifiers (docs.axelar.dev, mainnet chain names); the recorded names are
   `arbitrum` and `base`. A wrong name dispatches to nowhere; an empty one reverts `ChainIdNotSupported`, which
   reverts the whole dispute creation.
-- Axelar `fee()`: the fixed amount the reporter pays Axelar's gas service per message. It must cover execution on
-  the other chain at current gas prices, or the message is not executed there; set the route's `costPerMessage` to
-  this value (10.4).
+- **Axelar `fee()`** (decisions [O8]): the fixed 2e13 wei (0.00002 ETH) the reporter pays Axelar's gas service per
+  message, on both legs. No `setFee` step: only the reporter's owner (not us) can raise it. It is about 2 % above the
+  Base→Arbitrum execution estimate at 150k gas, so a gas spike can leave a message underpaid. The bot's ×1.5 margin
+  (`costPerMessage` 0.00003, `bridgingCost` 0.00006 ETH) prices and funds the route; it does **not** raise what the
+  reporter pays. An underpaid message waits on Axelarscan with the status **"Insufficient fee"**: top it up with the
+  gas service's `addNativeGas` (or the "Add gas" button on its Axelarscan page) from any account. With threshold 2 of
+  3 a stalled Axelar message does not stall a dispute once CCIP and LayerZero deliver. If the owner raises `fee()`
+  with `setFee`, record a new quote fixture and re-derive the Axelar numbers (10.4) before regenerating.
 
 Any mismatch is a stop: a selected reporter that reverts reverts `relayDispute`, so every Lightbulb request reverts.
 
@@ -336,15 +356,28 @@ Any mismatch is a stop: a selected reporter that reverts reverts `relayDispute`,
 Contracts, `contracts/deploy/utils/veashi/parameters.ts` (`MAINNET_DEFAULTS`):
 
 - `oracles`: CCIP id 0, LayerZero id 1, Axelar id 2, registered in that order on both gateways; `bridgingCost` per
-  oracle, the round trip (dispute leg on Base + ruling leg on Arbitrum) charged per dispute, in Base wei. Default
-  0.0004 / 0.0002 / 0.0002 ETH, the sum of the two routes' `costPerMessage` below.
+  oracle, the round trip (dispute leg on Base + ruling leg on Arbitrum) charged per dispute, in Base wei. The rule:
+  **`bridgingCost` = the sum of both routes' `costPerMessage`**, and each route's `costPerMessage` = its leg's recorded
+  quote × 3/2 (`COST_MARGIN`, decisions [G3]), rounded up to a multiple of 0.00001 ETH:
+
+  | Oracle        | Base→Arbitrum quote → `costPerMessage` | Arbitrum→Base quote → `costPerMessage` | `bridgingCost` |
+  | ------------- | -------------------------------------- | -------------------------------------- | -------------- |
+  | 0 CCIP        | 0.0000639 → 0.0001                     | 0.0000437 → 0.00007                    | 0.00017 ETH    |
+  | 1 LayerZero   | 0.000116 → 0.00018                     | 0.000103 → 0.00016                     | 0.00034 ETH    |
+  | 2 Axelar      | 0.00002 (fixed `fee()`) → 0.00003      | 0.00002 (fixed `fee()`) → 0.00003      | 0.00006 ETH    |
+
+  A dispute with the default oracles pays 0.00057 ETH of bridging fees. The literals live in both workspaces'
+  `parameters.ts`; the tests recompute them from `live-quotes-2026-10-13.json`. To re-derive (new quotes, a raised
+  Axelar fee), record a new fixture, update both files and their tests together.
 - `defaultOracleIds` `[0, 1, 2]` and `defaultThreshold` `2`. Every selected reporter dispatches and every selected
   bridging cost is charged on every dispute. Threshold 2 tolerates one *delivery* failure (a bridge that never
   delivers), not a dispatch revert or a drained reporter: those revert the dispute creation. Changing the defaults
   later (`setDefaultOracles`) does not change existing disputes, which keep the snapshot taken at creation.
-- `court`: General court (1), 3 jurors, `feeForJuror` 0.0001 ETH. A Lightbulb case then costs the HomeGateway 0.0003
-  ETH, which must equal the bot's `refill.pairs.base-arbitrum.referenceCaseCostEth` (a test compares them).
-- `usdc`: native USDC on Base, `rateDecimals` 6, `rateInEth = 1e18 / USDC_PER_ETH`. **Set `USDC_PER_ETH` to the
+- `court`: General court (1), 3 jurors, `feeForJuror` 1.3e11 wei. A Lightbulb case then costs the HomeGateway 3.9e11
+  wei (0.00000039 ETH, about $0.001), which must equal the bot's `refill.pairs.base-arbitrum.referenceCaseCostEth` (a
+  test compares them). The deployed ruler gets the same fee. With the bridging costs, the ForeignGateway's
+  `arbitrationCost(extraData)` is 0.00057039 ETH (about 1.425 USDC).
+- `usdc`: native USDC on Base, `rateDecimals` 6, `rateInEth = 1e18 / USDC_PER_ETH`. **Set `USDC_PER_ETH` (2500) to the
   market price on deploy day**: the keeper then moves the rate at most `keeperMaxChangeBps` (5 %) per
   `keeperCooldown` (1 h), so a stale start takes hours to correct.
 - `homeNativeRate`: 1e18, fixed (Base and Arbitrum both use ETH); the bot runs no loop for it.
@@ -358,16 +391,56 @@ Contracts, `contracts/deploy/utils/veashi/parameters.ts` (`MAINNET_DEFAULTS`):
 
 Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configuration's values):
 
-- `COST_PER_MESSAGE` per route (CCIP 0.0002, LayerZero 0.0001, Axelar 0.0001 ETH): measure one message per route
-  (CCIP and LayerZero quote per message; Axelar pays its fixed `fee()`) and set the value from the measurement.
-- `REPORTER_DEFAULTS`: low water 3, target 10, minimum top-up 2 messages per route (10.10).
-- `REFERENCE_CASE_COST_ETH` 0.0003 and `REFILL` (low water 5, target 20 cases): the HomeGateway float.
-- `CHAINLINK_FEEDS`: ETH/USD and USDC/USD on Arbitrum and Base. Verify each address, its 8 decimals and its heartbeat
-  on Chainlink's data-feeds documentation (docs.chain.link/data-feeds/price-feeds/addresses) and keep
-  `freshnessSeconds` at the heartbeat plus a margin.
+- `COST_PER_MESSAGE_WEI` per route (the table above) and `ORACLE_BRIDGING_COST_WEI` (CCIP 0.00017, LayerZero 0.00034,
+  Axelar 0.00006 ETH), equal to the contracts' `bridgingCost`.
+- `REFERENCE_CASE_COST_ETH` "0.00000039" and `REFILL`: **case counts are in thousands because the mocked court costs
+  about $0.001 a case** (decisions [O6]). `lowWaterCases` 2600 (0.001014 ETH) and `targetCases` 8000 (0.00312 ETH):
+  the bot refills when the HomeGateway's balance is strictly below low water and aims at the target. They decide when
+  and how high, not how much is moved: a refill sweeps each collected asset's whole claimable juror-fee balance at or
+  above its economic minimum (`economicMinimums` ETH 0.001, USDC 5) and defers a smaller one, so the juror fees on Base
+  (the seed, 10.13) set the transfer size.
+- `REPORTER_DEFAULTS` and `REPORTER_THRESHOLDS` (decisions [L3], [O12]), in messages:
+
+  | Route                   | `costPerMessage` | low water | target | min top-up | Low water / target in ETH |
+  | ----------------------- | ---------------- | --------- | ------ | ---------- | ------------------------- |
+  | `base->arbitrum:ccip`   | 0.0001           | 3         | 10     | 2          | 0.0003 / 0.001            |
+  | `base->arbitrum:lz`     | 0.00018          | 3         | 10     | 2          | 0.00054 / 0.0018          |
+  | `base->arbitrum:axelar` | 0.00003          | 3         | 10     | 2          | 0.00009 / 0.0003          |
+  | `arbitrum->base:ccip`   | 0.00007          | 6         | 24     | 18         | 0.00042 / 0.00168         |
+  | `arbitrum->base:lz`     | 0.00016          | 3         | 11     | 8          | 0.00048 / 0.00176         |
+  | `arbitrum->base:axelar` | 0.00003          | 14        | 54     | 40         | 0.00042 / 0.00162         |
+
+  Base routes are funded on Base from the native bridging pool with no LI.FI transfer and keep `targetMessages` ≤ 10.
+  Arbitrum routes are funded through LI.FI, so a top-up must be a transfer LI.FI routes: `minTopUpMessages =
+  ceil(0.0012 ETH / costPerMessage)`, `lowWaterMessages = ceil(minTopUpMessages / 3)`, `targetMessages =
+  lowWaterMessages + minTopUpMessages`. Each Arbitrum route therefore holds up to about 0.002-0.003 ETH that anyone can
+  spend through Yaho and nobody can withdraw (10.9).
+- `CHAINLINK_FEEDS` (8 decimals each): ETH/USD on Base `0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70` and Arbitrum
+  `0x639Fe6ab55C921f74e7fac1ee960C0B6293ba612` with `freshnessSeconds` 3600; USDC/USD on Base
+  `0x7e860098F58bBFC8648a4311b374B1D669a2bc6B` and Arbitrum `0x50834F3163758fcC1Df9973b6e91f0F0F0434aD3` with 90000.
+  Verify each address, its decimals and its heartbeat on Chainlink's data-feeds documentation
+  (docs.chain.link/data-feeds/price-feeds/addresses). Arbitrum ETH/USD only guarantees a daily heartbeat (10.11).
 - `COINGECKO` (key from `COINGECKO_API_KEY`) and `MIN_PRICE_SOURCES` 2 (10.11).
-- `MINIMUM_GAS_RESERVE_WEI` and `LIFI_LIMITS` (a small test budget; tools, targets, spenders and fee wallets stay empty
-  until `lifi-probe` and the LI.FI review of section 4).
+- `MINIMUM_GAS_RESERVE_WEI` and `LIFI_LIMITS` (a small test budget: 0.05 ETH per transfer and 0.1 per day, 100 USDC
+  per transfer and 200 per day).
+- `LIFI_ALLOWLISTS` (decisions [O7], [O13], [L1]): no longer empty. Exactly what the bot's own policy needs for the
+  steered quotes recorded in `src/mainnet/fixtures/lifi-quotes-2026-10-13.json`, every entry on Base and justified by
+  one of them (a test checks each entry and that removing any one adds a violation to a steered quote): tools
+  `feeCollection`, `layerswap`, `gasZipBridge`, `okx`; targets and spenders the LI.FI Diamond
+  `0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`; swap contracts LI.FI's fee collector
+  `0xCE40449B773a3E6E5e769ADb4e567179d4828cbd`, the okx router `0x67d03631FE51B741C0C00c4E16eb662AC84381df` and
+  approval proxy `0x57df6092665eb6058DE53939612413ff4B09114E` (named by the okx quote's swap step); fee recipient
+  LI.FI's fee wallet `0xC06ebbefD94032B85424D51906e2A335EFAe264B` (the fee-forward payee in every steered quote);
+  LayerSwap depository `0x2Fc617E933a52713247CE25730f6695920B3befe` (the one both steered LayerSwap quotes pay, ETH
+  and USDC input alike). **Verify the fee wallet with LI.FI and the depository with LayerSwap before launch.** With
+  these tools the bot requests `allowBridges=layerswap,gasZipBridge&allowExchanges=okx` (the allowlisted tools the
+  calldata guard decodes, decisions [L14]). `okx` stays allowlisted per decisions [O13] and [L1], but nothing depends
+  on it: its steered Base USDC 25 → Base ETH quote is always rejected by the guard's 1-wei minReturn check. A
+  read-only quote on 2026-10-13 with exactly this steering (not recorded as a fixture) routed Base USDC 5 → Arbitrum
+  ETH through an okx swap plus GasZip, an okx step like the one the guard rejects; with `allowExchanges=none` the same
+  class returned LayerSwap (decisions [L14]). The launch gate (10.12) shows which route LI.FI returns; removing `okx`
+  changes [O13]'s tool list and is the operator's decision. `nordstern` and `relaydepository` stay out: the calldata
+  guard cannot decode them.
 
 ### 10.5 Deploy
 
@@ -413,13 +486,14 @@ R=$(jq -r .address contracts/deployments/arbitrum/VeashiKlerosCoreRuler.json)
 L=$(jq -r .address contracts/deployments/base/VeashiGatewayLightbulb.json)
 for i in 0 1 2; do
   cast call --rpc-url $BASE_RPC $F "oracles(uint256)(address,address,address,bool)" $i
+  cast call --rpc-url $BASE_RPC $F "oracleBridgingCost(uint256)(uint256)" $i   # 170000000000000, 340000000000000, 60000000000000
   cast call --rpc-url $ARBITRUM_RPC $H "oracles(uint256)(address,address,address)" $i
 done
 cast call --rpc-url $BASE_RPC $F "keeper()(address)"                 # the bot's EOA
 cast call --rpc-url $BASE_RPC $F "homeGateway()(address)"            # $H
 cast call --rpc-url $ARBITRUM_RPC $R "rulers(address)(address)" $H     # the deployer
-cast call --rpc-url $ARBITRUM_RPC $R "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")  # 300000000000000
-cast call --rpc-url $BASE_RPC $F "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")   # 0.0003 + 0.0008 ETH
+cast call --rpc-url $ARBITRUM_RPC $R "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")  # 390000000000
+cast call --rpc-url $BASE_RPC $F "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")   # 570000390000000
 ```
 
 ### 10.7 The Hashi executor (not the bot)
@@ -452,12 +526,14 @@ while disputes are created means the executor is not running.
 
 ### 10.8 Funding
 
-1. HomeGateway: a plain ETH transfer to its `receive()` (no calldata), at least `targetCases × referenceCaseCostEth`
-   (20 × 0.0003 = 0.006 ETH by default): `cast send --rpc-url $ARBITRUM_RPC $H --value 0.006ether` from any account.
-   Each incoming dispute pays the ruler its `arbitrationCost` from this balance; with too little the dispute leg
-   reverts `InsufficientFunds` on Arbitrum and stays executable until funded.
+1. HomeGateway: a plain ETH transfer to its `receive()` (no calldata). For production, fund it to the target,
+   `targetCases × referenceCaseCostEth` = 8000 × 0.00000039 = 0.00312 ETH: `cast send --rpc-url $ARBITRUM_RPC $H
+   --value 0.00312ether` from any account. For the refill test fund it below low water instead (10.13, step 3). Each
+   incoming dispute pays the ruler its `arbitrationCost` (0.00000039 ETH) from this balance; with too little the
+   dispute leg reverts `InsufficientFunds` on Arbitrum and stays executable until funded.
 2. Reporters: a plain ETH transfer to each of the six (their `receive()`), up to `targetMessages × costPerMessage`
-   (10 × 0.0002 = 0.002 ETH for CCIP). The bot keeps them topped up afterwards; read 10.9 and 10.10 first.
+   (10.4: 0.001, 0.0018 and 0.0003 ETH on Base; 0.00168, 0.00176 and 0.00162 ETH on Arbitrum). The recorded balances
+   (10.3) already cover the low waters. The bot keeps them topped up afterwards; read 10.9 and 10.10 first.
 3. The bot's gas on both chains: the bot EOA on Base and on Arbitrum, at least `gas.minimumReserveWei` (0.002 ETH)
    plus a few transactions (section 5).
 
@@ -465,16 +541,20 @@ while disputes are created means the executor is not running.
 
 The SDK 0.1.0 reporters and adapters are the build without the audit fixes (decisions [O3], accepted): their prefunded
 balance can be spent by anyone through Yaho (any caller can dispatch through them) and they have no withdraw. Every
-wei sent to a reporter is exposed until it is spent; keep balances at the small targets below. Moving to the audited
-reporters needs new oracles, i.e. new gateways, since `setOracleEnabled`, `changeYaho` and `changeYaru` revert.
+wei sent to a reporter is exposed until it is spent; keep balances at the small targets of 10.4: at most 0.0018 ETH on
+a Base route, about 0.002-0.003 ETH on an Arbitrum route (decisions [O12]: their top-ups must be large enough for
+LI.FI). Moving to the audited reporters needs new oracles, i.e. new gateways, since `setOracleEnabled`, `changeYaho`
+and `changeYaru` revert.
 
 ### 10.10 Per-route drain exposure and how to stop funding a route
 
-With `lowWaterMessages` 3, `targetMessages` 10 and `minTopUpMessages` 2 (decisions [L3]):
+With the thresholds of 10.4:
 
-- A refill near low water costs about `(targetMessages − lowWaterMessages) × costPerMessage`: 7 × 0.0002 = 0.0014 ETH
-  (CCIP), 7 × 0.0001 = 0.0007 ETH (LayerZero, Axelar).
-- A fully drained reporter costs `targetMessages × costPerMessage`: 0.002 ETH (CCIP), 0.001 ETH (LayerZero, Axelar).
+- A refill near low water costs about `(targetMessages − lowWaterMessages) × costPerMessage`: 7 × 0.0001 = 0.0007 ETH
+  (Base CCIP), 7 × 0.00018 = 0.00126 ETH (Base LayerZero), 7 × 0.00003 = 0.00021 ETH (Base Axelar); 18 × 0.00007 =
+  0.00126 ETH, 8 × 0.00016 = 0.00128 ETH and 40 × 0.00003 = 0.0012 ETH on the Arbitrum routes (one minimum top-up).
+- A fully drained reporter costs `targetMessages × costPerMessage`: 0.001, 0.0018 and 0.0003 ETH on Base, 0.00168,
+  0.00176 and 0.00162 ETH on Arbitrum.
 - Repeated drains have **no cumulative cap**: someone dispatching through a reporter over and over makes the bot refill
   it every time it falls under low water.
 
@@ -493,6 +573,14 @@ price; the contract keeps the last rate meanwhile. The bot adds no band of its o
 `keeperMaxChangeBps` (5 % per step, one step per `keeperCooldown`) is the only limit on a step. `minSources` 2 is the
 operator's accepted choice until a third family exists.
 
+**Arbitrum ETH/USD and `price-unavailable` (decisions [L7]).** Its `freshnessSeconds` is 3600 but the feed only
+guarantees its 86400 s heartbeat (it updates on price deviation), so in a quiet hour it is stale. A stale Arbitrum
+ETH/USD is dropped: the Chainlink family still counts through Base ETH/USD and nothing pauses. `price-unavailable`
+needs both Chainlink ETH/USD feeds stale, or CoinGecko down (a key or quota problem). When both Chainlink ETH/USD feeds
+are stale at once it is a known intermittent pause of the test, not a bot fault: rate updates and the oracle baseline
+checks of LI.FI transfers (refills, Arbitrum top-ups) wait until a feed updates. A `price-unavailable` whose detail
+names CoinGecko, or one that lasts, is a real problem: check `COINGECKO_API_KEY` and its quota first.
+
 ### 10.12 Start the bot
 
 ```sh
@@ -503,7 +591,7 @@ export GATEWAY_BALANCER_CONFIG=config/mainnet.json
 yarn workspace @kleros/gateway-balancer-bot status          # no key needed: checks the file
 set -a; . ./.env; set +a                                   # BALANCER_PRIVATE_KEY, RPC URLs, COINGECKO_API_KEY
 yarn workspace @kleros/gateway-balancer-bot reconcile
-BALANCER_ADDRESS=0x… yarn workspace @kleros/gateway-balancer-bot lifi-probe
+BALANCER_ADDRESS=0x… yarn workspace @kleros/gateway-balancer-bot lifi-probe    # the LI.FI launch gate, below
 yarn workspace @kleros/gateway-balancer-bot start
 ```
 
@@ -511,31 +599,119 @@ In Docker, mount the file over the configuration path:
 `docker compose run --rm -v "$PWD/config/mainnet.json:/app/bots/gateway-balancer/config/config.json:ro" gateway-balancer reconcile`
 (and the same `-v` for `up` through a local compose override).
 
+**LI.FI launch gate, before `start`** (decisions [O7], [L6]). Run `lifi-probe` for the route classes (quote only, never
+signs) and compare each verdict with the configuration: Base ETH → Arbitrum ETH and Base USDC → Arbitrum ETH must be
+`APPROVED` with tools from `allowedTools` (`layerswap` or `gasZipBridge`, plus `feeCollection`); a Base USDC → Arbitrum
+ETH `REJECTED` with an okx step is the case 10.4 describes, and a stop. Base USDC → Base ETH is the deferred same-chain
+path and nothing depends on it: expect `REJECTED` with okx's minimum-output violation (the guard's 1-wei minReturn
+check, decisions [L1]), or `NO ROUTE` (okx quoted none at 5 and 10 USDC); the bot never signs it, and section 4's
+"every class `APPROVED`" does not apply to it here. The probe's requests are steered
+(`allowBridges=layerswap,gasZipBridge&allowExchanges=okx`) to the allowlisted tools the calldata guard decodes, so it
+only checks that those tools still quote and pass the policy;
+it cannot discover a new tool. A `REJECTED` for any other reason (a new depository, fee wallet or contract) is a stop:
+review it before `start`. Adding a tool means decoding it in the guard (`src/lifi/calldata.ts`) first, then adding it to
+`LIFI_ALLOWLISTS` after review and regenerating; never widen allowlists automatically.
+
 **`status` preflight before the first `requestSwitch`** (decisions [L4]): all six `reporter:*` routes must show an
 accepted preflight: no `reporter:<route>:preflight-unavailable` and no `reporter:<route>:suspended:*`. A persistent
-`preflight-unavailable` on a route means the deployed reporter does not answer the bot's preflight as the SDK build
-does (`src/reporter/README.md`); do not launch with it, because the next dispatch through that route may revert the
+`preflight-unavailable` on a route means the deployed reporter does not answer the bot's preflight as expected
+(`src/reporter/README.md`); do not launch with it, because the next dispatch through that route may revert the
 dispute creation. Also check `gas:8453` and `gas:42161` with `low: false`, `capacity:base-arbitrum`, and a
 `price:*` observation for ETH and USDC.
 
 ### 10.13 Test scenarios (watched, in order)
 
-1. **Fees in.** `cast send --rpc-url $BASE_RPC $L "requestSwitch()" --value <arbitrationCost>` (any excess is
-   refunded), then once with USDC: approve `arbitrationCost(extraData, USDC)` to the Lightbulb and call
-   `requestSwitchWithToken(address)`. `availableFees(0x0)` and `availableFees(USDC)` on the ForeignGateway show the
-   fees split into juror fees (0.0003 ETH per case) and bridging fees (0.0008 ETH per case); `status` shows them.
-2. **Dispute leg and refill.** The executor delivers the dispute: the ruler has a new dispute, the HomeGateway's balance
-   dropped by 0.0003 ETH. Repeat (or lower `refill.pairs.base-arbitrum.lowWaterCases`) until capacity is under low
-   water: the bot withdraws fees on Base, bridges them with LI.FI and deposits on the HomeGateway (section 7, step 5).
-3. **Reporter funding.** Each dispute made every Base reporter dispatch; when one is under low water the bot claims
-   bridging fees, withdraws and funds it (`reporter:*` balance back to the target).
-4. **Ruling leg.** From the deployer (the ruler):
-   `cast send --rpc-url $ARBITRUM_RPC $R "executeRuling(uint256,uint256,bool,bool)" <disputeID> 1 false false`. The
-   HomeGateway dispatches through the three Arbitrum reporters; after the executor, the Lightbulb is on
-   (`lightbulbIsOn(<requester>)`) and the ForeignGateway shows `ruled = true`. The Arbitrum reporters' balances drop:
-   the bot funds them (step 3, Arbitrum side). `execute(<disputeID>, 0)` on the ruler pays the case fee to the ruler.
-5. **Restart drill.** Stop the bot while an operation is open (`status`: `operations.open`), start it again:
+The point of the test is the bot's bridging and swapping: the refill (withdraw on Base, LI.FI to Arbitrum, deposit)
+and the reporter top-ups. Case counts are in thousands (10.4): one case is 0.00000039 ETH, so 1,000 cases are 0.00039
+ETH.
+
+1. **Fees in.** `cast send --rpc-url $BASE_RPC $L "requestSwitch()" --value 0.00057039ether` (the
+   `arbitrationCost`; any excess is refunded), then once with USDC: approve exactly `arbitrationCost(extraData, USDC)`
+   (about 1.425 USDC) to the Lightbulb and call `requestSwitchWithToken(address)`. `availableFees(0x0)` and
+   `availableFees(USDC)` on the ForeignGateway show the fees split into juror fees (0.00000039 ETH per case) and
+   bridging fees (0.00057 ETH, or 1.425 USDC, per case); `status` shows them. A Lightbulb case pays almost only
+   bridging fees: juror fees for a refill come from the seed (step 2).
+2. **Seed the juror fees** (decisions [O5], [O13]). One overpaid direct `createDispute` from the deployer credits
+   everything above the bridging cost of the default oracles to juror fees:
+
+   ```sh
+   # ETH: juror credit 0.004 - 0.00057 = 0.00343 ETH, above the 0.001 ETH economic minimum, the recorded 0.002 ETH
+   # LayerSwap route and the 0.00312 ETH refill target; it also credits 0.00057 ETH to the native bridging pool.
+   VEASHI_SEED_AMOUNT_ETH=0.004 \
+     yarn workspace @kleros/kleros-v2-contracts hardhat run --network base scripts/veashi/seedJurorFees.ts
+   # USDC, for the swapping test: juror credit 10 - 1.425 = 8.575 USDC (at least 5 USDC); exact-amount approval first.
+   VEASHI_SEED_TOKEN=usdc VEASHI_SEED_AMOUNT_USDC=10 \
+     yarn workspace @kleros/kleros-v2-contracts hardhat run --network base scripts/veashi/seedJurorFees.ts
+   ```
+
+   The rule: **seed ≥ bridgingCost(default oracles) + economic minimum**, i.e. at least 0.00157 ETH or about 6.425
+   USDC at 2500 USDC per ETH. The script refuses less, refuses more than 0.01 ETH or 20 USDC, refuses any network but
+   `base`, takes its amount only from the environment, and prints the local dispute id and `availableFees(token)`.
+   **Never relay a seeded dispute** (`relayDispute`): its creator is the deployer's EOA, so its ruling would come back
+   to an EOA and the ruling-leg message would fail forever on Base (`onMessage` calls `rule` on the EOA), after the
+   reporters paid for both legs. The script never calls it.
+3. **Make the refill fire.** Seed first (step 2), then bring the HomeGateway's balance below low water (2600 cases,
+   0.001014 ETH) in one of two ways:
+   - fund the HomeGateway below low water, e.g. 0.0008 ETH (about 2,050 cases), instead of the target (production
+     funding goes to the 0.00312 ETH target, 10.8); or
+   - temporarily **raise** `refill.pairs.base-arbitrum.lowWaterCases` in `config/mainnet.json` (with `targetCases`
+     above it) until low water exceeds the HomeGateway's balance: at the 0.00312 ETH target, `lowWaterCases` 8100 and
+     `targetCases` 16000. Restart the bot.
+
+   Watch `status`: the refill claims and withdraws the juror fees on Base, sends them through LI.FI to Arbitrum ETH
+   (LayerSwap or GasZip for ETH; LayerSwap for USDC, the swapping test), verifies the arrival and deposits on the
+   HomeGateway (section 7, step 5). Then restore the configuration (regenerate it with `src/mainnet/cli.ts`) and restart.
+   Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred
+   (decisions [L1]); **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**.
+4. **Dispute leg.** The executor delivers a relayed Lightbulb dispute: the ruler has a new dispute, the HomeGateway's
+   balance dropped by 0.00000039 ETH.
+5. **Reporter funding, Base routes.** Each relayed dispute made every Base reporter dispatch. Check each Base
+   reporter's balance against its `lowWaterMessages` first (`cast balance`, 10.3, divided by its `costPerMessage`):
+   the recorded Base LayerZero reporter holds 0.000676 ETH, about 3.75 messages at 0.00018 against a low water of 3;
+   each relayed dispute spends its quote (0.000116 ETH), leaving about 3.11 messages after the first relayed dispute
+   and about 2.47 after the second, below low water. From then on the bot claims native bridging fees and funds it
+   (`reporter:base->arbitrum:lz` back to the target). Let the bot fund every Base route that is below low water before
+   step 6: the routes share the pool.
+6. **Force a top-up on an Arbitrum route** (the LI.FI leg of reporter funding). An Arbitrum route only falls below its
+   low water after many rulings, so force one:
+   - The pool: `cast call --rpc-url $BASE_RPC $F "availableFees(address)(uint256,uint256,uint256)" 0x0000000000000000000000000000000000000000`;
+     its third value, `bridgingFees`, must hold at least that route's minimum top-up. Each ETH-paid dispute with the
+     default oracles (the seed script or the UI) credits `bridgingCost(default oracles)`, 0.00057 ETH, to it; three
+     credit 0.00171 ETH, enough for one minimum top-up (CCIP 18 × 0.00007 = 0.00126 ETH, LayerZero 8 × 0.00016 =
+     0.00128 ETH, Axelar 40 × 0.00003 = 0.0012 ETH). USDC-paid disputes credit the USDC bridging pool, not the native
+     one, and do not count toward this recipe. Repeat the ETH seed if needed, within the script's guards.
+   - In `config/mainnet.json`, set the route's `lowWaterMessages` above `balance / costPerMessage` and its
+     `targetMessages` to `lowWaterMessages + minTopUpMessages`. For `arbitrum->base:ccip` at its recorded 0.00102 ETH
+     (14.59 messages at 0.00007): `lowWaterMessages` 15, `targetMessages` 33. Restart the bot.
+   - It funds the route only when `availableFees(0x0).bridgingFees` holds at least the route's minimum top-up and no
+     other route of the pair is below its low water or has an open funding operation: they share the pool, each
+     getting a share in proportion to its shortfall. Then it claims the need (33 × 0.00007 − 0.00102 ≈ 0.00129 ETH),
+     withdraws it on Base, bridges it through LI.FI to Arbitrum ETH and sends it to the reporter.
+   - Raising only `lowWaterMessages` defers (`top-up of … is under the economic minimum`): the target stays at 24
+     messages, so the gap to it (24 × 0.00007 − 0.00102 ≈ 0.00066 ETH) is under the 0.00126 ETH minimum top-up.
+   - Restore the configuration (regenerate) and restart.
+7. **Ruling leg.** The ruler (the deployer) rules on Arbitrum. `<homeDisputeID>` is the ruler's dispute id, the
+   `_arbitratorDisputeID` of the HomeGateway's `CrossChainDisputeIncoming` (not the Base dispute id):
+
+   ```sh
+   cast send --rpc-url $ARBITRUM_RPC --ledger $R "executeRuling(uint256,uint256,bool,bool)" <homeDisputeID> 1 false false
+   ```
+
+   (`--ledger`, or `--account <keystore name>` for a Foundry keystore; never a key on the command line.) The switch
+   UI's Track page does the same in mainnet mode: it shows the ruling panel only to the account that is
+   `rulers(HomeGateway)` on the ruler, asks for Arbitrum (42161) and sends `executeRuling(homeDisputeId, ruling,
+   false, false)` through the browser wallet. Use the UI when the deployer's account is in a browser wallet; use
+   `cast` when it is a hardware wallet or keystore outside the browser, or when the Track page stalls on public-RPC
+   throttling. The HomeGateway dispatches through the three Arbitrum reporters; after the executor, the Lightbulb is
+   on (`lightbulbIsOn(<requester>)`) and the ForeignGateway shows `ruled = true`. `execute(<homeDisputeID>, 0)` on
+   the ruler pays the case fee to the ruler.
+8. **Restart drill.** Stop the bot while an operation is open (`status`: `operations.open`), start it again:
    `reconcile` resolves the in-flight transactions and the operation resumes without a second transfer.
+
+**The switch UI on mainnet.** Generate the UI's `mainnet.json` from the deploy output (`contracts/deployments/{base,
+arbitrum}`) and build the mainnet bundle as `veashi-switch/README.md` describes (the mainnet mode: a Node script
+under `veashi-switch/scripts/` writes `veashi-switch/public/mainnet.json`, then `vite build --mode mainnet`). A
+mainnet bundle never falls back to the devnet configuration.
 
 After the first ruling leg succeeded, and only then, hand governance over (decisions [O12]; each is irreversible):
 `changeGovernor(<new>)` on the ForeignGateway (Base), the HomeGateway and the KlerosCoreRuler (Arbitrum), and

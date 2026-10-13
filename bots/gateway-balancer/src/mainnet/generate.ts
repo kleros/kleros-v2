@@ -6,19 +6,22 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAddress } from "viem";
+import { formatEther, getAddress } from "viem";
 import type { AppConfig } from "../config/schema";
 import { parseConfig } from "../platform/config/load";
 import { providerSource } from "../rates/config";
+import { economicMinimum, pairRefillSettings } from "../refill/config";
+import { routeThresholds } from "../reporter/config";
 import {
   CHAINLINK_FEEDS,
   CHAINS,
   COINGECKO,
-  COST_PER_MESSAGE,
+  COST_PER_MESSAGE_WEI,
   DEPLOYMENT_NAMES,
   DEPLOYMENT_NETWORKS,
   FOREIGN_CHAIN_ID,
   HOME_CHAIN_ID,
+  LIFI_ALLOWLISTS,
   LIFI_LIMITS,
   MIN_PRICE_SOURCES,
   MINIMUM_GAS_RESERVE_WEI,
@@ -27,6 +30,7 @@ import {
   REFERENCE_CASE_COST_ETH,
   REFILL,
   REPORTER_DEFAULTS,
+  REPORTER_THRESHOLDS,
   USDC_BASE,
   type BridgeKey,
 } from "./parameters";
@@ -151,10 +155,8 @@ export function buildMainnetConfig(gateways: GatewayAddresses): Record<string, u
     routes.map((route) => [
       route.id,
       {
-        costPerMessage: COST_PER_MESSAGE[route.direction][route.bridge],
-        lowWaterMessages: REPORTER_DEFAULTS.lowWaterMessages,
-        targetMessages: REPORTER_DEFAULTS.targetMessages,
-        minTopUpMessages: REPORTER_DEFAULTS.minTopUpMessages,
+        costPerMessage: formatEther(COST_PER_MESSAGE_WEI[route.direction][route.bridge]),
+        ...REPORTER_THRESHOLDS[route.direction][route.bridge],
       },
     ])
   );
@@ -213,6 +215,7 @@ export function buildMainnetConfig(gateways: GatewayAddresses): Record<string, u
         { chainId: FOREIGN_CHAIN_ID, address: USDC_BASE.address },
         { chainId: HOME_CHAIN_ID, address: "native" },
       ],
+      ...LIFI_ALLOWLISTS,
       limits: LIFI_LIMITS,
     },
     reporter: { ...REPORTER_DEFAULTS, routes: reporterRoutes },
@@ -285,10 +288,52 @@ function checkRates(config: AppConfig, problems: string[]): void {
   }
 }
 
+/** The largest `targetMessages` of a Base (dispute-leg) route, funded from Base without LI.FI (decisions [O12]). */
+export const BASE_ROUTE_MAX_TARGET_MESSAGES = 10;
+
+/**
+ * Sizes that make the test's transfers worth doing (decisions [O6], [O12]): the HomeGateway's low water and refill
+ * gap at least the ETH economic minimum (a refill under it would be deferred), every Arbitrum reporter route's minimum
+ * top-up (a LI.FI transfer from Base) at least the ETH economic minimum, and every Base route at most
+ * `BASE_ROUTE_MAX_TARGET_MESSAGES` messages (pre-audit reporters: their balance is exposed).
+ */
+function checkSizing(config: AppConfig, problems: string[]): void {
+  const settings = pairRefillSettings(config.refill, PAIR_ID);
+  const ethMinimum = economicMinimum(settings, "ETH", 18);
+  if (ethMinimum <= 0n) problems.push(`refill.pairs.${PAIR_ID}.economicMinimums.ETH is missing or zero`);
+  if (settings.referenceCaseCostWei !== null) {
+    const lowWater = settings.referenceCaseCostWei * BigInt(settings.lowWaterCases);
+    const gap = settings.referenceCaseCostWei * BigInt(settings.targetCases - settings.lowWaterCases);
+    if (lowWater < ethMinimum) {
+      problems.push(`refill.pairs.${PAIR_ID}: low water ${lowWater} wei is under the ETH economic minimum`);
+    }
+    if (gap < ethMinimum) {
+      problems.push(`refill.pairs.${PAIR_ID}: refill gap ${gap} wei is under the ETH economic minimum`);
+    }
+  }
+  for (const route of config.topology.routes) {
+    const chain = config.topology.chains.find((c) => c.id === route.chainId);
+    const thresholds = chain && routeThresholds(config.reporter, route, chain);
+    if (!thresholds) continue;
+    if (route.chainId === HOME_CHAIN_ID && thresholds.minTopUp < ethMinimum) {
+      problems.push(
+        `reporter.routes.${route.id}: minimum top-up ${thresholds.minTopUp} wei is under the ETH economic minimum`
+      );
+    }
+    if (route.chainId === FOREIGN_CHAIN_ID && thresholds.targetMessages > BASE_ROUTE_MAX_TARGET_MESSAGES) {
+      problems.push(
+        `reporter.routes.${route.id}: targetMessages ${thresholds.targetMessages} exceeds ` +
+          `${BASE_ROUTE_MAX_TARGET_MESSAGES} on a Base route`
+      );
+    }
+  }
+}
+
 /**
  * Validates a mainnet configuration with the bot's full loader (`parseConfig`: schema, topology, secret variable
  * names) and the mainnet checks: deployed (non-placeholder) gateways, exactly the six SDK reporter routes each with
- * a `costPerMessage`, two price families covering ETH and USDC, one USDC rate target and no `homeNative` loop.
+ * a `costPerMessage`, two price families covering ETH and USDC, one USDC rate target, no `homeNative` loop, and the
+ * refill and reporter sizes of `checkSizing`.
  */
 export function validateMainnetConfig(raw: unknown): AppConfig {
   const config = parseConfig(raw);
@@ -305,6 +350,7 @@ export function validateMainnetConfig(raw: unknown): AppConfig {
   }
   checkRoutes(config, problems);
   checkRates(config, problems);
+  checkSizing(config, problems);
   if (problems.length > 0) throw new MainnetConfigError("invalid mainnet configuration", problems);
   return config;
 }

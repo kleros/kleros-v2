@@ -9,3 +9,14 @@ and proxy (nonce 1); on Arbitrum the ruler implementation and proxy (nonces 0, 1
 (nonce 2) and proxy (nonce 3).
 
 `config/mainnet.example.json` is the generator's output for this deploy output (checked by `generate.test.ts`).
+
+# Recorded quotes (live, read-only)
+
+`live-quotes-2026-10-13.json`: the deployed reporters' per-message fees and balances between Base and Arbitrum
+(`eth_call` only). `src/mainnet/parameters.ts` derives every `costPerMessage` and `bridgingCost` from it (×3/2, rounded
+up to 0.00001 ETH); `parameters.test.ts` and the contracts' `test/veashi-deploy/parameters.ts` recompute them.
+
+`lifi-quotes-2026-10-13.json`: LI.FI `/v1/quote` answers for the bot's route classes. The `steered-*.json` files here
+are its `steered-*` entries' response bodies, one per file (`.404.json` for the two no-route answers), and the
+`unsteered-*.json` files the `nordstern` and `relaydepository` ones; `allowlists.test.ts` serves them through
+`src/lifi/testSupport.ts`'s `fixtureFetch` and checks that each deep-equals its entry in the combined file.

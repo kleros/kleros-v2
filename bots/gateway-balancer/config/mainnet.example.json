@@ -103,12 +103,12 @@
     "pairs": {
       "base-arbitrum": {
         "enabled": true,
-        "referenceCaseCostEth": "0.0003",
-        "lowWaterCases": 5,
-        "targetCases": 20,
+        "referenceCaseCostEth": "0.00000039",
+        "lowWaterCases": 2600,
+        "targetCases": 8000,
         "economicMinimums": {
           "ETH": "0.001",
-          "USDC": "2"
+          "USDC": "5"
         }
       }
     }
@@ -130,6 +130,50 @@
       {
         "chainId": 42161,
         "address": "native"
+      }
+    ],
+    "allowedTools": [
+      "feeCollection",
+      "layerswap",
+      "gasZipBridge",
+      "okx"
+    ],
+    "allowedTargets": [
+      {
+        "chainId": 8453,
+        "address": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+      }
+    ],
+    "allowedSpenders": [
+      {
+        "chainId": 8453,
+        "address": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+      }
+    ],
+    "allowedSwapContracts": [
+      {
+        "chainId": 8453,
+        "address": "0xCE40449B773a3E6E5e769ADb4e567179d4828cbd"
+      },
+      {
+        "chainId": 8453,
+        "address": "0x67d03631FE51B741C0C00c4E16eb662AC84381df"
+      },
+      {
+        "chainId": 8453,
+        "address": "0x57df6092665eb6058DE53939612413ff4B09114E"
+      }
+    ],
+    "feeRecipients": [
+      {
+        "chainId": 8453,
+        "address": "0xC06ebbefD94032B85424D51906e2A335EFAe264B"
+      }
+    ],
+    "layerSwapDepositories": [
+      {
+        "chainId": 8453,
+        "address": "0x2Fc617E933a52713247CE25730f6695920B3befe"
       }
     ],
     "limits": [
@@ -155,40 +199,40 @@
     "minTopUpMessages": 2,
     "routes": {
       "base->arbitrum:ccip": {
-        "costPerMessage": "0.0002",
+        "costPerMessage": "0.0001",
         "lowWaterMessages": 3,
         "targetMessages": 10,
         "minTopUpMessages": 2
       },
       "base->arbitrum:lz": {
-        "costPerMessage": "0.0001",
+        "costPerMessage": "0.00018",
         "lowWaterMessages": 3,
         "targetMessages": 10,
         "minTopUpMessages": 2
       },
       "base->arbitrum:axelar": {
-        "costPerMessage": "0.0001",
+        "costPerMessage": "0.00003",
         "lowWaterMessages": 3,
         "targetMessages": 10,
         "minTopUpMessages": 2
       },
       "arbitrum->base:ccip": {
-        "costPerMessage": "0.0002",
-        "lowWaterMessages": 3,
-        "targetMessages": 10,
-        "minTopUpMessages": 2
+        "costPerMessage": "0.00007",
+        "lowWaterMessages": 6,
+        "targetMessages": 24,
+        "minTopUpMessages": 18
       },
       "arbitrum->base:lz": {
-        "costPerMessage": "0.0001",
+        "costPerMessage": "0.00016",
         "lowWaterMessages": 3,
-        "targetMessages": 10,
-        "minTopUpMessages": 2
+        "targetMessages": 11,
+        "minTopUpMessages": 8
       },
       "arbitrum->base:axelar": {
-        "costPerMessage": "0.0001",
-        "lowWaterMessages": 3,
-        "targetMessages": 10,
-        "minTopUpMessages": 2
+        "costPerMessage": "0.00003",
+        "lowWaterMessages": 14,
+        "targetMessages": 54,
+        "minTopUpMessages": 40
       }
     }
   },
@@ -201,7 +245,7 @@
         "feeds": {
           "ETH": {
             "address": "0x639Fe6ab55C921f74e7fac1ee960C0B6293ba612",
-            "freshnessSeconds": 90000
+            "freshnessSeconds": 3600
           },
           "USDC": {
             "address": "0x50834F3163758fcC1Df9973b6e91f0F0F0434aD3",
@@ -216,7 +260,7 @@
         "feeds": {
           "ETH": {
             "address": "0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70",
-            "freshnessSeconds": 1800
+            "freshnessSeconds": 3600
           },
           "USDC": {
             "address": "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B",

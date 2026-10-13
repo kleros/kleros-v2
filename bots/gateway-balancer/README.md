@@ -119,7 +119,11 @@ the pre-audit reporters. Its configuration is generated, never hand-written: `sr
 output and the `@kleros/veashi-sdk` getters and writes the uncommitted `config/mainnet.json`
 (`config/mainnet.example.json` is its output for a recorded deploy). Launch prerequisite: an external Hashi executor
 (the vea `relayer-cli`) for 8453→42161 and 42161→8453; the bot does not execute Hashi messages and nothing arrives
-without it.
+without it. The mainnet test mocks the court at about $0.001 a case (`referenceCaseCostEth` 0.00000039 ETH), so its
+case counts are in thousands: the bot refills the HomeGateway below 2600 cases (0.001014 ETH) up to 8000 cases
+(0.00312 ETH). The values come from `src/mainnet/parameters.ts` (bridging costs and reporter thresholds derived from
+recorded live quotes, LI.FI allowlists justified by recorded quotes); RUNBOOK 10.13 seeds juror fees with one overpaid
+dispute (`contracts/scripts/veashi/seedJurorFees.ts`) so the refill and swap paths run.
 
 ## Health
 

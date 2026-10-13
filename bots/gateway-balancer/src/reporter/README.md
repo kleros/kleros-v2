@@ -29,13 +29,17 @@ bridge fees from their own native balance:
 
 | Reporter            | Fee paid from the reporter's balance                                    | Preflight's `feeToken()` read                                   |
 | ------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `CCIPReporter`      | `CCIP_ROUTER.getFee`, in native only while `feeToken` is `0x0`          | Returns `0x0`: passes. Any other address: refused (ERC20 fees). |
+| `CCIPReporter`      | `CCIP_ROUTER().getFee`, in native (see below for the deployed build)    | SDK build: returns `0x0`, passes; any other address is refused (ERC20 fees). Deployed build: reverts, its code has no `feeToken()` selector: passes. |
 | `LayerZeroReporter` | `endpoint.quote(...).nativeFee`                                         | Reverts; its code has no `feeToken()` selector: passes.         |
 | `AxelarReporter`    | Its owner-set fixed `fee`, paid to the Axelar gas service when non-zero | Reverts; its code has no `feeToken()` selector: passes.         |
 
 These are the SDK's mainnet reporters between Arbitrum (42161) and Base (8453), in both directions. All three have a
-payable `receive()`. Any other contract is funded only if it passes the same preflight; a contract without
-`receive()` (the VeaReporter, Yaho) fails it.
+payable `receive()`. The reporters deployed on those chains are an older build than the SDK's 0.1.0 sources: the
+CCIP reporters have no `feeToken()` at all (the call reverts and `cast code` shows no PUSH4 of its selector
+`0x647846a5`; they always pay native fees, quoted through `CCIP_ROUTER()` and its `getFee`), and the LayerZero
+reporters expose `gasLimit()(uint128)` (100000, the executor gas of their quote) instead of `fee()`. The preflight
+accepts both through the "no selector" path above. RUNBOOK 10.3 has the `cast` checks. Any other contract is funded
+only if it passes the same preflight; a contract without `receive()` (the VeaReporter, Yaho) fails it.
 
 [`reporters.anvil.test.ts`](./reporters.anvil.test.ts) deploys the three reporters from the frozen fixture
 `fixtures/veashi-sdk-0.1.0.json` and runs the preflight and a funding against them on a local anvil. That fixture is

@@ -109,7 +109,7 @@ describe("mainnet configuration generator", () => {
     }
   });
 
-  it("sets small explicit message thresholds per route, never the reporter defaults ([L3])", () => {
+  it("sets explicit message thresholds per route, never the reporter defaults, Base routes small ([L3], [O12])", () => {
     const { raw, config } = generated();
     const routes = (raw.reporter as { routes: Record<string, Record<string, unknown>> }).routes;
     for (const route of config.topology.routes) {
@@ -118,7 +118,8 @@ describe("mainnet configuration generator", () => {
         ["costPerMessage", "lowWaterMessages", "minTopUpMessages", "targetMessages"].sort()
       );
       const { lowWaterMessages, targetMessages, minTopUpMessages } = settings as Record<string, number>;
-      expect(targetMessages).toBeLessThanOrEqual(10);
+      // Only the Base (dispute-leg) routes keep the 10-message cap; Arbitrum ones follow [O12] (parameters.test.ts).
+      if (route.chainId === 8453) expect(targetMessages, route.id).toBeLessThanOrEqual(10);
       expect(targetMessages).toBeGreaterThan(lowWaterMessages);
       expect(minTopUpMessages).toBeLessThan(targetMessages - lowWaterMessages + 1);
     }
