@@ -1,5 +1,6 @@
 // Turns reverts and wallet errors into the plain-language sentences the app shows.
 import { BaseError, decodeErrorResult, formatEther, isHex, type Hex } from "viem";
+import { BUILD_MODE, type AppMode } from "../mode";
 import { allErrorsAbi } from "./abi";
 
 export interface DecodedRevert {
@@ -11,6 +12,7 @@ export interface ErrorContext {
   oracleName?: (oracleId: number) => string;
   homeChainName?: string;
   usdcDecimals?: number;
+  mode?: AppMode; // the build's mode unless a test says otherwise
 }
 
 /** Finds the custom error behind a viem error (or raw revert data), walking the cause chain. */
@@ -51,6 +53,7 @@ const eth = (wei: unknown) => `${formatEther(BigInt(wei as bigint))} ETH`;
 export function describeRevert(revert: DecodedRevert, context: ErrorContext = {}): string | null {
   const a = revert.args;
   const home = context.homeChainName ?? "the home chain";
+  const mainnet = (context.mode ?? BUILD_MODE) === "mainnet";
   switch (revert.errorName) {
     case "InsufficientPayment":
     case "ArbitrationFeesNotEnough":
@@ -66,9 +69,13 @@ export function describeRevert(revert: DecodedRevert, context: ErrorContext = {}
     case "DuplicateOracle":
       return `An oracle is selected twice. Select each oracle once.\nOracle #${Number(a[0])} appears twice in the selection.`;
     case "InsufficientFunds":
-      return `The court side of this local devnet lacks local ETH to open the case. The local operator needs to fund it.\nThe HomeGateway on ${home} needs ${eth(a[0])} and holds ${eth(a[1])}; the case is created as soon as it is funded.`;
+      return mainnet
+        ? `The court side of this deployment lacks ETH to open the case. The operator needs to fund it.\nThe HomeGateway on ${home} needs ${eth(a[0])} and holds ${eth(a[1])}; the case is created as soon as it is funded.`
+        : `The court side of this local devnet lacks local ETH to open the case. The local operator needs to fund it.\nThe HomeGateway on ${home} needs ${eth(a[0])} and holds ${eth(a[1])}; the case is created as soon as it is funded.`;
     case "ReporterCannotPay":
-      return `This oracle's relay service lacks local ETH for delivery. The local operator needs to fund it.\nThe ${String(a[0])} reporter cannot pay its bridge fee (needs ${eth(a[1])}, holds ${eth(a[2])}). Try again later, or choose oracles without ${String(a[0])}.`;
+      return mainnet
+        ? `This oracle's reporter lacks ETH for delivery. The operator needs to fund it.\nThe ${String(a[0])} reporter cannot pay its bridge fee (needs ${eth(a[1])}, holds ${eth(a[2])}). Try again later, or choose oracles without ${String(a[0])}.`
+        : `This oracle's relay service lacks local ETH for delivery. The local operator needs to fund it.\nThe ${String(a[0])} reporter cannot pay its bridge fee (needs ${eth(a[1])}, holds ${eth(a[2])}). Try again later, or choose oracles without ${String(a[0])}.`;
     case "TokenNotAccepted":
       return "This token is not accepted for fees. Pay in ETH instead.\nThe gateway does not accept this token.";
     case "ERC20InsufficientAllowance":
@@ -78,7 +85,12 @@ export function describeRevert(revert: DecodedRevert, context: ErrorContext = {}
     case "TransferFailed":
       return "The token transfer failed.\nTransferFailed.";
     case "ThresholdNotMet":
-      return `Not enough oracles have reported yet (${a[0]} of ${a[1]}). The message moves on once enough of them report.`;
+      // the deployed Yaru's error has no arguments; the devnet MockYaru's carries the counts
+      return a.length === 2
+        ? `Not enough oracles have reported yet (${a[0]} of ${a[1]}). The message moves on once enough of them report.`
+        : "Not enough oracles have reported yet. The message moves on once enough of them report.";
+    case "CallFailed":
+      return "The message was verified but the receiving gateway reverted it. The operator needs to check the gateway and its funds.\nThe Yaru reverted with CallFailed.";
     case "MessageIdAlreadyExecuted":
     case "DisputeAlreadyReceived":
       return "This message was already delivered.";
@@ -87,9 +99,13 @@ export function describeRevert(revert: DecodedRevert, context: ErrorContext = {}
     case "RulingAlreadyExecuted":
       return "This dispute already has a ruling.";
     case "RulerOnly":
-      return "Only the devnet ruler account can give this ruling.";
+      return mainnet
+        ? "Only the court's ruler account can give this ruling."
+        : "Only the devnet ruler account can give this ruling.";
     case "RulingModeNotSet":
-      return "The court has no ruling mode set; redeploy the devnet.";
+      return mainnet
+        ? "The court has no ruling mode set for this deployment. The operator needs to set it."
+        : "The court has no ruling mode set; redeploy the devnet.";
     case "UnexpectedAdapters":
       return "The message was verified by other oracles than the ones selected for this request, so it was refused.\nThe gateway reverted with UnexpectedAdapters.";
     case "DisputeDoesNotExist":
@@ -110,11 +126,15 @@ export function describeError(error: unknown, context: ErrorContext = {}): strin
   }
   if (error instanceof BaseError) {
     const rejected = error.walk(
-      (e) => (e as { code?: number }).code === 4001 || (e as BaseError).name === "UserRejectedRequestError",
+      (e) => (e as { code?: number }).code === 4001 || (e as BaseError).name === "UserRejectedRequestError"
     );
     if (rejected) return "You rejected the request in your wallet.";
     const unreachable = error.walk((e) => (e as BaseError).name === "HttpRequestError");
-    if (unreachable) return "The local devnet does not answer. Start it with `yarn devnet` and reload.";
+    if (unreachable) {
+      return (context.mode ?? BUILD_MODE) === "mainnet"
+        ? "The network does not answer. Public RPCs may be limiting requests: wait a moment and try again."
+        : "The local devnet does not answer. Start it with `yarn devnet` and reload.";
+    }
     return error.shortMessage;
   }
   if (error instanceof Error) return error.message;

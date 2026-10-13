@@ -28,7 +28,7 @@ const BULB_DELAY = Number(QS.get("bulbDelay") ?? 0); // ms the bulb read takes
 const BULB_FAIL = QS.get("bulbFail") === "1"; // the bulb read is rejected
 // e2e switches: `window.__veashi = { outage: true }` makes request() reject, `{ quoteFail: true }` makes quote() reject
 const sw = (): { outage?: boolean; quoteFail?: boolean } =>
-  ((window as unknown as { __veashi?: { outage?: boolean; quoteFail?: boolean } }).__veashi ?? {});
+  (window as unknown as { __veashi?: { outage?: boolean; quoteFail?: boolean } }).__veashi ?? {};
 const FAIL = QS.get("fail"); // "cancel" | "revert" | "unknown": requestSwitch fails before sending / after a mined revert
 
 const foreign: Chain = {
@@ -48,7 +48,13 @@ const eth = (x: number) => BigInt(Math.round(x * 1e6)) * 10n ** 12n;
 const ORACLES: Oracle[] = [
   { id: 0, name: "Vea", via: "VeaReporter · VeaAdapter", enabled: true, bridgingCostWei: eth(0.00042) },
   { id: 1, name: "CCIP", via: "CCIPReporter · CCIPAdapter", enabled: true, bridgingCostWei: eth(0.00118) },
-  { id: 2, name: "LayerZero", via: "LayerZeroReporter · LayerZeroAdapter", enabled: true, bridgingCostWei: eth(0.00086) },
+  {
+    id: 2,
+    name: "LayerZero",
+    via: "LayerZeroReporter · LayerZeroAdapter",
+    enabled: true,
+    bridgingCostWei: eth(0.00086),
+  },
   { id: 3, name: "deBridge", via: "DeBridgeReporter · DeBridgeAdapter", enabled: true, bridgingCostWei: eth(0.00095) },
 ];
 const DEFAULT: OracleSelection = { oracleIds: [0, 1, 2], threshold: 2 };
@@ -102,14 +108,17 @@ export function fakeSetup(): AppSetup {
     const id = nextId++;
     const hid = nextHome++;
     const reports = (["dispute", "ruling"] as const).flatMap((leg) =>
-      DEFAULT.oracleIds.slice(0, DEFAULT.threshold).map((o) => ({ oracleId: o, leg, status: "reported" as const })),
+      DEFAULT.oracleIds.slice(0, DEFAULT.threshold).map((o) => ({ oracleId: o, leg, status: "reported" as const }))
     );
     requests.set(id, {
       disputeId: id,
       homeDisputeId: hid,
       owner: DEV,
       selection: DEFAULT,
-      paid: { token: "native", amount: JUROR_FEES + DEFAULT.oracleIds.reduce((t, o) => t + ORACLES[o].bridgingCostWei, 0n) },
+      paid: {
+        token: "native",
+        amount: JUROR_FEES + DEFAULT.oracleIds.reduce((t, o) => t + ORACLES[o].bridgingCostWei, 0n),
+      },
       stage: "switched",
       ruling,
       reports,
@@ -216,7 +225,8 @@ export function fakeSetup(): AppSetup {
       await sleep(900);
       if (FAIL === "cancel") throw new Error("Cancelled before sending.\nSimulation reverted: InsufficientPayment");
       if (FAIL === "unknown") throw new Error("The wallet closed unexpectedly");
-      if (FAIL === "revert") throw new Error("Transaction failed: network gas may have been used.\nReverted with InvalidThreshold");
+      if (FAIL === "revert")
+        throw new Error("Transaction failed: network gas may have been used.\nReverted with InvalidThreshold");
       const q = await data.quote(sel, token);
       if (token === "usdc") {
         if (allowance < q.total) throw new Error("ERC20: insufficient allowance");
@@ -244,14 +254,15 @@ export function fakeSetup(): AppSetup {
       if (sw().outage) throw new Error("The local network does not answer.");
       return requests.get(id) ?? null;
     },
-    requests: async (o) =>
-      [...requests.values()].filter((r) => r.owner.toLowerCase() === o.toLowerCase()).reverse(),
+    requests: async (o) => [...requests.values()].filter((r) => r.owner.toLowerCase() === o.toLowerCase()).reverse(),
     watchRequest(id, cb) {
       if (!watchers.has(id)) watchers.set(id, new Set());
       watchers.get(id)!.add(cb);
       return () => watchers.get(id)?.delete(cb);
     },
-    devnet: {
+    ruling: {
+      kind: "devnet",
+      ruler: async () => DEV,
       async rule(id, ruling) {
         const r = requests.get(id);
         if (!r || r.stage !== "dispute-received") throw new Error("This dispute is not waiting for a ruling.");

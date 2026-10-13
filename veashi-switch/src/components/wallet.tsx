@@ -3,9 +3,11 @@ import styled from "styled-components";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { Copiable } from "@kleros/ui-components-library";
 import type { Address, WalletState } from "../data";
+import { BUILD_MODE } from "../mode";
+import { modeCopy } from "./copy";
 import { describeError, isRejection } from "./errors";
 import { shortAddress } from "./format";
-import { routeConfig, type WalletGate } from "./route";
+import { routeConfig, walletTexts, type WalletGate } from "./route";
 import { useSetup } from "./setup";
 import { LibButton } from "./ui";
 
@@ -22,6 +24,8 @@ export interface Wallet extends WalletState {
   disconnect(): void;
 }
 
+const NO_WALLET = modeCopy(BUILD_MODE).noWallet;
+
 function useWalletState(): Wallet {
   const { env, data } = useSetup();
   const route = routeConfig(data.chains());
@@ -33,7 +37,8 @@ function useWalletState(): Wallet {
   const [error, setError] = useState<string | null>(null);
   // createWagmiConfig gives the injected connector(s) and, on the devnet build, the dev-account test connector.
   const injected = connectors.find((c) => c.type === "injected");
-  const test = env.testWallet ? connectors.find((c) => c.type !== "injected") : undefined;
+  // Mainnet never has a test wallet: the config holds only the injected connector and no env flag can add one.
+  const test = BUILD_MODE === "devnet" && env.testWallet ? connectors.find((c) => c.type !== "injected") : undefined;
   const status: WalletState["status"] =
     account.status === "connected"
       ? account.chainId === foreignId
@@ -63,20 +68,16 @@ function useWalletState(): Wallet {
     connectTest: () => run(() => connectAsync({ connector: test!, chainId: foreignId })),
     connectInjected: () =>
       run(async () => {
-        if (!injected) throw new Error("No browser wallet found. Install one, or use the test wallet on the local demo.");
+        if (!injected) throw new Error(NO_WALLET);
         try {
           await connectAsync({ connector: injected, chainId: foreignId });
         } catch (e) {
-          if (/provider not found/i.test(e instanceof Error ? e.message : String(e)))
-            throw new Error("No browser wallet found. Install one, or use the test wallet on the local demo.");
+          if (/provider not found/i.test(e instanceof Error ? e.message : String(e))) throw new Error(NO_WALLET);
           throw e;
         }
       }),
     switchToForeign: () =>
-      run(
-        () => switchChainAsync({ chainId: foreignId }),
-        `The network switch was cancelled. Switch to ${route.fromLabel} to send.`,
-      ),
+      run(() => switchChainAsync({ chainId: foreignId }), walletTexts(BUILD_MODE, route).cancelledSwitch),
     disconnect: () => {
       setError(null);
       disconnect();
@@ -131,6 +132,7 @@ export const WalletStrip: React.FC<{ gate: WalletGate }> = ({ gate }) => {
   const w = useWallet();
   const { data } = useSetup();
   const route = routeConfig(data.chains());
+  const text = walletTexts(BUILD_MODE, route);
   if (gate.state === "unavailable") return null;
   if (gate.state === "ready" && w.address)
     return (
@@ -139,8 +141,8 @@ export const WalletStrip: React.FC<{ gate: WalletGate }> = ({ gate }) => {
         <Copiable copiableContent={w.address} info="Copy address">
           <Addr title={w.address}>{shortAddress(w.address)}</Addr>
         </Copiable>
-        <Small>{w.isTest ? "Local demo account · ready to pay" : "Ready to pay"}</Small>
-        <LibButton small variant="secondary" text="Disconnect" type="button" onClick={w.disconnect} />
+        <Small>{text.readyNote(w.isTest)}</Small>
+        <LibButton small variant="secondary" text={text.disconnectButton} type="button" onClick={w.disconnect} />
       </Row>
     );
   if (gate.state === "wrong-chain")
@@ -150,35 +152,35 @@ export const WalletStrip: React.FC<{ gate: WalletGate }> = ({ gate }) => {
           {gate.message}
         </p>
         <LibButton
-          text={`Switch to ${route.fromLabel}`}
+          text={text.switchButton}
           type="button"
           isLoading={w.busy}
           disabled={w.busy}
           onClick={() => void w.switchToForeign()}
           data-testid="switch-chain"
         />
-        <LibButton small variant="secondary" text="Disconnect" type="button" onClick={w.disconnect} />
+        <LibButton small variant="secondary" text={text.disconnectButton} type="button" onClick={w.disconnect} />
         {w.error && <Err role="alert">{w.error}</Err>}
       </Row>
     );
   return (
     <Row data-testid="wallet">
-      {w.hasTestWallet && (
+      {w.hasTestWallet && text.testWallet && (
         <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <LibButton
             variant="secondary"
-            text="Use test wallet"
+            text={text.testWallet.button}
             type="button"
             disabled={w.busy}
             isLoading={w.busy}
             onClick={() => void w.connectTest()}
           />
-          <Small>Local demo account</Small>
+          <Small>{text.testWallet.note}</Small>
         </span>
       )}
       <LibButton
         variant="secondary"
-        text="Connect wallet"
+        text={text.connectButton}
         type="button"
         disabled={w.busy}
         onClick={() => void w.connectInjected()}
@@ -233,26 +235,27 @@ export const AccountControl: React.FC = () => {
   const w = useWallet();
   const { data } = useSetup();
   const route = routeConfig(data.chains());
+  const text = walletTexts(BUILD_MODE, route);
   if (!w.address || w.status === "disconnected" || w.status === "connecting")
     return (
       <span data-testid="account-control" className="muted" style={{ fontSize: "var(--fs-sm)" }}>
-        {w.status === "connecting" ? "Connecting…" : "Not connected"}
+        {w.status === "connecting" ? text.connecting : text.notConnected}
       </span>
     );
   const wrong = w.status === "wrong-chain";
   return (
     <Menu data-testid="account-control">
       <summary aria-label="Account and network">
-        <span>{w.isTest ? "Test wallet" : "Wallet"}</span>
+        <span>{text.accountLabel(w.isTest)}</span>
         <span className="mono">{shortAddress(w.address)}</span>
-        <span className={wrong ? "bad" : undefined}>{wrong ? "Wrong network" : "Local"}</span>
+        <span className={wrong ? "bad" : undefined}>{text.networkPill(wrong)}</span>
       </summary>
       <div className="panel">
-        <span>{wrong ? `Switch to ${route.fromLabel} to send.` : `On ${route.fromLabel}`}</span>
+        <span>{text.panelNote(wrong)}</span>
         <Copiable copiableContent={w.address} info="Copy address">
           <Addr title={w.address}>{w.address}</Addr>
         </Copiable>
-        <LibButton small variant="secondary" text="Disconnect" type="button" onClick={w.disconnect} />
+        <LibButton small variant="secondary" text={text.disconnectButton} type="button" onClick={w.disconnect} />
       </div>
     </Menu>
   );

@@ -13,10 +13,12 @@ if (!disputeArg || (rulingArg !== "1" && rulingArg !== "2")) {
   process.exit(2);
 }
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const env = parseDevnetEnv(JSON.parse(readFileSync(process.env.DEVNET_JSON ?? join(root, "public", "devnet.json"), "utf8")));
+const env = parseDevnetEnv(
+  JSON.parse(readFileSync(process.env.DEVNET_JSON ?? join(root, "public", "devnet.json"), "utf8"))
+);
 const data = createSwitchData(env, createWagmiConfig(env));
 data
-  .devnet!.rule(BigInt(disputeArg), rulingArg === "1" ? 1 : 2)
+  .ruling!.rule(BigInt(disputeArg), rulingArg === "1" ? 1 : 2)
   .then((hash) => {
     console.log(`ruled ${rulingArg} for dispute #${disputeArg}: ${hash}`);
     process.exit(0);

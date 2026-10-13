@@ -6,6 +6,7 @@ import type { ChainNames, CircuitModel, LegModel, NodeKey, NodeState } from "./c
 import { shortHash } from "./format";
 import { txName } from "./trackModel";
 import { Icon, IconButton } from "./ui";
+import { useSetup } from "./setup";
 import { useCopy } from "./Toast";
 import { oracleColor } from "../theme/tokens";
 
@@ -216,7 +217,26 @@ const StatusDot: React.FC<{ x: number; y: number; state: NodeState }> = ({ x, y,
 
 const TxText: React.FC<{ x: number; y: number; tx: StageTx; nodeKey: NodeKey }> = ({ x, y, tx, nodeKey }) => {
   const copy = useCopy();
+  const { data } = useSetup();
   const go = () => copy(tx.hash, "Transaction hash copied");
+  // Mainnet: the hash is a link to the block explorer of its chain; the devnet has no explorer, so a click copies it.
+  const href = data.chains()[tx.chain].explorerTxUrl?.(tx.hash);
+  if (href)
+    return (
+      <a
+        className="t-tx"
+        href={href}
+        target="_blank"
+        rel="noreferrer noopener"
+        aria-label={`${txName(tx)} transaction ${tx.hash}, open on the block explorer`}
+        data-testid={`node-tx-${nodeKey}`}
+        data-hash={tx.hash}
+      >
+        <title>{`${txName(tx)}: ${tx.hash} (opens the block explorer)`}</title>
+        <rect x={x - 4} y={y - 15} width={130} height={22} rx={3} fill="transparent" stroke="none" />
+        <text x={x} y={y}>{`tx ${shortHash(tx.hash)}`}</text>
+      </a>
+    );
   return (
     <g
       className="t-tx"
@@ -389,7 +409,13 @@ export const Circuit: React.FC<{ model: CircuitModel; names: ChainNames; label: 
   const by = (dx: number) => scroll.current?.scrollBy({ left: dx, behavior: reduceMotion() ? "auto" : "smooth" });
   const s = model.nodes;
   const bulbColor =
-    model.bulb === "on" ? "var(--bulb-on)" : model.bulb === "waiting" ? "var(--purple-2)" : model.bulb === "unknown" ? "var(--text-3)" : "var(--text-2)";
+    model.bulb === "on"
+      ? "var(--bulb-on)"
+      : model.bulb === "waiting"
+        ? "var(--purple-2)"
+        : model.bulb === "unknown"
+          ? "var(--text-3)"
+          : "var(--text-2)";
   return (
     <>
       <Controls>
@@ -401,7 +427,13 @@ export const Circuit: React.FC<{ model: CircuitModel; names: ChainNames; label: 
           <Icon.right />
         </IconButton>
       </Controls>
-      <Scroll ref={scroll} data-testid="circuit-scroll" tabIndex={0} role="region" aria-label="Circuit, scrolls sideways">
+      <Scroll
+        ref={scroll}
+        data-testid="circuit-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Circuit, scrolls sideways"
+      >
         <Svg viewBox="0 0 1000 380" role="img" aria-label={label} data-testid="circuit">
           <text x={180} y={32} className="t-lane">{`Request leg · ${names.foreign} → ${names.home}`}</text>
           <text x={180} y={368} className="t-lane">{`Decision leg · ${names.home} → ${names.foreign}`}</text>

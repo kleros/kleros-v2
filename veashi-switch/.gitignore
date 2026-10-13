@@ -8,3 +8,5 @@ blob-report/
 contracts/out/
 contracts/cache/
 *.tsbuildinfo
+public/mainnet.json
+dist-mainnet

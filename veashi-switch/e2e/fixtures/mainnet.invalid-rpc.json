@@ -1,0 +1,36 @@
+{
+  "foreign": {
+    "chainId": 8453,
+    "rpcUrl": "https://rpc.ankr.com/base"
+  },
+  "home": {
+    "chainId": 42161,
+    "rpcUrl": "https://arb1.arbitrum.io/rpc"
+  },
+  "addresses": {
+    "foreign": {
+      "ForeignGateway": "0x237FeF06261e45F39192f81B84F86e7Fb9d7Fedd",
+      "GatewayLightbulb": "0x4c1B7E8A09d2f35E6b8A1c7D93E0F4a25B6C8D1e",
+      "USDC": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "Yaho": "0x88fAa01842E32beA05b167C679443009c3891183",
+      "Yaru": "0x8eF6a2C992fCAA06C9E4e08399fad407CAB2eDBF"
+    },
+    "home": {
+      "HomeGateway": "0x6bb14492fABDfEF7ccD5B11CaEB0222b33a5f66b",
+      "KlerosCoreRuler": "0x9d3f6a1e2B7c4850D1e6F93A7B2c04E58f1a6d3B",
+      "Yaho": "0xD0375320591ff87797CEb03CBeE80C82fD61BC77",
+      "Yaru": "0x7Be1C881942D196D5A5Fd258F6957E1E138aaF46"
+    }
+  },
+  "deployBlocks": {
+    "foreign": {
+      "ForeignGateway": 40123456,
+      "GatewayLightbulb": 40123470
+    },
+    "home": {
+      "HomeGateway": 400555100,
+      "KlerosCoreRuler": 400555090
+    }
+  },
+  "testWallet": false
+}

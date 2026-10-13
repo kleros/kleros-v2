@@ -11,7 +11,9 @@ describe("createWagmiConfig", () => {
   it("adds the test connector (dev account) when env.testWallet", async () => {
     const config = createWagmiConfig(sampleEnv());
     expect(config.connectors.map((c) => c.type)).toEqual(["injected", "mock"]);
-    const provider = (await config.connectors[1].getProvider()) as { request: (a: { method: string }) => Promise<unknown> };
+    const provider = (await config.connectors[1].getProvider()) as {
+      request: (a: { method: string }) => Promise<unknown>;
+    };
     await expect(provider.request({ method: "eth_requestAccounts" })).resolves.toEqual([DEV_ACCOUNT]);
   });
   it("has the two devnet chains, foreign first, on their local RPCs", () => {
@@ -29,7 +31,7 @@ describe("createWagmiConfig", () => {
 });
 
 describe("createSwitchData", () => {
-  it("describes the chains without explorers and exposes devnet.rule only with the test wallet", () => {
+  it("describes the chains without explorers and exposes ruling only with the test wallet", () => {
     const env = sampleEnv();
     const data = createSwitchData(env, createWagmiConfig(env));
     expect(data.chains().foreign).toEqual({
@@ -40,8 +42,8 @@ describe("createSwitchData", () => {
       explorerTxUrl: null,
     });
     expect(data.chains().home.key).toBe("home");
-    expect(typeof data.devnet?.rule).toBe("function");
+    expect(typeof data.ruling?.rule).toBe("function");
     const off = { ...env, testWallet: false };
-    expect(createSwitchData(off, createWagmiConfig(off)).devnet).toBeUndefined();
+    expect(createSwitchData(off, createWagmiConfig(off)).ruling).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 // State models for reads that can be unknown or fail: the bulb read, the Track request load, the fee quote and what
 // the payment area offers after a failed submission. Pure, so unit tests can hold them.
 import type { Address, SwitchData, SwitchRequest } from "../data";
+import { BUILD_MODE } from "../mode";
 import type { SendFailure } from "./errors";
 
 /** A bulb read is one of these four; unknown is never drawn or said as off. */
@@ -27,7 +28,7 @@ export function readBulb(
   live: () => boolean,
   done: (r: BulbRead) => void,
   retries = 2,
-  delayMs = 800,
+  delayMs = BUILD_MODE === "mainnet" ? 4000 : 800 // public RPCs throttle: wait longer between retries
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const attempt = (left: number) =>
@@ -37,7 +38,7 @@ export function readBulb(
         if (!live()) return;
         if (left > 0) timer = setTimeout(() => attempt(left - 1), delayMs);
         else done({ kind: "failed" });
-      },
+      }
     );
   void attempt(retries);
   return () => timer && clearTimeout(timer);
@@ -94,13 +95,13 @@ export function startHealthPoll(
   read: () => Promise<SwitchRequest | null>,
   intervalMs: number,
   onOk: (r: SwitchRequest | null) => void,
-  onError: (e: unknown) => void,
+  onError: (e: unknown) => void
 ): () => void {
   let stopped = false;
   const timer = setInterval(() => {
     read().then(
       (r) => !stopped && onOk(r),
-      (e) => !stopped && onError(e),
+      (e) => !stopped && onError(e)
     );
   }, intervalMs);
   return () => {
@@ -115,7 +116,12 @@ export interface CostStatus {
 }
 
 /** What the cost area says when there is no actionable quote. */
-export function costStatus(o: { selError: boolean; quoteError: string | null; updating: boolean; hadQuote: boolean }): CostStatus {
+export function costStatus(o: {
+  selError: boolean;
+  quoteError: string | null;
+  updating: boolean;
+  hadQuote: boolean;
+}): CostStatus {
   if (o.selError) return { text: "Fix the oracle choice to see the cost.", retry: false };
   if (o.quoteError) return { text: o.quoteError, retry: true };
   if (o.updating && o.hadQuote) return { text: "Updating cost…", retry: false };
@@ -126,6 +132,21 @@ export interface SubmissionActions {
   primary: "send" | "check";
   sendEnabled: boolean; // the ordinary send action may be used
   showSendAgain: boolean; // the secondary "Send again…" is offered
+}
+
+/**
+ * USDC pays with an exact allowance: the Lightbulb pulls the gateway's cost as it is when the request runs. The
+ * allowance is compared with the quote that is current now, so a cost that rose after the approval confirmed (the
+ * keeper moved the rate) turns send off and offers a new exact approval.
+ */
+export function usdcPayState(args: {
+  usdc: boolean;
+  quoteTotal: bigint | null; // the current quote's total; null while there is none for this configuration
+  allowance: bigint | null; // the confirmed allowance to the Lightbulb; null while unknown
+  sent: boolean;
+}): { covered: boolean; needsApproval: boolean } {
+  const covered = args.quoteTotal !== null && args.allowance !== null && args.allowance >= args.quoteTotal;
+  return { covered, needsApproval: args.usdc && args.quoteTotal !== null && !covered && !args.sent };
 }
 
 /** After a failed submission whose outcome is unknown the primary action is to check Track; sending again needs an acknowledgement. */

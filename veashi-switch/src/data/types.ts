@@ -1,5 +1,5 @@
-// The seam between the `chain` lane (implements it) and the `pages` lane (renders it).
-// Frozen for the workflow run veashi-switch-ui: a lane that needs a change asks the operator through a `question`.
+// The seam between the data module (implements it) and the pages (render it).
+// Changed for the mainnet mode: `devnet?.rule` became `ruling` (both modes), `approveUsdc` takes the selection.
 // Field names follow contracts/src/gateway/{ForeignGateway,HomeGateway}.sol and contracts/src/gateway/mock/GatewayLightbulb.sol.
 
 export type Hex = `0x${string}`;
@@ -11,7 +11,7 @@ export interface ChainInfo {
   key: ChainKey;
   id: number;
   name: string; // shown in the UI, e.g. "Base (devnet)"
-  rpcUrl: string; // always a local anvil URL
+  rpcUrl: string; // a local anvil URL on the devnet, the allowlisted public RPC on mainnet
   explorerTxUrl: ((hash: Hex) => string) | null; // null on the devnet: the UI shows the hash, copyable, without a link
 }
 
@@ -115,6 +115,18 @@ export interface WalletState {
 
 export type Unsubscribe = () => void;
 
+/**
+ * Giving the court's ruling. Devnet: the anvil-unlocked dev account, offered with the test wallet. Mainnet:
+ * `KlerosCoreRuler.rulers(HomeGateway)`, through the injected wallet on the home chain only.
+ */
+export interface RulingAction {
+  kind: "devnet" | "mainnet";
+  /** The account that may give the ruling; rejects while it cannot be read (the UI then offers nothing). */
+  ruler(): Promise<Address>;
+  /** 1 = on, 2 = off, for the request's home dispute; resolves with the transaction hash once mined. */
+  rule(disputeId: bigint, ruling: 1 | 2): Promise<Hex>;
+}
+
 export interface SwitchData {
   chains(): { foreign: ChainInfo; home: ChainInfo };
   oracles(): Promise<Oracle[]>;
@@ -123,13 +135,14 @@ export interface SwitchData {
   quote(selection: OracleSelection | null, token: PayToken): Promise<CostQuote>;
   bulbIsOn(owner: Address): Promise<boolean>; // GatewayLightbulb.lightbulbIsOn
   usdcAllowance(owner: Address): Promise<bigint>; // to GatewayLightbulb
-  approveUsdc(amount: bigint): Promise<Hex>; // waits for the receipt
+  // Approves the Lightbulb for exactly `amount`, which must equal the gateway's current cost for the selection (a
+  // larger or stale amount is refused before anything is sent). Waits for the receipt.
+  approveUsdc(amount: bigint, selection: OracleSelection | null): Promise<Hex>;
   requestSwitch(selection: OracleSelection | null, token: PayToken): Promise<SwitchRequest>; // waits for the receipt
   request(disputeId: bigint): Promise<SwitchRequest | null>;
   requests(owner: Address): Promise<SwitchRequest[]>; // newest first
   watchRequest(disputeId: bigint, onChange: (request: SwitchRequest) => void): Unsubscribe;
   // ops(): Promise<OpsSnapshot> — deferred with the Ops page to a later run.
-  // Devnet only (undefined otherwise): the stand-in for jurors. Gives KlerosCoreRuler's ruling for the request's home
-  // dispute with the dev account, 1 = on, 2 = off; the relayer then carries it back.
-  devnet?: { rule(disputeId: bigint, ruling: 1 | 2): Promise<Hex> };
+  // The ruling action; undefined on the devnet without the test wallet.
+  ruling?: RulingAction;
 }

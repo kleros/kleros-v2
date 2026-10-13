@@ -5,14 +5,21 @@ import styled, { css, keyframes } from "styled-components";
 import type { CostQuote, Oracle, OracleSelection, PayToken, SelectionError, SwitchRequest } from "../data";
 import { Circuit } from "../components/Circuit";
 import { previewModel } from "../components/circuitModel";
-import { AGREEMENT_HINT, REQUEST_INTRO } from "../components/copy";
+import { AGREEMENT_HINT, modeCopy } from "../components/copy";
 import { costBreakdown } from "../components/costModel";
 import { plainError, sendFailure, type SendFailure } from "../components/errors";
 import { shortHash } from "../components/format";
-import { costStatus, readBulb, resolveBulbRead, submissionActions, type BulbRead } from "../components/readState";
+import {
+  costStatus,
+  readBulb,
+  resolveBulbRead,
+  submissionActions,
+  usdcPayState,
+  type BulbRead,
+} from "../components/readState";
 import { RouteSection } from "../components/RouteSection";
 import { NetworkDown } from "../components/NetworkDown";
-import { quoteMatches, routeConfig, walletGate } from "../components/route";
+import { chainNames, quoteMatches, routeConfig, walletGate } from "../components/route";
 import { useSetup } from "../components/setup";
 import {
   ButtonLink,
@@ -29,6 +36,7 @@ import {
 } from "../components/ui";
 import { useWallet, WalletStrip } from "../components/wallet";
 import { oracleColor } from "../theme/tokens";
+import { BUILD_MODE } from "../mode";
 
 /** One column at every width: the step carousel, then the Route preview under it at full width. */
 const Layout = styled.div`
@@ -459,7 +467,8 @@ type Outcome = { ok: SwitchRequest } | { err: SendFailure } | null;
 export const RequestPage: React.FC = () => {
   const { data } = useSetup();
   const route = useMemo(() => routeConfig(data.chains()), [data]);
-  const names = { foreign: route.from.name, home: route.to.name };
+  const names = chainNames(route);
+  const copy = modeCopy(BUILD_MODE);
   const wallet = useWallet();
   const location = useLocation();
   const [attempt, setAttempt] = useState(0);
@@ -625,8 +634,12 @@ export const RequestPage: React.FC = () => {
   const submission = submissionActions(failure, ackAgain);
   const sentOk = !!outcome && "ok" in outcome;
   const frozen = !!busy || sentOk;
-  const covered = !!current && allowance !== null && allowance >= current.total;
-  const needsApproval = usdc && !!current && !covered && !sentOk;
+  const { covered, needsApproval } = usdcPayState({
+    usdc,
+    quoteTotal: current ? current.total : null,
+    allowance,
+    sent: sentOk,
+  });
   const canAct = gate.canTransact && !selError && !!current && !busy && !sentOk;
   const canSend = canAct && !needsApproval && submission.sendEnabled;
   const costState = costStatus({
@@ -651,8 +664,9 @@ export const RequestPage: React.FC = () => {
     setApproveError(null);
     setSubmitted(total);
     try {
-      await data.approveUsdc(current.total);
+      await data.approveUsdc(current.total, selection);
       if (wallet.address) setAllowance(await data.usdcAllowance(wallet.address));
+      setQuoteTry((t) => t + 1); // the cost is read again: if it rose meanwhile, a new exact approval is asked for
     } catch (e) {
       setApproveError(sendFailure(e, "approve"));
     } finally {
@@ -736,6 +750,7 @@ export const RequestPage: React.FC = () => {
   const feeOf = (id: number) => feeBreakdown?.lines.find((l) => l.oracleId === id)?.text ?? "–";
   const successTx =
     outcome && "ok" in outcome ? (outcome.ok.txs.find((x) => x.stage === "submitted") ?? outcome.ok.txs[0]) : null;
+  const explorerHref = successTx ? data.chains()[successTx.chain].explorerTxUrl?.(successTx.hash) : undefined;
 
   const STEPS: { n: 1 | 2 | 3; label: string }[] = [
     { n: 1, label: "Network route" },
@@ -825,7 +840,7 @@ export const RequestPage: React.FC = () => {
           <h2 id="oracles-h" data-step-heading>
             Choose oracles
           </h2>
-          <p>Oracles carry the request and decision between the two local chains.</p>
+          <p>{copy.oraclesLead(names)}</p>
         </div>
         {mode === "custom" && ids.length > 0 && (
           <LibButton
@@ -841,7 +856,7 @@ export const RequestPage: React.FC = () => {
 
       {loadError && !oracles && (
         <Callout tone="err" title="Could not load oracles" data-testid="oracles-error">
-          <p>The gateway on {names.foreign} did not answer. Check the local devnet, then retry.</p>
+          <p>{copy.oraclesUnreachable(names)}</p>
           <p style={{ marginTop: 8 }}>
             <LibButton
               small
@@ -1004,7 +1019,8 @@ export const RequestPage: React.FC = () => {
       <Review data-testid="review">
         <dt>Route</dt>
         <dd data-testid="review-route">
-          {names.foreign} → {names.home} · Local devnet
+          {names.foreign} → {names.home}
+          {copy.routeSuffix}
         </dd>
         <LibButton
           small
@@ -1124,7 +1140,7 @@ export const RequestPage: React.FC = () => {
                   {breakdown.total}
                 </span>
               </Total>
-              <Note>Network gas extra, paid in local ETH</Note>
+              <Note>{copy.gasNote}</Note>
               {paymentNote}
             </>
           )}
@@ -1220,7 +1236,7 @@ export const RequestPage: React.FC = () => {
       <PageHead>
         <div>
           <h1>Ask Kleros to switch your lightbulb</h1>
-          <p>{REQUEST_INTRO}</p>
+          <p>{copy.intro}</p>
         </div>
       </PageHead>
 
@@ -1234,11 +1250,18 @@ export const RequestPage: React.FC = () => {
                 {successTx && (
                   <>
                     Transaction{" "}
-                    <Copiable copiableContent={successTx.hash} info="Copy transaction hash">
-                      <Hash title={successTx.hash} data-testid="request-tx">
-                        {shortHash(successTx.hash)}
-                      </Hash>
-                    </Copiable>{" "}
+                    {explorerHref ? (
+                      // Mainnet: the hash opens on the block explorer of the chain it was sent on.
+                      <a href={explorerHref} target="_blank" rel="noreferrer noopener" title={successTx.hash}>
+                        <Hash data-testid="request-tx">{shortHash(successTx.hash)}</Hash>
+                      </a>
+                    ) : (
+                      <Copiable copiableContent={successTx.hash} info="Copy transaction hash">
+                        <Hash title={successTx.hash} data-testid="request-tx">
+                          {shortHash(successTx.hash)}
+                        </Hash>
+                      </Copiable>
+                    )}{" "}
                     confirmed.{" "}
                   </>
                 )}

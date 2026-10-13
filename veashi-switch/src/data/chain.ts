@@ -1,5 +1,7 @@
-// The chain-backed SwitchData: viem public clients read both devnet chains, the wagmi config's connected wallet
-// writes on the foreign chain, and `devnet.rule` uses the anvil dev account on the home chain.
+// The chain-backed SwitchData: viem public clients read both chains, the wagmi config's connected wallet writes on the
+// foreign chain. Devnet: `ruling.rule` uses the anvil dev account on the home chain. Mainnet (Base and Arbitrum One):
+// log queries are bounded and incremental, oracle names are static, and `ruling.rule` goes through the injected
+// wallet of `rulers(HomeGateway)` on the home chain only.
 import {
   createPublicClient,
   createWalletClient,
@@ -9,7 +11,9 @@ import {
   zeroAddress,
   type Chain,
   type PublicClient,
+  type Transport,
 } from "viem";
+import { arbitrum, base } from "viem/chains";
 import type { Config } from "wagmi";
 import { getAccount, switchChain, writeContract } from "wagmi/actions";
 import {
@@ -24,10 +28,19 @@ import {
   yahoAbi,
   yaruAbi,
 } from "./abi";
-import type { ParsedDevnetEnv } from "./env";
-import { CANCELLED_BEFORE_SENDING, describeError, MINED_REVERT, SwitchError, toSwitchError, withLead, type ErrorContext } from "./errors";
+import type { ParsedDevnetEnv, ParsedEnv, ParsedMainnetEnv } from "./env";
+import {
+  CANCELLED_BEFORE_SENDING,
+  describeError,
+  MINED_REVERT,
+  SwitchError,
+  toSwitchError,
+  withLead,
+  type ErrorContext,
+} from "./errors";
 import { buildRequest, projectTo, stageSteps, type LegFacts, type RequestFacts } from "./lifecycle";
-import { assembleQuote, decodeCourtAndJurors } from "./quote";
+import { createLogScanner, type EventQuery, type LogScanner } from "./logs";
+import { amountPaid, assembleQuote, decodeCourtAndJurors } from "./quote";
 import { normalizeSelection, validateSelection } from "./selection";
 import type {
   Address,
@@ -37,6 +50,7 @@ import type {
   Oracle,
   OracleSelection,
   PayToken,
+  RulingAction,
   SwitchData,
   SwitchRequest,
   Unsubscribe,
@@ -47,6 +61,26 @@ export const DEV_ACCOUNT: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 export const WATCH_INTERVAL_MS = 1000;
 const POLL_MS = 250; // receipts on the local anvil chains (viem defaults to 4 s)
+/** Public RPCs throttle: the mainnet app polls no faster than every 4 s (receipts) and 5 s (a request's progress). */
+export const MAINNET_POLL_MS = 4000;
+export const MAINNET_WATCH_INTERVAL_MS = 5000;
+
+/** The deployed reporters have no `name()`: the oracles of the Veashi deployment by id (0 CCIP, 1 LayerZero, 2 Axelar). */
+export const MAINNET_ORACLE_NAMES = ["CCIP", "LayerZero", "Axelar"] as const;
+
+export function mainnetChains(): { foreign: Chain; home: Chain } {
+  return { foreign: base, home: arbitrum };
+}
+
+export function chainsOf(env: ParsedEnv): { foreign: Chain; home: Chain } {
+  return env.mode === "mainnet" ? mainnetChains() : devnetChains(env);
+}
+
+/** The explorer link of a transaction, from the viem chain's own block explorer (Basescan, Arbiscan). */
+export function explorerTxUrl(chain: Chain): ((hash: Hex) => string) | null {
+  const url = chain.blockExplorers?.default.url;
+  return url ? (hash) => `${url}/tx/${hash}` : null;
+}
 
 export function devnetChains(env: ParsedDevnetEnv): { foreign: Chain; home: Chain } {
   const make = (c: ParsedDevnetEnv["foreign"]) =>
@@ -65,11 +99,13 @@ export function requestCall(
   selection: OracleSelection | null,
   token: PayToken,
   total: bigint,
-  usdc: Address,
+  usdc: Address
 ):
   | { functionName: "requestSwitch"; args: [] | [bigint[], bigint]; value: bigint }
   | { functionName: "requestSwitchWithToken"; args: [Address] | [bigint[], bigint, Address]; value: 0n } {
-  const custom = selection ? ([selection.oracleIds.map(BigInt), BigInt(selection.threshold)] as [bigint[], bigint]) : null;
+  const custom = selection
+    ? ([selection.oracleIds.map(BigInt), BigInt(selection.threshold)] as [bigint[], bigint])
+    : null;
   if (token === "native") return { functionName: "requestSwitch", args: custom ?? [], value: total };
   return { functionName: "requestSwitchWithToken", args: custom ? [...custom, usdc] : [usdc], value: 0n };
 }
@@ -113,10 +149,11 @@ export async function runRule(deps: RuleDeps, disputeId: bigint, ruling: 1 | 2):
   let sent = false;
   try {
     const current = await deps.request(disputeId);
-    if (!current) throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Dispute #${disputeId} does not exist on the devnet.`);
+    if (!current)
+      throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Dispute #${disputeId} does not exist on the devnet.`);
     if (current.homeDisputeId === null) {
       throw new SwitchError(
-        `${CANCELLED_BEFORE_SENDING} The dispute has not reached Kleros Court yet: wait until it is received on the home chain.`,
+        `${CANCELLED_BEFORE_SENDING} The dispute has not reached Kleros Court yet: wait until it is received on the home chain.`
       );
     }
     if (current.ruling !== 0) throw new SwitchError(`${CANCELLED_BEFORE_SENDING} This dispute already has a ruling.`);
@@ -125,17 +162,158 @@ export async function runRule(deps: RuleDeps, disputeId: bigint, ruling: 1 | 2):
     const hash = await deps.write(args);
     sent = true;
     const receipt = await deps.waitForReceipt(hash);
-    if (receipt.status !== "success") throw new SwitchError(`${MINED_REVERT}\nThe ruling transaction ${hash} reverted.`);
+    if (receipt.status !== "success")
+      throw new SwitchError(`${MINED_REVERT}\nThe ruling transaction ${hash} reverted.`);
     return hash;
   } catch (error) {
     return deps.fail(error, !sent);
   }
 }
 
-export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): SwitchData {
-  const chains = devnetChains(env);
-  const foreign = createPublicClient({ chain: chains.foreign, transport: http(env.foreign.rpcUrl), pollingInterval: POLL_MS }) as PublicClient;
-  const home = createPublicClient({ chain: chains.home, transport: http(env.home.rpcUrl), pollingInterval: POLL_MS }) as PublicClient;
+export interface MainnetRuleDeps {
+  request: RuleDeps["request"];
+  /** `KlerosCoreRuler.rulers(HomeGateway)`; a failed lookup rejects and nothing is sent. */
+  ruler: () => Promise<Address>;
+  /** The wagmi account: status, address, chain and the connector that holds it. */
+  account: () => { status: string; address?: Address; chainId?: number; connectorType?: string };
+  switchChain: (chainId: number) => Promise<unknown>;
+  homeChainId: number;
+  simulate: (args: readonly [bigint, bigint, boolean, boolean], account: Address) => Promise<unknown>;
+  write: (args: readonly [bigint, bigint, boolean, boolean]) => Promise<Hex>;
+  waitForReceipt: RuleDeps["waitForReceipt"];
+  fail: RuleDeps["fail"];
+}
+
+/**
+ * The mainnet ruling: only the injected wallet of `rulers(HomeGateway)`, on the home chain (switched on this explicit
+ * action, then checked again), with exactly `executeRuling(homeDisputeId, ruling, false, false)`.
+ */
+export async function runMainnetRule(deps: MainnetRuleDeps, disputeId: bigint, ruling: 1 | 2): Promise<Hex> {
+  let sent = false;
+  try {
+    const current = await deps.request(disputeId);
+    if (!current) throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Request #${disputeId} does not exist.`);
+    if (current.homeDisputeId === null) {
+      throw new SwitchError(
+        `${CANCELLED_BEFORE_SENDING} The dispute has not reached Kleros Court yet: wait until it is received on the home chain.`
+      );
+    }
+    if (current.ruling !== 0) throw new SwitchError(`${CANCELLED_BEFORE_SENDING} This dispute already has a ruling.`);
+    let account = deps.account();
+    if (account.status !== "connected" || !account.address) {
+      throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Connect the court ruler's wallet first.`);
+    }
+    if (account.connectorType !== "injected") {
+      throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Only a browser wallet can give the ruling.`);
+    }
+    const ruler = await deps.ruler();
+    const connected = account.address;
+    if (ruler.toLowerCase() !== connected.toLowerCase()) {
+      throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Only the court's ruler account can give this ruling.`);
+    }
+    if (account.chainId !== deps.homeChainId) {
+      await deps.switchChain(deps.homeChainId);
+      account = deps.account();
+    }
+    if (
+      account.status !== "connected" ||
+      account.chainId !== deps.homeChainId ||
+      account.address?.toLowerCase() !== connected.toLowerCase()
+    ) {
+      throw new SwitchError(
+        `${CANCELLED_BEFORE_SENDING} Switch your wallet to the court's network to give the ruling.`
+      );
+    }
+    const args = [current.homeDisputeId, BigInt(ruling), false, false] as const;
+    await deps.simulate(args, connected);
+    const hash = await deps.write(args);
+    sent = true;
+    const receipt = await deps.waitForReceipt(hash);
+    if (receipt.status !== "success")
+      throw new SwitchError(`${MINED_REVERT}\nThe ruling transaction ${hash} reverted.`);
+    return hash;
+  } catch (error) {
+    return deps.fail(error, !sent);
+  }
+}
+
+export interface ApproveDeps {
+  lightbulb: Address;
+  /** The gateway's cost for the selection in USDC right now. */
+  liveCost: (selection: OracleSelection | null) => Promise<bigint>;
+  /** The connected account, on the foreign chain (switched when needed). */
+  account: () => Promise<Address>;
+  simulate: (args: readonly [Address, bigint], account: Address) => Promise<unknown>;
+  write: (args: readonly [Address, bigint]) => Promise<Hex>;
+  waitForReceipt: RuleDeps["waitForReceipt"];
+  fail: RuleDeps["fail"];
+}
+
+/** Approves the Lightbulb for exactly the gateway's current cost: never more, and never a stale amount. */
+export async function runApprove(deps: ApproveDeps, amount: bigint, selection: OracleSelection | null): Promise<Hex> {
+  let sent = false;
+  try {
+    const account = await deps.account();
+    const cost = await deps.liveCost(selection);
+    if (amount !== cost) {
+      throw new SwitchError(
+        `${CANCELLED_BEFORE_SENDING} The approval must equal the request fee exactly (the app never approves more). The fee has changed: refresh the cost and try again.\nApproval of ${amount} where the gateway asks ${cost}.`
+      );
+    }
+    const args = [deps.lightbulb, amount] as const;
+    await deps.simulate(args, account);
+    const hash = await deps.write(args);
+    sent = true;
+    const receipt = await deps.waitForReceipt(hash);
+    if (receipt.status !== "success")
+      throw new SwitchError(`${MINED_REVERT}\nThe USDC approval transaction ${hash} reverted.`);
+    return hash;
+  } catch (error) {
+    return deps.fail(error, !sent);
+  }
+}
+
+export interface ChainSwitchOptions {
+  /** Replaces the HTTP transport of a chain (the unit tests inject a recorded one); never set by the app. */
+  transport?: (chain: "foreign" | "home") => Transport;
+  /** viem's block-number cache (ms) for a test that moves the chain head between two reads; the app keeps the default. */
+  cacheTime?: number;
+}
+
+type EventLog = { address: Address; transactionHash: Hex; args: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export function createChainSwitchData(env: ParsedEnv, config: Config, options: ChainSwitchOptions = {}): SwitchData {
+  const mainnet = env.mode === "mainnet";
+  const chains = chainsOf(env);
+  const pollingInterval = mainnet ? MAINNET_POLL_MS : POLL_MS;
+  const watchInterval = mainnet ? MAINNET_WATCH_INTERVAL_MS : WATCH_INTERVAL_MS;
+  const transportOf = (key: "foreign" | "home") => options.transport?.(key) ?? http(env[key].rpcUrl);
+  const foreign = createPublicClient({
+    chain: chains.foreign,
+    transport: transportOf("foreign"),
+    pollingInterval,
+    cacheTime: options.cacheTime,
+  }) as PublicClient;
+  const home = createPublicClient({
+    chain: chains.home,
+    transport: transportOf("home"),
+    pollingInterval,
+    cacheTime: options.cacheTime,
+  }) as PublicClient;
+  // Mainnet: every log query starts at the deployment block, in bounded ranges, incrementally. The devnet has no limit.
+  const scanners: Record<"foreign" | "home", LogScanner | null> = mainnet
+    ? {
+        foreign: createLogScanner(foreign, (env as ParsedMainnetEnv).deployBlock.foreign),
+        home: createLogScanner(home, (env as ParsedMainnetEnv).deployBlock.home),
+      }
+    : { foreign: null, home: null };
+  const events = async (key: "foreign" | "home", query: EventQuery): Promise<EventLog[]> => {
+    const scanner = scanners[key];
+    if (scanner) return (await scanner.events(query)) as unknown as EventLog[];
+    const client = key === "foreign" ? foreign : home;
+    return (await client.getContractEvents({ ...query, fromBlock: 0n } as never)) as unknown as EventLog[];
+  };
+  const simulateAs: Address = mainnet ? zeroAddress : DEV_ACCOUNT;
   const fa = env.addresses.foreign;
   const ha = env.addresses.home;
   const lightbulb = fa.GatewayLightbulb;
@@ -147,7 +325,7 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     id: env[key].chainId,
     name: env[key].name,
     rpcUrl: env[key].rpcUrl,
-    explorerTxUrl: null,
+    explorerTxUrl: mainnet ? explorerTxUrl(chains[key]) : null,
   });
 
   let wiringCache: Promise<OracleWiring[]> | null = null;
@@ -160,7 +338,9 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
   };
 
   async function readWiring(): Promise<OracleWiring[]> {
-    const count = Number(await foreign.readContract({ address: gateway, abi: foreignGatewayAbi, functionName: "oracleCount" }));
+    const count = Number(
+      await foreign.readContract({ address: gateway, abi: foreignGatewayAbi, functionName: "oracleCount" })
+    );
     return Promise.all(
       Array.from({ length: count }, async (_, id) => {
         const [reporter, disputeAdapter, rulingAdapter, enabled] = await foreign.readContract({
@@ -176,24 +356,34 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
           args: [BigInt(id)],
         });
         let name = `Oracle #${id}`;
-        if (reporter !== zeroAddress) {
+        if (mainnet) {
+          // the deployed reporters have no name(): static names by id
+          name = MAINNET_ORACLE_NAMES[id] ?? name;
+        } else if (reporter !== zeroAddress) {
           name = await foreign
             .readContract({ address: reporter, abi: reporterAbi, functionName: "name" })
             .catch(() => name);
         }
         const label = name.charAt(0).toUpperCase() + name.slice(1);
         return {
-          oracle: { id, name, via: `${label}Reporter · ${label}Adapter`, enabled, bridgingCostWei: cost },
+          oracle: {
+            id,
+            name,
+            via: mainnet ? `${name} reporter and adapter` : `${label}Reporter · ${label}Adapter`,
+            enabled,
+            bridgingCostWei: cost,
+          },
           disputeAdapter,
           rulingAdapter,
         };
-      }),
+      })
     );
   }
 
   const errorContext = async (): Promise<ErrorContext> => {
     const oracles = await wiring().catch(() => [] as OracleWiring[]);
     return {
+      mode: env.mode,
       homeChainName: env.home.name,
       oracleName: (id) => oracles.find((w) => w.oracle.id === id)?.oracle.name ?? `Oracle #${id}`,
     };
@@ -204,7 +394,11 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
 
   let extraDataCache: Promise<Hex> | null = null;
   const extraData = () =>
-    (extraDataCache ??= foreign.readContract({ address: lightbulb, abi: lightbulbAbi, functionName: "arbitratorExtraData" }));
+    (extraDataCache ??= foreign.readContract({
+      address: lightbulb,
+      abi: lightbulbAbi,
+      functionName: "arbitratorExtraData",
+    }));
 
   async function defaultSelection(): Promise<OracleSelection> {
     const { oracleIDs, threshold } = await foreign.readContract({
@@ -215,17 +409,29 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     return { oracleIds: oracleIDs.map(Number), threshold: Number(threshold) };
   }
 
+  /** The gateway's own cost for the selection and token (the overload the Lightbulb calls). */
+  async function costOf(sel: OracleSelection | null, token: PayToken): Promise<bigint> {
+    const data = await extraData();
+    const read = (args: readonly unknown[]) =>
+      foreign.readContract({
+        address: gateway,
+        abi: foreignGatewayAbi,
+        functionName: "arbitrationCost",
+        args,
+      } as never) as Promise<bigint>;
+    const ids = sel ? sel.oracleIds.map(BigInt) : [];
+    if (token === "native") return sel ? read([data, ids]) : read([data]);
+    return sel ? read([data, ids, usdc]) : read([data, usdc]);
+  }
+
   async function quote(selection: OracleSelection | null, token: PayToken): Promise<CostQuote> {
     const sel = selection ? normalizeSelection(selection) : null;
     const data = await extraData();
     const oracleIds = sel ? sel.oracleIds : (await defaultSelection()).oracleIds;
-    const ids = oracleIds.map(BigInt);
     const read = <T>(functionName: string, args: readonly unknown[]) =>
       foreign.readContract({ address: gateway, abi: foreignGatewayAbi, functionName, args } as never) as Promise<T>;
 
-    let total: bigint;
-    if (token === "native") total = sel ? await read("arbitrationCost", [data, ids]) : await read("arbitrationCost", [data]);
-    else total = sel ? await read("arbitrationCost", [data, ids, usdc]) : await read("arbitrationCost", [data, usdc]);
+    const total = await costOf(sel, token);
 
     let { courtId, jurors } = decodeCourtAndJurors(data);
     let feeForJuror = await read<bigint>("feeForJuror", [courtId]);
@@ -266,14 +472,13 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
   async function reportsOf(
     client: PublicClient,
     messageId: bigint,
-    adapters: { oracleId: number; adapter: Address }[],
+    adapters: { oracleId: number; adapter: Address }[]
   ): Promise<LegFacts["reports"]> {
-    const logs = await client.getContractEvents({
+    const logs = await events(client === foreign ? "foreign" : "home", {
       address: adapters.map((a) => a.adapter),
       abi: adapterAbi,
       eventName: "HashStored",
       args: { id: messageId },
-      fromBlock: 0n,
     });
     return adapters.map(({ oracleId, adapter }) => ({
       oracleId,
@@ -288,19 +493,18 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     messageId: bigint,
     yaru: Address,
     adapters: { oracleId: number; adapter: Address }[],
-    threshold: number,
+    threshold: number
   ): Promise<LegFacts> {
     const receipt = await source.getTransactionReceipt({ hash: dispatchTx });
     const dispatched = parseEventLogs({ abi: yahoAbi, logs: receipt.logs, eventName: "MessageDispatched" }).find(
-      (l) => l.args.messageId === messageId,
+      (l) => l.args.messageId === messageId
     );
     const reports = await reportsOf(target, messageId, adapters);
-    const executed = await target.getContractEvents({
+    const executed = await events(target === foreign ? "foreign" : "home", {
       address: yaru,
       abi: yaruAbi,
       eventName: "MessageExecuted",
       args: { messageId },
-      fromBlock: 0n,
     });
     const executedTx = executed[0]?.transactionHash ?? null;
     let failure: string | null = null;
@@ -313,7 +517,7 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
           abi: [...yaruAbi, ...allErrorsAbi],
           functionName: "executeMessages",
           args: [[dispatched.args.message as Message]],
-          account: DEV_ACCOUNT,
+          account: simulateAs,
         });
       } catch (error) {
         const text = describeError(error, await errorContext());
@@ -325,12 +529,11 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
   }
 
   async function factsFor(disputeId: bigint): Promise<RequestFacts | null> {
-    const requested = await foreign.getContractEvents({
+    const requested = await events("foreign", {
       address: lightbulb,
       abi: lightbulbAbi,
       eventName: "LightbulbRequested",
       args: { _disputeID: disputeId },
-      fromBlock: 0n,
     });
     const log = requested[0];
     if (!log) return null;
@@ -365,7 +568,10 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
         args: [disputeHash],
       });
       const feeToken = data[4];
-      paid = { token: sameAddress(feeToken, usdc) ? "usdc" : "native", amount: data[5] };
+      paid = {
+        token: sameAddress(feeToken, usdc) ? "usdc" : "native",
+        amount: amountPaid({ feesForJurors: data[5], feesForBridging: data[6] }),
+      };
       const wire = (id: number) => oracles.find((w) => w.oracle.id === id);
 
       dispute = await legFacts(
@@ -375,7 +581,7 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
         messageId,
         ha.Yaru,
         selection.oracleIds.map((oracleId) => ({ oracleId, adapter: wire(oracleId)?.disputeAdapter ?? zeroAddress })),
-        selection.threshold,
+        selection.threshold
       );
       const receivedDispute = await home.readContract({
         address: ha.HomeGateway,
@@ -391,12 +597,11 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
           functionName: "disputeHashtoID",
           args: [disputeHash],
         });
-        const dispatched = await home.getContractEvents({
+        const dispatched = await events("home", {
           address: ha.HomeGateway,
           abi: homeGatewayAbi,
           eventName: "RulingDispatched",
           args: { _disputeHash: disputeHash },
-          fromBlock: 0n,
         });
         const rulingLog = dispatched[0];
         if (rulingLog) {
@@ -407,15 +612,17 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
             rulingLog.transactionHash,
             rulingLog.args._messageId as bigint,
             fa.Yaru,
-            selection.oracleIds.map((oracleId) => ({ oracleId, adapter: wire(oracleId)?.rulingAdapter ?? zeroAddress })),
-            selection.threshold,
+            selection.oracleIds.map((oracleId) => ({
+              oracleId,
+              adapter: wire(oracleId)?.rulingAdapter ?? zeroAddress,
+            })),
+            selection.threshold
           );
-          const switchedLogs = await foreign.getContractEvents({
+          const switchedLogs = await events("foreign", {
             address: lightbulb,
             abi: lightbulbAbi,
             eventName: "LightbulbSwitched",
             args: { _disputeID: disputeId },
-            fromBlock: 0n,
           });
           if (switchedLogs[0]) switched = { tx: switchedLogs[0].transactionHash };
         }
@@ -452,7 +659,8 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
 
   async function connectedAccount(): Promise<Address> {
     const account = getAccount(config);
-    if (account.status !== "connected" || !account.address) throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Connect a wallet first.`);
+    if (account.status !== "connected" || !account.address)
+      throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Connect a wallet first.`);
     if (account.chainId !== env.foreign.chainId) {
       await switchChain(config, { chainId: env.foreign.chainId });
     }
@@ -463,56 +671,56 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     return foreign.readContract({ address: usdc, abi: erc20Abi, functionName: "allowance", args: [owner, lightbulb] });
   }
 
-  async function approveUsdc(amount: bigint): Promise<Hex> {
-    let sent = false;
-    try {
-      const account = await connectedAccount();
-      await foreign.simulateContract({
+  const approveDeps = (): ApproveDeps => ({
+    lightbulb,
+    liveCost: (selection) => costOf(selection ? normalizeSelection(selection) : null, "usdc"),
+    account: connectedAccount,
+    simulate: (args, account) =>
+      foreign.simulateContract({
         address: usdc,
         abi: [...erc20Abi, ...allErrorsAbi],
         functionName: "approve",
-        args: [lightbulb, amount],
+        args,
         account,
-      });
-      const hash = await writeContract(config, {
+      }),
+    write: (args) =>
+      writeContract(config, {
         address: usdc,
         abi: erc20Abi,
         functionName: "approve",
-        args: [lightbulb, amount],
+        args,
         chainId: env.foreign.chainId,
-      });
-      sent = true;
-      const receipt = await foreign.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") {
-        throw new SwitchError(`${MINED_REVERT}\nThe USDC approval transaction ${hash} reverted.`);
-      }
-      return hash;
-    } catch (error) {
-      return fail(error, !sent);
-    }
-  }
+      }),
+    waitForReceipt: (hash) => foreign.waitForTransactionReceipt({ hash }),
+    fail,
+  });
+  const approveUsdc = (amount: bigint, selection: OracleSelection | null): Promise<Hex> =>
+    runApprove(approveDeps(), amount, selection);
 
   async function requestSwitch(selection: OracleSelection | null, token: PayToken): Promise<SwitchRequest> {
     let sent = false;
     try {
       const sel = selection ? normalizeSelection(selection) : null;
       if (sel) {
-        const invalid = validateSelection(sel, (await wiring()).map((w) => w.oracle));
+        const invalid = validateSelection(
+          sel,
+          (await wiring()).map((w) => w.oracle)
+        );
         if (invalid?.kind === "empty") throw new SwitchError(`${CANCELLED_BEFORE_SENDING} Choose at least one oracle.`);
         if (invalid?.kind === "threshold-too-high") {
           throw new SwitchError(
-            `${CANCELLED_BEFORE_SENDING} The agreement threshold (${invalid.threshold}) must be between 1 and the number of oracles selected (${invalid.selected}).`,
+            `${CANCELLED_BEFORE_SENDING} The agreement threshold (${invalid.threshold}) must be between 1 and the number of oracles selected (${invalid.selected}).`
           );
         }
         if (invalid?.kind === "disabled-oracle") {
           throw new SwitchError(
-            `${CANCELLED_BEFORE_SENDING} An oracle is not available. Choose other oracles.\nOracle #${invalid.oracleId} is not enabled on the gateway.`,
+            `${CANCELLED_BEFORE_SENDING} An oracle is not available. Choose other oracles.\nOracle #${invalid.oracleId} is not enabled on the gateway.`
           );
         }
       }
       const account = await connectedAccount();
       const { total } = await quote(sel, token);
-      if (token === "usdc" && (await usdcAllowance(account)) < total) await approveUsdc(total);
+      if (token === "usdc" && (await usdcAllowance(account)) < total) await approveUsdc(total, sel);
 
       const call = requestCall(sel, token, total, usdc);
       const abi = [...lightbulbAbi, ...allErrorsAbi];
@@ -529,7 +737,8 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
         throw new SwitchError(`${MINED_REVERT}\nThe request transaction ${hash} reverted.`);
       }
       const requested = parseEventLogs({ abi: lightbulbAbi, logs: receipt.logs, eventName: "LightbulbRequested" })[0];
-      if (!requested) throw new SwitchError("The request was mined but the Lightbulb emitted no LightbulbRequested event.");
+      if (!requested)
+        throw new SwitchError("The request was mined but the Lightbulb emitted no LightbulbRequested event.");
       const built = await request(requested.args._disputeID);
       if (!built) throw new SwitchError("The request was mined but cannot be read back from the devnet.");
       return projectTo(built, "submitted");
@@ -539,12 +748,11 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
   }
 
   async function requests(owner: Address): Promise<SwitchRequest[]> {
-    const logs = await foreign.getContractEvents({
+    const logs = await events("foreign", {
       address: lightbulb,
       abi: lightbulbAbi,
       eventName: "LightbulbRequested",
       args: { _owner: owner },
-      fromBlock: 0n,
     });
     const ids = logs.map((l) => l.args._disputeID as bigint).sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
     const out: SwitchRequest[] = [];
@@ -574,7 +782,7 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
       } catch {
         // The devnet may be restarting; try again on the next tick.
       }
-      if (!stopped) timer = setTimeout(tick, WATCH_INTERVAL_MS);
+      if (!stopped) timer = setTimeout(tick, watchInterval);
     };
     void tick();
     return () => {
@@ -583,7 +791,7 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     };
   }
 
-  async function rule(disputeId: bigint, ruling: 1 | 2): Promise<Hex> {
+  async function ruleOnDevnet(disputeId: bigint, ruling: 1 | 2): Promise<Hex> {
     // The dev account is unlocked on anvil: eth_sendTransaction, no key in the app.
     const wallet = createWalletClient({ chain: chains.home, transport: http(env.home.rpcUrl), account: DEV_ACCOUNT });
     return runRule(
@@ -597,14 +805,64 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
             args,
             account: DEV_ACCOUNT,
           }),
-        write: (args) => wallet.writeContract({ address: ha.KlerosCoreRuler, abi: rulerAbi, functionName: "executeRuling", args }),
+        write: (args) =>
+          wallet.writeContract({ address: ha.KlerosCoreRuler, abi: rulerAbi, functionName: "executeRuling", args }),
         waitForReceipt: (hash) => home.waitForTransactionReceipt({ hash }),
         fail,
       },
       disputeId,
-      ruling,
+      ruling
     );
   }
+
+  const rulerOf = () =>
+    home.readContract({
+      address: ha.KlerosCoreRuler,
+      abi: rulerAbi,
+      functionName: "rulers",
+      args: [ha.HomeGateway],
+    }) as Promise<Address>;
+
+  function ruleOnMainnet(disputeId: bigint, ruling: 1 | 2): Promise<Hex> {
+    return runMainnetRule(
+      {
+        request,
+        ruler: rulerOf,
+        account: () => {
+          const a = getAccount(config);
+          return { status: a.status, address: a.address, chainId: a.chainId, connectorType: a.connector?.type };
+        },
+        switchChain: (chainId) => switchChain(config, { chainId }),
+        homeChainId: env.home.chainId,
+        simulate: (args, account) =>
+          home.simulateContract({
+            address: ha.KlerosCoreRuler,
+            abi: [...rulerAbi, ...allErrorsAbi],
+            functionName: "executeRuling",
+            args,
+            account,
+          }),
+        write: (args) =>
+          writeContract(config, {
+            address: ha.KlerosCoreRuler,
+            abi: rulerAbi,
+            functionName: "executeRuling",
+            args,
+            chainId: env.home.chainId,
+          }),
+        waitForReceipt: (hash) => home.waitForTransactionReceipt({ hash }),
+        fail,
+      },
+      disputeId,
+      ruling
+    );
+  }
+
+  const rulingAction: RulingAction | undefined = mainnet
+    ? { kind: "mainnet", ruler: rulerOf, rule: ruleOnMainnet }
+    : env.testWallet
+      ? { kind: "devnet", ruler: async () => DEV_ACCOUNT, rule: ruleOnDevnet }
+      : undefined;
 
   return {
     chains: () => ({ foreign: info("foreign"), home: info("home") }),
@@ -613,13 +871,15 @@ export function createChainSwitchData(env: ParsedDevnetEnv, config: Config): Swi
     validateSelection,
     quote: (selection, token) => quote(selection, token).catch(fail),
     bulbIsOn: (owner) =>
-      foreign.readContract({ address: lightbulb, abi: lightbulbAbi, functionName: "lightbulbIsOn", args: [owner] }).catch(fail),
+      foreign
+        .readContract({ address: lightbulb, abi: lightbulbAbi, functionName: "lightbulbIsOn", args: [owner] })
+        .catch(fail),
     usdcAllowance: (owner) => usdcAllowance(owner).catch(fail),
     approveUsdc,
     requestSwitch,
     request,
     requests: (owner) => requests(owner).catch(fail),
     watchRequest,
-    devnet: env.testWallet ? { rule } : undefined,
+    ruling: rulingAction,
   };
 }

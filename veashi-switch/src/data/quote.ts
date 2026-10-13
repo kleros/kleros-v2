@@ -43,3 +43,8 @@ export function assembleQuote(reads: QuoteReads): CostQuote {
     symbol: reads.symbol,
   };
 }
+
+/** The two fee counters of ForeignGateway's DisputeData: what a dispute paid is jurors plus bridging (a request pays both). */
+export function amountPaid(data: { feesForJurors: bigint; feesForBridging: bigint }): bigint {
+  return data.feesForJurors + data.feesForBridging;
+}

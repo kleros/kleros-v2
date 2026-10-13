@@ -20,7 +20,8 @@ export const foreignGatewayAbi = parseAbi([
   "function arbitrationCost(bytes, uint256[]) view returns (uint256)",
   "function arbitrationCost(bytes, address) view returns (uint256)",
   "function arbitrationCost(bytes, uint256[], address) view returns (uint256)",
-  "function disputeHashtoDisputeData(bytes32) view returns (uint248 id, bool ruled, address arbitrable, bool relayed, address feeToken, uint256 paid)",
+  "function disputeHashtoDisputeData(bytes32) view returns (uint248 id, bool ruled, address arbitrable, bool relayed, address feeToken, uint256 feesForJurors, uint256 feesForBridging)",
+  "function availableFees(address) view returns (uint256 total, uint256 jurorFees, uint256 bridgingFees)",
   "event DisputeRelayed(bytes32 indexed _disputeHash, uint256 indexed _messageId)",
   "error GovernorOnly()",
   "error GovernorOrKeeperOnly()",
@@ -37,6 +38,9 @@ export const foreignGatewayAbi = parseAbi([
   "error DuplicateOracle(uint256 _oracleID)",
   "error TokenNotAccepted()",
   "error TransferFailed()",
+  "error InsufficientFees()",
+  "error InvalidOracle()",
+  "error AdapterAlreadyUsed()",
 ]);
 
 export const homeGatewayAbi = parseAbi([
@@ -48,6 +52,12 @@ export const homeGatewayAbi = parseAbi([
   "error ForeignGatewayMessageSenderOnly()",
   "error DisputeAlreadyReceived()",
   "error InsufficientFunds(uint256 _required, uint256 _available)",
+  "error YaruOnly()",
+  "error WrongSourceChain()",
+  "error UnexpectedAdapters()",
+  "error InvalidOracle()",
+  "error AdapterAlreadyUsed()",
+  "error TransferFailed()",
 ]);
 
 export const lightbulbAbi = parseAbi([
@@ -67,11 +77,13 @@ export const lightbulbAbi = parseAbi([
   "error InsufficientPayment()",
   "error RefundFailed()",
   "error AllowanceIncreaseFailed()",
+  "error TransferFailed()",
 ]);
 
 export const rulerAbi = parseAbi([
   "function executeRuling(uint256 _disputeID, uint256 _ruling, bool tied, bool overridden)",
   "function currentRuling(uint256 _disputeID) view returns (uint256 ruling, bool tied, bool overridden)",
+  "function rulers(address) view returns (address)",
   "function arbitrationCost(bytes) view returns (uint256)",
   "error RulerOnly()",
   "error RulingModeNotSet()",
@@ -95,13 +107,16 @@ export const yahoAbi = parseAbi([
 ]);
 
 export const yaruAbi = parseAbi([
-  `function executeMessages(${MESSAGE}[] messages) returns (bytes[])`,
+  `function executeMessages(${MESSAGE}[] messages)`,
   "function executed(uint256) view returns (bool)",
   `event MessageExecuted(uint256 indexed messageId, ${MESSAGE} message)`,
   "error ThresholdNotMet(uint256 reported, uint256 threshold)",
   "error MessageIdAlreadyExecuted(uint256 messageId)",
   "error InvalidToChainId(uint256 chainId, uint256 expectedChainId)",
 ]);
+
+/** The deployed (Hashi) Yaru's own errors: `ThresholdNotMet()` has no arguments, unlike the devnet MockYaru's. */
+export const yaruMainnetErrorsAbi = parseAbi(["error ThresholdNotMet()", "error CallFailed()"]);
 
 export const reporterAbi = parseAbi([
   "function name() view returns (string)",
@@ -117,7 +132,7 @@ export const adapterAbi = parseAbi([
   "error RelayerOnly()",
 ]);
 
-/** Every custom error any devnet call can revert with, to decode raw revert data. */
+/** Every custom error any call can revert with (devnet mocks and the deployed contracts), to decode raw revert data. */
 export const allErrorsAbi = [
   ...foreignGatewayAbi,
   ...homeGatewayAbi,
@@ -126,6 +141,7 @@ export const allErrorsAbi = [
   ...erc20Abi,
   ...yahoAbi,
   ...yaruAbi,
+  ...yaruMainnetErrorsAbi,
   ...reporterAbi,
   ...adapterAbi,
 ].filter((item) => item.type === "error");

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "GatewayLightbulb switch UI over the Veashi gateways, on a local two-chain anvil devnet",
+  "description": "GatewayLightbulb switch UI over the Veashi gateways: a local two-chain anvil devnet, or Base and Arbitrum One (mainnet mode)",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
@@ -13,7 +13,10 @@
     "test:e2e": "playwright test",
     "devnet": "bash scripts/devnet.sh",
     "serve:critique": "bash scripts/serve-critique.sh",
-    "devnet:smoke": "bash scripts/devnet-smoke.sh"
+    "devnet:smoke": "bash scripts/devnet-smoke.sh",
+    "build:mainnet": "tsc -p tsconfig.json --noEmit && vite build --mode mainnet --outDir dist-mainnet",
+    "preview:mainnet": "vite preview --outDir dist-mainnet",
+    "mainnet:config": "vite-node scripts/mainnet-config.ts"
   },
   "dependencies": {
     "@kleros/ui-components-library": "^2.20.0",

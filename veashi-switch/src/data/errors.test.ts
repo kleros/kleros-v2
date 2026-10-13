@@ -1,4 +1,10 @@
-import { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult, parseEther, UserRejectedRequestError } from "viem";
+import {
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
+  encodeErrorResult,
+  parseEther,
+  UserRejectedRequestError,
+} from "viem";
 import { describe, expect, it } from "vitest";
 import { allErrorsAbi } from "./abi";
 import { A, sampleEnv } from "./testing";
@@ -28,7 +34,7 @@ describe("reverts decode to plain language", () => {
       homeChainName: "Arbitrum-like",
     });
     expect(first(text)).toBe(
-      "The court side of this local devnet lacks local ETH to open the case. The local operator needs to fund it.",
+      "The court side of this local devnet lacks local ETH to open the case. The local operator needs to fund it."
     );
     const detail = text.slice(text.indexOf("\n") + 1);
     expect(detail).toContain("HomeGateway on Arbitrum-like");
@@ -37,7 +43,9 @@ describe("reverts decode to plain language", () => {
   });
   it("a reporter that cannot pay", () => {
     const text = describeError(revert("ReporterCannotPay", ["LayerZero", parseEther("0.00043"), 0n]));
-    expect(first(text)).toBe("This oracle's relay service lacks local ETH for delivery. The local operator needs to fund it.");
+    expect(first(text)).toBe(
+      "This oracle's relay service lacks local ETH for delivery. The local operator needs to fund it."
+    );
     const detail = text.slice(text.indexOf("\n") + 1);
     expect(detail).toMatch(/The LayerZero reporter cannot pay its bridge fee/);
     expect(detail).toMatch(/choose oracles without LayerZero/);
@@ -64,7 +72,9 @@ describe("reverts decode to plain language", () => {
       } catch {
         continue; // error not in the ABI under this signature
       }
-      expect(first(text), name).not.toMatch(/Nothing was char[g]ed|HomeGateway|ForeignGateway|Lightbulb|Yaru|Yaho|reporter|keeper|Kleros ops/i);
+      expect(first(text), name).not.toMatch(
+        /Nothing was char[g]ed|HomeGateway|ForeignGateway|Lightbulb|Yaru|Yaho|reporter|keeper|Kleros ops/i
+      );
       expect(text, name).not.toMatch(/Nothing was char[g]ed/);
     }
   });
@@ -81,7 +91,9 @@ describe("reverts decode to plain language", () => {
     expect(findRevert(nested)?.errorName).toBe("InsufficientPayment");
   });
   it("OracleNotEnabled uses the oracle name when known", () => {
-    expect(describeError(revert("OracleNotEnabled", [3n]), { oracleName: () => "deBridge" })).toMatch(/^deBridge is not available/);
+    expect(describeError(revert("OracleNotEnabled", [3n]), { oracleName: () => "deBridge" })).toMatch(
+      /^deBridge is not available/
+    );
   });
   it("a wallet rejection", () => {
     expect(describeError(new UserRejectedRequestError(new Error("no")))).toMatch(/rejected the request in your wallet/);
@@ -99,11 +111,18 @@ describe("reverts decode to plain language", () => {
 
 describe("pre-send and mined failures keep one honest lead", () => {
   it("requestSwitch and approveUsdc with no connected account lead with Cancelled before sending", async () => {
-    const env = { ...sampleEnv(), foreign: { ...sampleEnv().foreign, rpcUrl: "http://127.0.0.1:1" }, home: { ...sampleEnv().home, rpcUrl: "http://127.0.0.1:2" } };
+    const env = {
+      ...sampleEnv(),
+      foreign: { ...sampleEnv().foreign, rpcUrl: "http://127.0.0.1:1" },
+      home: { ...sampleEnv().home, rpcUrl: "http://127.0.0.1:2" },
+    };
     const data = createSwitchData(env, createWagmiConfig(env));
     const sel = null as never;
-    for (const run of [() => data.requestSwitch(sel, "native"), () => data.approveUsdc(1n)]) {
-      const error = await run().then(() => null, (e: Error) => e);
+    for (const run of [() => data.requestSwitch(sel, "native"), () => data.approveUsdc(1n, null)]) {
+      const error = await run().then(
+        () => null,
+        (e: Error) => e
+      );
       expect(first(error!.message)).toBe("Cancelled before sending. Connect a wallet first.");
     }
   }, 30000);
@@ -128,15 +147,21 @@ describe("runRule (devnet.rule's logic with fakes)", () => {
     },
     ...over,
   });
-  const run = (d: RuleDeps) => runRule(d, 7n, 1).then(() => "", (e: Error) => e.message);
+  const run = (d: RuleDeps) =>
+    runRule(d, 7n, 1).then(
+      () => "",
+      (e: Error) => e.message
+    );
 
   it("pre-send cases lead with Cancelled before sending.", async () => {
-    expect(first(await run(deps({ request: async () => null })))).toMatch(/^Cancelled before sending\. Dispute #7 does not exist/);
+    expect(first(await run(deps({ request: async () => null })))).toMatch(
+      /^Cancelled before sending\. Dispute #7 does not exist/
+    );
     expect(first(await run(deps({ request: async () => ({ homeDisputeId: null, ruling: 0 }) })))).toMatch(
-      /^Cancelled before sending\. The dispute has not reached/,
+      /^Cancelled before sending\. The dispute has not reached/
     );
     expect(first(await run(deps({ request: async () => ({ homeDisputeId: 0n, ruling: 1 }) })))).toMatch(
-      /^Cancelled before sending\. This dispute already has a ruling/,
+      /^Cancelled before sending\. This dispute already has a ruling/
     );
     const text = await run(deps({ simulate: async () => Promise.reject(revert("InsufficientPayment")) }));
     expect(text.startsWith(CANCELLED_BEFORE_SENDING)).toBe(true);

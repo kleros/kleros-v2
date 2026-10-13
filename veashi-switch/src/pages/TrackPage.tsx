@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { Copiable, Field, Tabs, Tag } from "@kleros/ui-components-library";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
-import type { Oracle, StageTx, SwitchRequest } from "../data";
+import type { Address, Oracle, StageTx, SwitchRequest } from "../data";
+import { BUILD_MODE } from "../mode";
+import { modeCopy } from "../components/copy";
 import { BulbSvg } from "../components/Bulb";
 import { Circuit } from "../components/Circuit";
 import { requestModel } from "../components/circuitModel";
 import { plainError } from "../components/errors";
 import { clockTime, formatAmount, rulingName, shortAddress, shortHash } from "../components/format";
 import { listState } from "../components/route";
+import { rulingOffered, type RulerRead } from "../components/ruling";
 import {
   readBulb,
   startHealthPoll,
@@ -17,11 +20,13 @@ import {
   trackView,
   type BulbRead,
 } from "../components/readState";
-import { routeConfig, walletGate } from "../components/route";
+import { chainNames, routeConfig, walletGate } from "../components/route";
 import { useSetup } from "../components/setup";
 import { useCopy } from "../components/Toast";
 import {
   DECISION_SUBMITTED,
+  RETURN_DELIVERY_BODY,
+  RETURN_DELIVERY_NEXT,
   logEntries,
   nowModel,
   pausedModel,
@@ -47,7 +52,8 @@ import {
 import { useWallet, WalletStrip } from "../components/wallet";
 import { oracleColor } from "../theme/tokens";
 
-const HEALTH_MS = 4000;
+// The stall detector beside watchRequest: on the public RPCs of mainnet it polls rarely, the watcher already reads every 5 s.
+const HEALTH_MS = BUILD_MODE === "mainnet" ? 15_000 : 4000;
 
 const Head = styled(PageHead)`
   align-items: flex-start;
@@ -532,6 +538,25 @@ const ViewTabs: React.FC<{ view: View; onChange: (v: View) => void }> = ({ view,
 
 const TxCopy: React.FC<{ tx: StageTx; testId?: string }> = ({ tx, testId }) => {
   const copy = useCopy();
+  const { data } = useSetup();
+  const href = data.chains()[tx.chain].explorerTxUrl?.(tx.hash);
+  // Mainnet: the hash links to the block explorer of its chain; the devnet has none, so the hash is copied.
+  if (href)
+    return (
+      <TxButton
+        as="a"
+        href={href}
+        target="_blank"
+        rel="noreferrer noopener"
+        aria-label={`Open ${txName(tx)} transaction ${tx.hash} on the block explorer`}
+        data-testid={testId}
+        data-hash={tx.hash}
+        title={tx.hash}
+        style={{ cursor: "pointer", textDecoration: "none" }}
+      >
+        {txName(tx)} <span className="h">tx {shortHash(tx.hash)}</span>
+      </TxButton>
+    );
   return (
     <TxButton
       type="button"
@@ -800,17 +825,19 @@ const Latest: React.FC = () => {
   );
 };
 
-const SimulateCourt: React.FC<{ req: SwitchRequest; onSent: () => void }> = ({ req, onSent }) => {
+/** The ruling panel: two equal buttons. Devnet: the local demo's decision. Mainnet: the court ruler's ruling, on the home chain. */
+const RulingPanel: React.FC<{ req: SwitchRequest; onSent: () => void }> = ({ req, onSent }) => {
   const { data } = useSetup();
   const [busy, setBusy] = useState<1 | 2 | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!data.devnet) return null;
-  const devnet = data.devnet;
+  const action = data.ruling;
+  if (!action) return null;
+  const mainnet = action.kind === "mainnet";
   const rule = async (r: 1 | 2) => {
     setBusy(r);
     setError(null);
     try {
-      await devnet.rule(req.disputeId, r);
+      await action.rule(req.disputeId, r);
       onSent();
     } catch (e) {
       setError(plainError(e));
@@ -819,12 +846,19 @@ const SimulateCourt: React.FC<{ req: SwitchRequest; onSent: () => void }> = ({ r
     }
   };
   return (
-    <Simulate data-testid="devnet-rule">
+    <Simulate data-testid={mainnet ? "ruling-panel" : "devnet-rule"}>
       <div className="row">
-        <Pill $tone="warn" data-testid="local-demo-label">
-          Local demo
-        </Pill>
+        {mainnet ? (
+          <Pill $tone="ok" data-testid="ruler-label">
+            Court ruler
+          </Pill>
+        ) : (
+          <Pill $tone="warn" data-testid="local-demo-label">
+            Local demo
+          </Pill>
+        )}
       </div>
+      {mainnet && <p className="sub">Giving the ruling switches your wallet to {data.chains().home.name}.</p>}
       <div className="row">
         <LibButton
           text="Decide On"
@@ -849,6 +883,26 @@ const SimulateCourt: React.FC<{ req: SwitchRequest; onSent: () => void }> = ({ r
     </Simulate>
   );
 };
+
+/** Whether the viewer is offered the ruling: reads `rulers(HomeGateway)` once in mainnet mode, failing closed. */
+function useRulingOffer(account: Address | null): boolean {
+  const { data } = useSetup();
+  const action = data.ruling;
+  const [ruler, setRuler] = useState<RulerRead>({ kind: "loading" });
+  useEffect(() => {
+    if (!action || action.kind !== "mainnet") return;
+    let live = true;
+    setRuler({ kind: "loading" });
+    action.ruler().then(
+      (address) => live && setRuler({ kind: "known", address }),
+      () => live && setRuler({ kind: "failed" })
+    );
+    return () => {
+      live = false;
+    };
+  }, [action]);
+  return rulingOffered({ action, account, ruler });
+}
 
 const stateIcon = (s: EntryState) =>
   s === "done" ? <Icon.check /> : s === "fail" ? <Icon.alert /> : s === "cur" ? <Icon.clock /> : null;
@@ -952,7 +1006,7 @@ const readView = (): View => {
 const Tracked: React.FC<{ id: bigint }> = ({ id }) => {
   const { data, env } = useSetup();
   const route = useMemo(() => routeConfig(data.chains()), [data]);
-  const names = { foreign: route.from.name, home: route.to.name };
+  const names = chainNames(route);
   const oracles = useOracles();
   const [view, setViewState] = useState<View>(readView);
   const setView = (v: View) => {
@@ -1043,6 +1097,10 @@ const Tracked: React.FC<{ id: bigint }> = ({ id }) => {
   // what was read for another request's owner is not shown; unknown is neither on nor off
   const bulbRead: BulbRead = owner && bulbStored && bulbStored.owner === owner ? bulbStored.read : { kind: "loading" };
   const mine = !!owner && !!wallet.address && wallet.address.toLowerCase() === owner.toLowerCase();
+  // The ruling panel: always on the devnet (test wallet), only for the connected `rulers(HomeGateway)` on mainnet.
+  const canSimulate = useRulingOffer(
+    wallet.status === "connected" || wallet.status === "wrong-chain" ? wallet.address : null
+  );
 
   const model = useMemo(
     () => (req ? requestModel(req, oracles, names, bulbRead, mine) : null),
@@ -1108,15 +1166,14 @@ const Tracked: React.FC<{ id: bigint }> = ({ id }) => {
       </Shell>
     );
 
-  const canSimulate = !!data.devnet;
-  let n = nowModel(req, oracles, names, { canSimulate, bulb: bulbRead, mine });
+  let n = nowModel(req, oracles, names, { canSimulate, bulb: bulbRead, mine, mode: BUILD_MODE });
   if (ruled && req.stage === "dispute-received")
     n = {
       ...n,
       title: DECISION_SUBMITTED,
-      body: "The automatic relay service starts the return delivery.",
+      body: RETURN_DELIVERY_BODY[BUILD_MODE],
       statusText: "Decision submitted",
-      next: "Automatic return delivery",
+      next: RETURN_DELIVERY_NEXT[BUILD_MODE],
       action: null,
     };
   const paused = req.stage === "failed" ? pausedModel(req, names) : null;
@@ -1220,7 +1277,7 @@ const Tracked: React.FC<{ id: bigint }> = ({ id }) => {
           )}
         </div>
         <div className="actions">
-          {n.action === "simulate" && <SimulateCourt req={req} onSent={() => setRuled(true)} />}
+          {n.action === "simulate" && <RulingPanel req={req} onSent={() => setRuled(true)} />}
           {req.stage === "switched" && bulbRead.kind === "failed" && (
             <LibButton
               small
@@ -1280,7 +1337,7 @@ const Tracked: React.FC<{ id: bigint }> = ({ id }) => {
           <Facts data-testid="dispute-record">
             <div className="wide">
               <dt>Route</dt>
-              <dd data-testid="record-route">{`${names.foreign} → ${names.home} → ${names.foreign} · Local devnet`}</dd>
+              <dd data-testid="record-route">{`${names.foreign} → ${names.home} → ${names.foreign}${modeCopy(BUILD_MODE).routeSuffix}`}</dd>
             </div>
             <div>
               <dt>Paid</dt>

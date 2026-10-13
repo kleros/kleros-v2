@@ -3,10 +3,11 @@ import { createRoot } from "react-dom/client";
 import { App, type Boot } from "./App";
 import type { AppSetup } from "./components/setup";
 import { plainError } from "./components/errors";
-import { createSwitchData, createWagmiConfig, loadDevnetEnv } from "./data";
+import { createSwitchData, createWagmiConfig, loadEnv } from "./data";
 
-async function devnetSetup(): Promise<AppSetup> {
-  const env = await loadDevnetEnv();
+// The build's own mode decides which config file is loaded (devnet.json or mainnet.json), never the file's presence.
+async function modeSetup(): Promise<AppSetup> {
+  const env = await loadEnv();
   const config = createWagmiConfig(env);
   return { env, config, data: createSwitchData(env, config) };
 }
@@ -19,7 +20,7 @@ async function boot(): Promise<Boot> {
       const { fakeSetup } = await import("./components/dev/fakeSetup");
       return { setup: fakeSetup() };
     }
-    return { setup: await devnetSetup() };
+    return { setup: await modeSetup() };
   } catch (e) {
     return { error: plainError(e) };
   }
@@ -29,6 +30,6 @@ void boot().then((b) =>
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <App boot={b} />
-    </React.StrictMode>,
-  ),
+    </React.StrictMode>
+  )
 );

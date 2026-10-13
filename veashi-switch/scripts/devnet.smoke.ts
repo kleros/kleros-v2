@@ -6,7 +6,13 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, parseAbi } from "viem";
 import { connect } from "wagmi/actions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createSwitchData, createWagmiConfig, type RequestStage, type SwitchData, type SwitchRequest } from "../src/data";
+import {
+  createSwitchData,
+  createWagmiConfig,
+  type RequestStage,
+  type SwitchData,
+  type SwitchRequest,
+} from "../src/data";
 import { foreignGatewayAbi, lightbulbAbi } from "../src/data/abi";
 import { DEV_ACCOUNT, devnetChains } from "../src/data/chain";
 import { parseDevnetEnv, type ParsedDevnetEnv } from "../src/data/env";
@@ -53,7 +59,9 @@ const reported = (r: SwitchRequest, leg: "dispute" | "ruling") =>
   r.reports.filter((x) => x.leg === leg && x.status === "reported").length;
 
 beforeAll(async () => {
-  env = parseDevnetEnv(JSON.parse(readFileSync(process.env.DEVNET_JSON ?? join(root, "public", "devnet.json"), "utf8")));
+  env = parseDevnetEnv(
+    JSON.parse(readFileSync(process.env.DEVNET_JSON ?? join(root, "public", "devnet.json"), "utf8"))
+  );
   expect(env.testWallet).toBe(true);
   const config = createWagmiConfig(env);
   const testConnector = config.connectors.find((c) => c.id === "mock");
@@ -83,7 +91,12 @@ describe("devnet smoke", () => {
     });
     const native = await data.quote(null, "native");
     expect(native.total).toBe(
-      await foreign.readContract({ address: gateway, abi: foreignGatewayAbi, functionName: "arbitrationCost", args: [extraData] }),
+      await foreign.readContract({
+        address: gateway,
+        abi: foreignGatewayAbi,
+        functionName: "arbitrationCost",
+        args: [extraData],
+      })
     );
     expect(native.jurorFees + native.bridging.reduce((s, b) => s + b.amount, 0n)).toBe(native.total);
     const custom = await data.quote({ oracleIds: [1, 3], threshold: 2 }, "usdc");
@@ -94,7 +107,7 @@ describe("devnet smoke", () => {
         abi: foreignGatewayAbi,
         functionName: "arbitrationCost",
         args: [extraData, [1n, 3n], env.addresses.foreign.USDC],
-      }),
+      })
     );
     expect(data.validateSelection({ oracleIds: [0, 1], threshold: 3 }, oracles)).toEqual({
       kind: "threshold-too-high",
@@ -121,7 +134,7 @@ describe("devnet smoke", () => {
     expect(received.homeDisputeId).not.toBeNull();
     expect(received.txs.map((t) => t.label)).toContain("executeMessages");
 
-    await expect(data.devnet!.rule(request.disputeId, 1)).resolves.toMatch(/^0x[0-9a-f]{64}$/);
+    await expect(data.ruling!.rule(request.disputeId, 1)).resolves.toMatch(/^0x[0-9a-f]{64}$/);
     const back = await watchUntil(request.disputeId, "switched");
     expectStagesInOrder(back, "submitted", "switched"); // a new watcher reports every stage from the start
     const done = back.at(-1)!;
@@ -129,7 +142,7 @@ describe("devnet smoke", () => {
     expect(reported(done, "ruling")).toBeGreaterThanOrEqual(2);
     expect(new Set(done.txs.map((t) => t.stage))).toEqual(new Set(STAGES)); // each stage has its transaction(s)
     expect(await data.bulbIsOn(DEV_ACCOUNT)).toBe(true);
-    await expect(data.devnet!.rule(request.disputeId, 2)).rejects.toThrow(/already has a ruling/);
+    await expect(data.ruling!.rule(request.disputeId, 2)).rejects.toThrow(/already has a ruling/);
   });
 
   it("custom oracles, USDC: approved then requested, ruled 2, the bulb is off", async () => {
@@ -143,7 +156,7 @@ describe("devnet smoke", () => {
 
     const toCourt = await watchUntil(request.disputeId, "dispute-received");
     expectStagesInOrder(toCourt, "submitted", "dispute-received");
-    await data.devnet!.rule(request.disputeId, 2);
+    await data.ruling!.rule(request.disputeId, 2);
     const back = await watchUntil(request.disputeId, "switched");
     expect(back.at(-1)!.ruling).toBe(2);
     expect(await data.bulbIsOn(DEV_ACCOUNT)).toBe(false);
@@ -156,9 +169,17 @@ describe("devnet smoke", () => {
   it("failures: an unfunded HomeGateway fails the request with the reason, then recovers; an unfunded reporter reverts", async () => {
     const chains = devnetChains(env);
     const home = createPublicClient({ chain: chains.home, transport: http(env.home.rpcUrl), pollingInterval: 100 });
-    const foreign = createPublicClient({ chain: chains.foreign, transport: http(env.foreign.rpcUrl), pollingInterval: 100 });
+    const foreign = createPublicClient({
+      chain: chains.foreign,
+      transport: http(env.foreign.rpcUrl),
+      pollingInterval: 100,
+    });
     const homeDev = createWalletClient({ chain: chains.home, transport: http(env.home.rpcUrl), account: DEV_ACCOUNT });
-    const foreignDev = createWalletClient({ chain: chains.foreign, transport: http(env.foreign.rpcUrl), account: DEV_ACCOUNT });
+    const foreignDev = createWalletClient({
+      chain: chains.foreign,
+      transport: http(env.foreign.rpcUrl),
+      account: DEV_ACCOUNT,
+    });
     const homeGateway = env.addresses.home.HomeGateway;
     const gatewayAbi = parseAbi(["function withdraw(address _to, uint256 _amount)"]);
     const reporterAbi = parseAbi(["function withdraw(uint256 _amount)"]);
@@ -166,11 +187,18 @@ describe("devnet smoke", () => {
     // The governor empties the HomeGateway: the dispute leg cannot create the dispute on the court.
     const funds = await home.getBalance({ address: homeGateway });
     await home.waitForTransactionReceipt({
-      hash: await homeDev.writeContract({ address: homeGateway, abi: gatewayAbi, functionName: "withdraw", args: [DEV_ACCOUNT, funds] }),
+      hash: await homeDev.writeContract({
+        address: homeGateway,
+        abi: gatewayAbi,
+        functionName: "withdraw",
+        args: [DEV_ACCOUNT, funds],
+      }),
     });
     const request = await data.requestSwitch({ oracleIds: [0], threshold: 1 }, "native");
     const failed = await watchUntil(request.disputeId, "failed").catch((e: Error) => e.message);
-    expect(String(failed)).toMatch(/The court side of this local devnet lacks local ETH to open the case\. The local operator needs to fund it\.\n.*HomeGateway on Arbitrum-like needs .* ETH and holds .* ETH/s);
+    expect(String(failed)).toMatch(
+      /The court side of this local devnet lacks local ETH to open the case\. The local operator needs to fund it\.\n.*HomeGateway on Arbitrum-like needs .* ETH and holds .* ETH/s
+    );
     const current = await data.request(request.disputeId);
     expect(current?.stage).toBe("failed");
     expect(current?.reports.find((r) => r.leg === "dispute")?.status).toBe("reported");
@@ -184,10 +212,15 @@ describe("devnet smoke", () => {
     const vea = env.addresses.foreign.VeaReporter;
     const balance = await foreign.getBalance({ address: vea });
     await foreign.waitForTransactionReceipt({
-      hash: await foreignDev.writeContract({ address: vea, abi: reporterAbi, functionName: "withdraw", args: [balance] }),
+      hash: await foreignDev.writeContract({
+        address: vea,
+        abi: reporterAbi,
+        functionName: "withdraw",
+        args: [balance],
+      }),
     });
     await expect(data.requestSwitch({ oracleIds: [0, 1], threshold: 1 }, "native")).rejects.toThrow(
-      /^Cancelled before sending\. This oracle's relay service lacks local ETH for delivery\. The local operator needs to fund it\.\n.*The Vea reporter cannot pay its bridge fee.*choose oracles without Vea/s,
+      /^Cancelled before sending\. This oracle's relay service lacks local ETH for delivery\. The local operator needs to fund it\.\n.*The Vea reporter cannot pay its bridge fee.*choose oracles without Vea/s
     );
     await foreign.waitForTransactionReceipt({ hash: await foreignDev.sendTransaction({ to: vea, value: balance }) });
   });

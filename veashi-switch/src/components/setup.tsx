@@ -1,11 +1,11 @@
 import React, { createContext, useContext } from "react";
 import type { Config } from "wagmi";
-import type { DevnetEnv, SwitchData } from "../data";
+import type { AppEnv, SwitchData } from "../data";
 import { routeConfig, type RouteConfig } from "./route";
 
-/** Everything the pages need: the devnet env, the wagmi config and the data seam. */
+/** Everything the pages need: the mode's env, the wagmi config and the data seam. */
 export interface AppSetup {
-  env: DevnetEnv;
+  env: AppEnv;
   config: Config;
   data: SwitchData;
 }

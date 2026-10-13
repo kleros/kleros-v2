@@ -1,4 +1,5 @@
 import type { Oracle, OracleReport, RequestStage, StageTx, SwitchRequest } from "../data";
+import { BUILD_MODE, type AppMode } from "../mode";
 import { reachedStage, type ChainNames } from "./circuitModel";
 import { splitMessage } from "./errors";
 import { rulingName, stageIndex } from "./format";
@@ -39,7 +40,12 @@ const TX_LABEL: Record<Exclude<RequestStage, "failed">, string> = {
 export const txName = (t: StageTx) => TX_LABEL[t.stage];
 
 /** The event log of a request: its six stages in order, each leg followed by one row per selected oracle. */
-export function logEntries(req: SwitchRequest, oracles: Oracle[], names: ChainNames): LogEntry[] {
+export function logEntries(
+  req: SwitchRequest,
+  oracles: Oracle[],
+  names: ChainNames,
+  mode: AppMode = BUILD_MODE
+): LogEntry[] {
   const failed = req.stage === "failed";
   const s = failed ? reachedStage(req) : stageIndex(req.stage);
   const k = req.selection.threshold;
@@ -123,7 +129,7 @@ export function logEntries(req: SwitchRequest, oracles: Oracle[], names: ChainNa
       key: "ruled",
       title: s >= 3 ? `Court decided ${rulingName(req.ruling)}` : "Court decision",
       chain: "home",
-      tech: `KlerosCoreRuler ruling (manual on the devnet); ruling code ${req.ruling}`,
+      tech: `KlerosCoreRuler ruling (${mode === "mainnet" ? "manual, given by the ruler account" : "manual on the devnet"}); ruling code ${req.ruling}`,
       state: stageState(3),
       txs: txs("ruled"),
     },
@@ -161,13 +167,26 @@ export interface NowModel {
 
 export const DECISION_SUBMITTED = "Decision submitted. Waiting for return delivery…";
 
+/** Mainnet delivery: the oracles store the message hashes, then the external Hashi executor delivers the message. */
+export const EXECUTOR = "the Hashi executor";
+export const RETURN_DELIVERY_BODY = {
+  devnet: "The automatic relay service starts the return delivery.",
+  mainnet: "The oracles carry the decision back; the Hashi executor then delivers it.",
+} as const;
+export const RETURN_DELIVERY_NEXT = {
+  devnet: "Automatic return delivery",
+  mainnet: "The oracles, then the Hashi executor",
+} as const;
+
 /** The status panel: where the request is, what happens next and who acts. */
 export function nowModel(
   req: SwitchRequest,
   oracles: Oracle[],
   names: ChainNames,
-  opts: { canSimulate: boolean; bulb?: BulbRead; mine?: boolean },
+  // `canSimulate`: the viewer may give the ruling (devnet: the test wallet's demo decision; mainnet: the court's ruler).
+  opts: { canSimulate: boolean; bulb?: BulbRead; mine?: boolean; mode?: AppMode }
 ): NowModel {
+  const mainnet = (opts.mode ?? BUILD_MODE) === "mainnet";
   const k = req.selection.threshold;
   const name = (id: number) => oracles.find((o) => o.id === id)?.name ?? `Oracle ${id}`;
   const pendingOracles = (leg: OracleReport["leg"]) =>
@@ -179,47 +198,78 @@ export function nowModel(
   const reported = (leg: OracleReport["leg"]) =>
     req.reports.filter((r) => r.leg === leg && r.status === "reported").length;
   const bulb: BulbRead = opts.bulb ?? { kind: "loading" };
+  // Mainnet only: enough oracles stored the hashes of a leg's message, so only the executor's delivery is missing.
+  const stored = (leg: OracleReport["leg"], where: string, what: string): NowModel | null =>
+    mainnet && reported(leg) >= k
+      ? {
+          title: `${what} · waiting for ${EXECUTOR}`,
+          body: `${reported(leg)} oracles stored the message on ${where}, enough to deliver it. ${EXECUTOR[0].toUpperCase()}${EXECUTOR.slice(1)} has not executed it yet; this page updates when it does.`,
+          status: "live",
+          statusText: "Stored, not executed yet",
+          next: `Executor: ${EXECUTOR}`,
+          counts: `${reported(leg)} reported · ${k} required`,
+          action: null,
+          bulbNow: null,
+        }
+      : null;
   switch (req.stage) {
     case "submitted":
-      return {
-        title: `On its way to ${names.home}`,
-        body: `The oracles report it on ${names.home}. The court receives it once ${k} of them agree.`,
-        status: "live",
-        statusText: "In progress",
-        next: `Oracles: ${pendingOracles("dispute")}`,
-        counts: `${reported("dispute")} reported · ${k} required`,
-        action: null,
-        bulbNow: null,
-      };
+      return (
+        stored("dispute", names.home, "Request reported") ?? {
+          title: `On its way to ${names.home}`,
+          body: `The oracles report it on ${names.home}. The court receives it once ${k} of them agree.`,
+          status: "live",
+          statusText: "In progress",
+          next: `Oracles: ${pendingOracles("dispute")}`,
+          counts: `${reported("dispute")} reported · ${k} required`,
+          action: null,
+          bulbNow: null,
+        }
+      );
     case "dispute-relaying":
-      return {
-        title: `Delivering the request to ${names.home}`,
-        body: `The court receives it once ${k} oracles report the same message.`,
-        status: "live",
-        statusText: "In progress",
-        next: `Oracles: ${pendingOracles("dispute")}`,
-        counts: `${reported("dispute")} reported · ${k} required`,
-        action: null,
-        bulbNow: null,
-      };
+      return (
+        stored("dispute", names.home, "Request reported") ?? {
+          title: `Delivering the request to ${names.home}`,
+          body: `The court receives it once ${k} oracles report the same message.`,
+          status: "live",
+          statusText: "In progress",
+          next: `Oracles: ${pendingOracles("dispute")}`,
+          counts: `${reported("dispute")} reported · ${k} required`,
+          action: null,
+          bulbNow: null,
+        }
+      );
     case "dispute-received":
       return opts.canSimulate
-        ? {
-            title: "Your turn: simulate the court decision",
-            body: "Choose the court's decision for this local demo.",
-            status: "live",
-            statusText: "Awaiting your decision",
-            next: "You: choose Decide On or Decide Off",
-            counts: null,
-            action: "simulate",
-            bulbNow: null,
-          }
+        ? mainnet
+          ? {
+              title: "Your turn: give the court's ruling",
+              body: "You are this court's ruler. Choose the ruling for this request.",
+              status: "live",
+              statusText: "Awaiting your ruling",
+              next: "You: choose Decide On or Decide Off",
+              counts: null,
+              action: "simulate",
+              bulbNow: null,
+            }
+          : {
+              title: "Your turn: simulate the court decision",
+              body: "Choose the court's decision for this local demo.",
+              status: "live",
+              statusText: "Awaiting your decision",
+              next: "You: choose Decide On or Decide Off",
+              counts: null,
+              action: "simulate",
+              bulbNow: null,
+            }
         : {
             title: `Your request is in court · Court case ${home}`,
-            body: "The court decides. This page updates when the decision is made.",
+            body: mainnet
+              ? "The court's ruler decides. This page updates when the ruling is given."
+              : "The court decides. This page updates when the decision is made.",
             status: "live",
             statusText: "In court",
-            next: "The court",
+            next: mainnet ? "The court's ruler" : "The court",
             counts: null,
             action: null,
             bulbNow: null,
@@ -227,40 +277,55 @@ export function nowModel(
     case "ruled":
       return {
         title: DECISION_SUBMITTED,
-        body: `The court decided ${rulingName(req.ruling)}. The automatic relay service starts the return delivery.`,
+        body: `The court decided ${rulingName(req.ruling)}. ${RETURN_DELIVERY_BODY[mainnet ? "mainnet" : "devnet"]}`,
         status: "live",
         statusText: "Decision submitted",
-        next: "Automatic return delivery",
+        next: RETURN_DELIVERY_NEXT[mainnet ? "mainnet" : "devnet"],
         counts: null,
         action: null,
         bulbNow: null,
       };
     case "ruling-relaying":
-      return {
-        title: DECISION_SUBMITTED,
-        body: `The bulb on ${names.foreign} changes once ${k} oracles report the decision, ${rulingName(req.ruling)}.`,
-        status: "live",
-        statusText: "In progress",
-        next: `Oracles: ${pendingOracles("ruling")}`,
-        counts: `${reported("ruling")} reported · ${k} required`,
-        action: null,
-        bulbNow: null,
-      };
+      return (
+        stored("ruling", names.foreign, "Decision reported") ?? {
+          title: DECISION_SUBMITTED,
+          body: `The bulb on ${names.foreign} changes once ${k} oracles report the decision, ${rulingName(req.ruling)}.`,
+          status: "live",
+          statusText: "In progress",
+          next: `Oracles: ${pendingOracles("ruling")}`,
+          counts: `${reported("ruling")} reported · ${k} required`,
+          action: null,
+          bulbNow: null,
+        }
+      );
     case "switched":
       return {
         title: `Request complete · bulb set ${rulingName(req.ruling)}`,
         body: `The court decided ${rulingName(req.ruling)} in Court case ${home} and the decision reached ${names.foreign}.`,
         status: "ok",
         statusText: `Decision: ${rulingName(req.ruling)}`,
-        next: bulb.kind === "failed" ? "Retry the bulb check." : bulb.kind === "known" ? "No further action needed." : "Checking the bulb",
+        next:
+          bulb.kind === "failed"
+            ? "Retry the bulb check."
+            : bulb.kind === "known"
+              ? "No further action needed."
+              : "Checking the bulb",
         counts: null,
         action: "done",
         bulbNow: {
           label: opts.mine ? "Your bulb now" : "Requester's bulb now",
           value:
-            bulb.kind === "known" ? (bulb.on ? "On" : "Off") : bulb.kind === "failed" ? "Current bulb state unavailable" : "Checking bulb…",
+            bulb.kind === "known"
+              ? bulb.on
+                ? "On"
+                : "Off"
+              : bulb.kind === "failed"
+                ? "Current bulb state unavailable"
+                : "Checking bulb…",
           differs:
-            bulb.kind === "known" && bulb.on !== (req.ruling === 1) ? "The current state differs from this request's result." : null,
+            bulb.kind === "known" && bulb.on !== (req.ruling === 1)
+              ? "The current state differs from this request's result."
+              : null,
           retry: bulb.kind === "failed",
         },
       };
@@ -270,7 +335,7 @@ export function nowModel(
         body: splitMessage(req.error ?? "").head || "A delivery step did not complete.",
         status: "err",
         statusText: "Delivery paused",
-        next: "A local operator",
+        next: mainnet ? "The operator" : "A local operator",
         counts: null,
         action: null,
         bulbNow: null,
@@ -288,7 +353,7 @@ export interface PausedModel {
 }
 
 /** "Request paid; delivery paused": the last step that worked, the operator action and the duplicate warning. */
-export function pausedModel(req: SwitchRequest, _names?: ChainNames): PausedModel {
+export function pausedModel(req: SwitchRequest, _names?: ChainNames, mode: AppMode = BUILD_MODE): PausedModel {
   const s = reachedStage(req);
   const lastStep = [
     "Request sent",
@@ -304,7 +369,11 @@ export function pausedModel(req: SwitchRequest, _names?: ChainNames): PausedMode
     lastStep,
     message: head || "A delivery step did not complete.",
     // the chain's plain first paragraph (the status body) names the cause and the action once; this line only adds what it does not say
-    operatorAction: head ? "When that is done, use Refresh status." : "A local operator needs to check the local network, then retry delivery.",
+    operatorAction: head
+      ? "When that is done, use Refresh status."
+      : mode === "mainnet"
+        ? "The operator needs to check the delivery, then retry it."
+        : "A local operator needs to check the local network, then retry delivery.",
     warning: "This request is already paid. Do not create a duplicate request.",
     detail: detail ?? (req.error && req.error !== head ? req.error : null),
   };

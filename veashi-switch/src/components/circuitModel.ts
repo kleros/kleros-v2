@@ -32,7 +32,11 @@ export interface CircuitModel {
 export interface ChainNames {
   foreign: string;
   home: string;
+  /** Where the bulb is looked up, as a phrase: "Base-like local devnet" on the devnet, "Base" on mainnet. */
+  foreignPlace?: string;
 }
+
+const placeOf = (names: ChainNames) => names.foreignPlace ?? `${names.foreign} local devnet`;
 
 export const NODE_TITLES: Record<NodeKey, string> = {
   foreignOut: "Request sent",
@@ -95,7 +99,7 @@ function leg(
   k: number,
   status: LegModel["status"],
   reports: OracleReport[],
-  legName: OracleReport["leg"],
+  legName: OracleReport["leg"]
 ): LegModel {
   const oracles: Record<number, StrandState> = {};
   let attested = 0;
@@ -146,7 +150,7 @@ export function requestModel(
   /** The requester's current lightbulb state (the same `lightbulbIsOn` the Request page reads). Never inferred from the ruling. */
   bulbRead: BulbRead = { kind: "loading" },
   /** True when the connected wallet is the requester: only then is it "your" bulb. */
-  mine = false,
+  mine = false
 ): CircuitModel {
   const failed = req.stage === "failed";
   const s = failed ? reachedStage(req) : stageIndex(req.stage);
@@ -185,14 +189,14 @@ export function requestModel(
     const who = mine ? "Your bulb now" : "Requester's bulb now";
     if (bulbRead.kind === "known") {
       bulb = bulbRead.on ? "on" : "off";
-      bulbLabel = [`${who}: ${bulbRead.on ? "On" : "Off"}`, `Current bulb state on ${names.foreign} local devnet`];
+      bulbLabel = [`${who}: ${bulbRead.on ? "On" : "Off"}`, `Current bulb state on ${placeOf(names)}`];
     } else {
       // unknown: drawn unlit and not called on, off or waiting
       bulb = "unknown";
       bulbLabel =
         bulbRead.kind === "failed"
           ? ["Current bulb state unavailable", "Use Retry bulb check below the status"]
-          : ["Checking bulb…", `Looking it up on ${names.foreign} local devnet`];
+          : ["Checking bulb…", `Looking it up on ${placeOf(names)}`];
     }
   } else if (failed) {
     bulbLabel = ["Delivery paused", "See the status above"];
@@ -201,7 +205,10 @@ export function requestModel(
   } else if (s === 2) {
     bulbLabel = ["Waiting for the court's decision", `Court case ${home}`];
   } else {
-    bulbLabel = ["Waiting for delivery", `The decision, ${rulingName(req.ruling)}, is crossing back to ${names.foreign}`];
+    bulbLabel = [
+      "Waiting for delivery",
+      `The decision, ${rulingName(req.ruling)}, is crossing back to ${names.foreign}`,
+    ];
   }
   return {
     oracles: oracleList(oracles, selected),
@@ -224,7 +231,7 @@ export function previewModel(
   selected: number[],
   threshold: number,
   bulbRead: BulbRead,
-  names: ChainNames,
+  names: ChainNames
 ): CircuitModel {
   const dispute = leg(selected, threshold, "ready", [], "dispute");
   const ruling = leg(selected, threshold, "ready", [], "ruling");
@@ -244,9 +251,9 @@ export function previewModel(
       bulbRead.kind === "disconnected"
         ? ["Your bulb", "Connect a wallet to see its state"]
         : bulbRead.kind === "loading"
-          ? ["Checking bulb…", `Looking it up on ${names.foreign} local devnet`]
+          ? ["Checking bulb…", `Looking it up on ${placeOf(names)}`]
           : bulbRead.kind === "failed"
-            ? ["Couldn't read bulb state", `Could not read it on ${names.foreign} local devnet`]
-            : [bulbRead.on ? "Your bulb is on" : "Your bulb is off", `Current bulb state on ${names.foreign} local devnet`],
+            ? ["Couldn't read bulb state", `Could not read it on ${placeOf(names)}`]
+            : [bulbRead.on ? "Your bulb is on" : "Your bulb is off", `Current bulb state on ${placeOf(names)}`],
   };
 }

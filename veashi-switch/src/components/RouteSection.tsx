@@ -3,6 +3,8 @@ import styled from "styled-components";
 import type { WalletGate } from "./route";
 import { Disclosure, Panel, PanelHead } from "./ui";
 import { NetworkDown } from "./NetworkDown";
+import { BUILD_MODE } from "../mode";
+import { modeCopy } from "./copy";
 import { useRoute } from "./setup";
 import { WalletStrip } from "./wallet";
 
@@ -105,27 +107,42 @@ export const RouteSection: React.FC<{
   children?: React.ReactNode;
 }> = ({ gate, unavailable, onRetry, children }) => {
   const route = useRoute();
+  const mainnet = BUILD_MODE === "mainnet";
+  const copy = modeCopy(BUILD_MODE);
   return (
-    <Panel id="network-route" style={{ scrollMarginTop: "calc(var(--bar-h, 0px) + 8px)" }} aria-labelledby="route-h" data-testid="route-section">
+    <Panel
+      id="network-route"
+      style={{ scrollMarginTop: "calc(var(--bar-h, 0px) + 8px)" }}
+      aria-labelledby="route-h"
+      data-testid="route-section"
+    >
       <PanelHead>
         <div>
           <h2 id="route-h" data-step-heading>
             Network route
           </h2>
-          <p>The ruling returns to {route.from.name}. Only this local route is available.</p>
+          <p>{copy.routeLead({ foreign: route.from.name, home: route.to.name })}</p>
         </div>
-        <Badge data-testid="local-badge">
-          Local devnet only
-          <small>No public networks or testnets</small>
+        <Badge data-testid={mainnet ? "real-funds-badge" : "local-badge"}>
+          {copy.routeBadge.title}
+          <small>{copy.routeBadge.note}</small>
         </Badge>
       </PanelHead>
       <Cards>
         <Card $c="#0052ff" data-testid="chain-from">
-          <span className="label">Request from:</span> <span className="value">{route.from.name} · Local devnet</span>
+          <span className="label">Request from:</span>{" "}
+          <span className="value">
+            {route.from.name}
+            {copy.routeSuffix}
+          </span>
         </Card>
         <Arrow aria-hidden="true">→</Arrow>
         <Card $c="#28a0f0" data-testid="chain-to">
-          <span className="label">Court on:</span> <span className="value">{route.to.name} · Local devnet</span>
+          <span className="label">Court on:</span>{" "}
+          <span className="value">
+            {route.to.name}
+            {copy.routeSuffix}
+          </span>
         </Card>
       </Cards>
       <Disclosure summary="Network details" data-testid="network-details">

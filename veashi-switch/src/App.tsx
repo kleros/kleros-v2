@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { WagmiProvider } from "wagmi";
+import { modeCopy } from "./components/copy";
+import { BUILD_MODE } from "./mode";
 import { SetupProvider, type AppSetup } from "./components/setup";
 import { ToastProvider } from "./components/Toast";
 import { TopBar } from "./components/TopBar";
@@ -29,8 +31,8 @@ const SetupError: React.FC<{ error: string }> = ({ error }) => (
     <Shell>
       <PageHead>
         <div>
-          <h1>Local network unavailable</h1>
-          <p>This app talks only to contracts on a local two-chain demo network.</p>
+          <h1>{modeCopy(BUILD_MODE).setupError.title}</h1>
+          <p>{modeCopy(BUILD_MODE).setupError.lead}</p>
         </div>
       </PageHead>
       <NetworkDown error={error} onRetry={() => window.location.reload()} />

@@ -1,3 +1,5 @@
+import { BUILD_MODE, type AppMode } from "../mode";
+
 /** The text before the first newline, and whatever follows it (the technical detail). */
 export function splitMessage(raw: string): { head: string; detail: string | null } {
   const text = raw.trim();
@@ -7,7 +9,8 @@ export function splitMessage(raw: string): { head: string; detail: string | null
   return { head: text.slice(0, i).trim(), detail: detail || null };
 }
 
-export const isRejection = (raw: string) => /user rejected|user denied|rejected the request|denied transaction/i.test(raw);
+export const isRejection = (raw: string) =>
+  /user rejected|user denied|rejected the request|denied transaction/i.test(raw);
 
 function rawMessage(e: unknown): string {
   return e instanceof Error ? e.message : typeof e === "string" ? e : "Something went wrong.";
@@ -17,7 +20,7 @@ function rawMessage(e: unknown): string {
  * A plain-language sentence for an error thrown by a wallet or the data layer, and the technical detail to keep
  * under "Technical details". Messages from the data layer already put a plain first paragraph before the detail.
  */
-export function describeError(e: unknown): { text: string; detail: string | null } {
+export function describeError(e: unknown, mode: AppMode = BUILD_MODE): { text: string; detail: string | null } {
   const raw = rawMessage(e);
   const { head, detail } = splitMessage(raw);
   const m = raw.toLowerCase();
@@ -27,20 +30,32 @@ export function describeError(e: unknown): { text: string; detail: string | null
   if (m.includes("insufficientpayment") || m.includes("insufficient payment"))
     return { text: "The amount sent was below the fee. The fee is read again before you retry.", detail: raw };
   if (m.includes("invalidthreshold"))
-    return { text: "More oracles must agree than were chosen. Choose another oracle or lower the requirement.", detail: raw };
+    return {
+      text: "More oracles must agree than were chosen. Choose another oracle or lower the requirement.",
+      detail: raw,
+    };
   if (m.includes("insufficient allowance") || m.includes("allowance"))
-    return { text: "This app may not spend this much USDC yet. Approve the fee first, then send the request.", detail: raw };
+    return {
+      text: "This app may not spend this much USDC yet. Approve the fee first, then send the request.",
+      detail: raw,
+    };
   if (m.includes("insufficient funds") || m.includes("exceeds balance"))
     return { text: "This wallet does not hold enough to pay the fee and the network gas.", detail: raw };
   if (m.includes("connector not connected") || m.includes("no account"))
     return { text: "Connect a wallet first.", detail: null };
   if (m.includes("failed to fetch") || m.includes("econnrefused") || m.includes("fetch failed"))
-    return { text: "The local network does not answer. Start it and try again.", detail: raw };
+    return {
+      text:
+        mode === "mainnet"
+          ? "The network does not answer. Public RPCs may be limiting requests: wait a moment and try again."
+          : "The local network does not answer. Start it and try again.",
+      detail: raw,
+    };
   const text = head.length > 300 ? `${head.slice(0, 300)}…` : head;
   return { text, detail: detail ?? (head.length > 300 ? head : null) };
 }
 
-export const plainError = (e: unknown): string => describeError(e).text;
+export const plainError = (e: unknown, mode: AppMode = BUILD_MODE): string => describeError(e, mode).text;
 
 export type FailureKind = "cancelled" | "failed" | "unknown";
 
@@ -56,9 +71,13 @@ export interface SendFailure {
  * What a failed approval or request tells the person. Three situations read differently: nothing was sent, a
  * transaction was mined and reverted (network gas may have been used), or we cannot tell (look at Track first).
  */
-export function sendFailure(e: unknown, action: "approve" | "request" = "request"): SendFailure {
+export function sendFailure(
+  e: unknown,
+  action: "approve" | "request" = "request",
+  mode: AppMode = BUILD_MODE
+): SendFailure {
   const raw = rawMessage(e);
-  const { text, detail } = describeError(e);
+  const { text, detail } = describeError(e, mode);
   if (isRejection(raw) || /^cancelled before sending/i.test(text))
     return {
       kind: "cancelled",

@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import styled from "styled-components";
 import { useThemeMode } from "../theme/ThemeMode";
+import { modeCopy } from "./copy";
 import { HelpDialog } from "./HelpDialog";
+import { BUILD_MODE } from "../mode";
 import { useChainNames, useRouteMaybe } from "./setup";
 import { Icon, IconButton, LibButton } from "./ui";
 
@@ -145,6 +147,9 @@ const Mark = () => (
   </svg>
 );
 
+/** The route pill before the configuration loaded (the error page): the build's own fixed route. */
+const FALLBACK_PILL = modeCopy(BUILD_MODE).fallbackPill;
+
 export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => {
   const names = useChainNames();
   const route = useRouteMaybe();
@@ -157,7 +162,8 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
     const el = bar.current;
     if (!el) return;
     const mq = window.matchMedia("(max-width: 640px)");
-    const set = () => document.documentElement.style.setProperty("--bar-h", mq.matches ? "0px" : `${el.offsetHeight}px`);
+    const set = () =>
+      document.documentElement.style.setProperty("--bar-h", mq.matches ? "0px" : `${el.offsetHeight}px`);
     set();
     const ro = new ResizeObserver(set);
     ro.observe(el);
@@ -172,7 +178,7 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
   const pillBody = (
     <>
       <Dot $c="#0052ff" />
-      {route ? route.pill : "Local devnet"}
+      {route ? route.pill : FALLBACK_PILL}
       <Dot $c="#28a0f0" />
     </>
   );
@@ -186,7 +192,12 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
           </span>
         </Brand>
         {onRequest && route ? (
-          <RoutePill as={Link} to={{ pathname: "/", hash: "#network-route" }} data-testid="route" aria-label={`${route.pill}. Go to the network route`}>
+          <RoutePill
+            as={Link}
+            to={{ pathname: "/", hash: "#network-route" }}
+            data-testid="route"
+            aria-label={`${route.pill}. Go to the network route`}
+          >
             {pillBody}
           </RoutePill>
         ) : (
@@ -195,7 +206,11 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
             href={loc.pathname.startsWith("/track/") ? "#track-route" : undefined}
             data-testid="route"
             title="The route of the tracked request"
-            aria-label={loc.pathname.startsWith("/track/") ? `${route?.pill ?? "Local devnet"}. Go to this request's route` : undefined}
+            aria-label={
+              loc.pathname.startsWith("/track/")
+                ? `${route?.pill ?? FALLBACK_PILL}. Go to this request's route`
+                : undefined
+            }
           >
             {pillBody}
           </RoutePill>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import styled from "styled-components";
-import { HELP_NOTE, HELP_STAGES, HELP_TERMS } from "./copy";
+import { BUILD_MODE } from "../mode";
+import { modeCopy } from "./copy";
 import { Icon, IconButton } from "./ui";
 
 const Dialog = styled.dialog`
@@ -81,6 +82,7 @@ export const HelpDialog: React.FC<{
   onClose: () => void;
   names?: { foreign: string; home: string };
 }> = ({ open, onClose }) => {
+  const copy = modeCopy(BUILD_MODE);
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -120,7 +122,7 @@ export const HelpDialog: React.FC<{
           </IconButton>
         </Top>
         <Steps data-testid="help-stages">
-          {HELP_STAGES.map((st) => (
+          {copy.helpStages.map((st) => (
             <li key={st.lead}>
               <b>{st.lead}</b> {st.rest}
             </li>
@@ -128,14 +130,14 @@ export const HelpDialog: React.FC<{
         </Steps>
         <h3>Words on these pages</h3>
         <Terms data-testid="help-terms">
-          {HELP_TERMS.map((t) => (
+          {copy.helpTerms.map((t) => (
             <React.Fragment key={t.term}>
               <dt>{t.term}</dt>
               <dd>{t.text}</dd>
             </React.Fragment>
           ))}
         </Terms>
-        <Note>{HELP_NOTE}</Note>
+        <Note>{copy.helpNote}</Note>
       </In>
     </Dialog>
   );

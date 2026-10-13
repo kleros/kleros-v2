@@ -11,6 +11,7 @@ import {
   trackInitial,
   trackReducer,
   trackView,
+  usdcPayState,
 } from "./readState";
 
 const A = "0x00000000000000000000000000000000000000a1" as Address;
@@ -75,7 +76,7 @@ describe("Track load state", () => {
       },
       1000,
       (r) => (s = trackReducer(s, { type: "loaded", req: r })),
-      () => (s = trackReducer(s, { type: "failed", error: "down" })),
+      () => (s = trackReducer(s, { type: "failed", error: "down" }))
     );
     fail = true;
     await vi.advanceTimersByTimeAsync(1000);
@@ -107,7 +108,11 @@ describe("uncertain submission", () => {
     expect(submissionActions(unknown, false)).toEqual({ primary: "check", sendEnabled: false, showSendAgain: true });
     expect(submissionActions(unknown, true)).toMatchObject({ sendEnabled: true, showSendAgain: true });
     for (const msg of ["Cancelled before sending. x", "Transaction failed: network gas may have been used."]) {
-      expect(submissionActions(sendFailure(new Error(msg)), false)).toEqual({ primary: "send", sendEnabled: true, showSendAgain: false });
+      expect(submissionActions(sendFailure(new Error(msg)), false)).toEqual({
+        primary: "send",
+        sendEnabled: true,
+        showSendAgain: false,
+      });
     }
     expect(submissionActions(null, false).primary).toBe("send");
   });
@@ -117,5 +122,42 @@ describe("uncertain submission", () => {
     expect(f.title).toBe("Couldn't confirm USDC approval");
     expect(f.advice).toBe("Check approval status before trying again.");
     expect(`${f.title} ${f.advice}`).not.toMatch(/Open Track|request could not/i);
+  });
+});
+
+describe("the USDC allowance against the current quote", () => {
+  it("is covered by an allowance of at least the quote, and ETH payers never need an approval", () => {
+    expect(usdcPayState({ usdc: true, quoteTotal: 1_000_000n, allowance: 1_000_000n, sent: false })).toEqual({
+      covered: true,
+      needsApproval: false,
+    });
+    expect(usdcPayState({ usdc: true, quoteTotal: 1_000_000n, allowance: 0n, sent: false })).toEqual({
+      covered: false,
+      needsApproval: true,
+    });
+    expect(usdcPayState({ usdc: false, quoteTotal: 1_000_000n, allowance: 0n, sent: false }).needsApproval).toBe(false);
+  });
+  it("after a cost increase the confirmed allowance no longer covers: send is off and a new exact approval is offered", () => {
+    const allowance = 1_000_000n; // approved exactly for the first quote
+    const rose = usdcPayState({ usdc: true, quoteTotal: 1_040_000n, allowance, sent: false });
+    expect(rose).toEqual({ covered: false, needsApproval: true });
+    // the page enables send only when no approval is needed: canSend = canAct && !needsApproval
+    expect(!rose.needsApproval).toBe(false);
+    // approving the new total covers it again
+    expect(usdcPayState({ usdc: true, quoteTotal: 1_040_000n, allowance: 1_040_000n, sent: false })).toEqual({
+      covered: true,
+      needsApproval: false,
+    });
+  });
+  it("waits for a quote and a known allowance, and asks for nothing once sent", () => {
+    expect(usdcPayState({ usdc: true, quoteTotal: null, allowance: 5n, sent: false })).toEqual({
+      covered: false,
+      needsApproval: false,
+    });
+    expect(usdcPayState({ usdc: true, quoteTotal: 5n, allowance: null, sent: false })).toEqual({
+      covered: false,
+      needsApproval: true,
+    });
+    expect(usdcPayState({ usdc: true, quoteTotal: 5n, allowance: 0n, sent: true }).needsApproval).toBe(false);
   });
 });
