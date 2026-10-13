@@ -25,7 +25,8 @@
     "eslint-config",
     "prettier-config",
     "tsconfig",
-    "kleros-app"
+    "kleros-app",
+    "veashi-switch"
   ],
   "packageManager": "yarn@4.9.2",
   "volta": {
