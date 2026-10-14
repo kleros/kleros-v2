@@ -1354,3 +1354,45 @@ describe("reporter funding loop, follow-up 010", () => {
     });
   }
 });
+
+describe("reporter funding loop, a remainder under the economic minimum", () => {
+  it("home-chain route: funds from its holding at once while LI.FI is down; the dust stays in the pool", async () => {
+    const h = harness();
+    soloEthPair(h, ROUTES.ethHome);
+    // A short delivery left 97 messages on the reporter's chain: 3 short of the target, under the 5-message minimum.
+    await h.ports.journal.ledger.credit({
+      scope: bridging(ROUTES.ethHome),
+      chainId: EXAMPLE_CHAINS.home,
+      asset: NATIVE,
+      location: "eoa",
+      amount: 97n * COST.eth,
+      operationId: "short-delivery",
+      reason: "transfer received",
+    });
+    h.treasuries.get("eth-home")!.setBalance(ASSETS.ethNative, 0n, parseUnits("1", 18));
+    h.routeProvider.quotes.unshift({
+      match: () => true,
+      result: () => {
+        throw new Error("LI.FI quote failed: HTTP 429");
+      },
+    });
+    h.transfers.onRun(() => true, { status: "deferred", reason: "no-route: no quote for ETH@1002 -> ETH@1001" });
+
+    expect((await h.loop(ROUTES.ethHome).tick(h.tickCtx())).status).toBe("acted");
+    const [op] = await operations(h, ROUTES.ethHome);
+    expect(op).toEqual(expect.objectContaining({ status: "completed", step: "funded" }));
+    expect((op!.payload as unknown as FundingPayload).legs).toEqual([]);
+    expect(submissions(h, ":step:fund").map((s) => s.request.value)).toEqual([97n * COST.eth]);
+    expect(await holding(h.ports.journal, bridging(ROUTES.ethHome), EXAMPLE_CHAINS.home)).toBe(0n);
+    // Nothing claimed, withdrawn, quoted or bridged: the 3 messages stay in the pool for a later, larger top-up.
+    expect(await h.ports.journal.ledger.openClaims(ethClaimKey)).toEqual([]);
+    expect(h.treasuries.get("eth-home")!.withdrawals).toEqual([]);
+    expect(h.transfers.intents).toEqual([]);
+    expect(h.routeProvider.requests).toEqual([]);
+    expect(h.ports.notifier.sent.map((n) => n.dedupKey)).toEqual([`reporter:${ROUTES.ethHome}:funded:${op!.id}`]);
+    // Above its low-water once the funding lands, the route stays idle.
+    h.funding.balances.set(ROUTES.ethHome, 97n * COST.eth);
+    expect((await h.loop(ROUTES.ethHome).tick(h.tickCtx())).status).toBe("idle");
+    expect(h.routeProvider.requests).toEqual([]);
+  });
+});

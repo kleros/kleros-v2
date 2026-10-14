@@ -314,7 +314,9 @@ async function sizeCrossAsset(
  * of its pair's bridging pool (never another pair's, never an arbitration or gas holding). The pool of an asset is
  * the on-chain bridging balance plus what the pair's open operations already withdrew from it, so a route planning
  * after another one has claimed (or withdrawn) still gets its proportional share, not the remainder; the claim is
- * still bounded by the on-chain balance minus the open claims. Reads only; claims are taken by the operation.
+ * still bounded by the on-chain balance minus the open claims. When the holding alone reaches the economic minimum,
+ * a rest or a transferring leg under that minimum is left for later, so it never delays funding from the holding.
+ * Reads only; claims are taken by the operation.
  */
 export async function planFunding(deps: PlannerDeps, ctx: RouteContext): Promise<FundingPlan> {
   const thresholds = ctx.thresholds;
@@ -326,6 +328,13 @@ export async function planFunding(deps: PlannerDeps, ctx: RouteContext): Promise
   const local = await localHolding(deps.journal, ctx);
   const holdingUsed = local < need ? local : need;
   let remaining = need - holdingUsed;
+  // A holding on the reporter's chain worth a top-up by itself is never held back by a leg under the economic
+  // minimum: a remainder that small is not sourced at all, and a transferring leg that small is dropped (it would
+  // wait for LI.FI, possibly forever when it is under the route's smallest transfer). The dust stays in the pool,
+  // or in its foreign-chain holding, for a later, larger top-up.
+  const holdingFunds = holdingUsed >= thresholds.minTopUp;
+  const dustRemainder = holdingFunds && remaining < thresholds.minTopUp ? remaining : 0n;
+  remaining -= dustRemainder;
   const legs: LegPlan[] = [];
   let shareE18 = 0n;
 
@@ -378,6 +387,7 @@ export async function planFunding(deps: PlannerDeps, ctx: RouteContext): Promise
         ({ claimAmount, expectedOutput, quote, transferAmount } = sized);
       }
       if (claimAmount === 0n && holdingAmount === 0n) continue;
+      if (transfer && holdingFunds && expectedOutput < thresholds.minTopUp) continue;
       legs.push({
         asset,
         claimKey,
@@ -393,7 +403,8 @@ export async function planFunding(deps: PlannerDeps, ctx: RouteContext): Promise
   }
 
   const expectedTotal = holdingUsed + legs.reduce((acc, leg) => acc + leg.expectedOutput, 0n);
-  const partial = expectedTotal < need;
+  // A remainder left for later is not a pool shortage.
+  const partial = expectedTotal + dustRemainder < need;
   if (expectedTotal === 0n) {
     return { kind: "deferred", balance, thresholds, reason: "no bridging funds available for this route", short: true };
   }

@@ -544,3 +544,97 @@ describe("planFunding, follow-up 010", () => {
     expect(needSizedInputs(plan.need, plan.holdingUsed, plan.legs)).toEqual([undefined]);
   });
 });
+
+describe("planFunding, a remainder under the economic minimum", () => {
+  const usdc6 = (n: string) => parseUnits(n, 6);
+
+  /** The home-chain ETH route empty (need 100 messages), its sibling full, `messages` held on the reporter's chain. */
+  async function homeHolding(messages: bigint) {
+    const h = harness();
+    h.funding.balances.set(ROUTES.ethHome, 0n);
+    h.funding.balances.set(ROUTES.ethForeign, 100n * COST.eth);
+    await h.ports.journal.ledger.credit({
+      scope: { kind: "bridging", routeId: ROUTES.ethHome },
+      chainId: EXAMPLE_CHAINS.home,
+      asset: "native",
+      location: "eoa",
+      amount: messages * COST.eth,
+      operationId: "short-delivery",
+      reason: "transfer received",
+    });
+    // LI.FI is down: any quote throws, as the client does on an HTTP 429.
+    h.routeProvider.quotes.unshift({
+      match: () => true,
+      result: () => {
+        throw new Error("LI.FI quote failed: HTTP 429");
+      },
+    });
+    return h;
+  }
+
+  it("funds from the holding alone when the rest is under the minimum: no leg, no quote, pool untouched", async () => {
+    // A same-unit pool (no quote needed) and a cross-asset-only pool (any quote fails during the outage).
+    for (const [asset, amount] of [
+      [ASSETS.ethNative, parseUnits("1", 18)],
+      [ASSETS.baseUsdc, usdc6("1000")],
+    ] as const) {
+      const h = await homeHolding(97n); // 3 messages short of the target; the minimum is 5
+      h.treasuries.get("eth-home")!.setBalance(asset, 0n, amount);
+      const plan = expectFund(await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethHome)));
+      expect(plan.need).toBe(100n * COST.eth);
+      expect(plan.holdingUsed).toBe(97n * COST.eth);
+      expect(plan.legs).toEqual([]);
+      expect(plan.expectedTotal).toBe(97n * COST.eth);
+      expect(plan.partial).toBe(false);
+      expect(h.routeProvider.requests).toEqual([]);
+    }
+  });
+
+  it("drops a transferring leg under the minimum when the holding alone reaches it", async () => {
+    // Half the need is held; the pool has only 2 messages of Base ETH (the sibling is full, so it is the whole share).
+    const h = await homeHolding(50n);
+    h.treasuries.get("eth-home")!.setBalance(ASSETS.ethNative, 0n, 2n * COST.eth);
+    const plan = expectFund(await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethHome)));
+    expect(plan.holdingUsed).toBe(50n * COST.eth);
+    expect(plan.legs).toEqual([]);
+    expect(plan.expectedTotal).toBe(50n * COST.eth);
+    // The pool covers less than the need: still reported as partial.
+    expect(plan.partial).toBe(true);
+
+    // A leg at the minimum is kept.
+    h.treasuries.get("eth-home")!.setBalance(ASSETS.ethNative, 0n, 5n * COST.eth);
+    const kept = expectFund(await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethHome)));
+    expect(kept.legs).toEqual([expect.objectContaining({ claimAmount: 5n * COST.eth, transfer: true })]);
+    expect(kept.expectedTotal).toBe(55n * COST.eth);
+  });
+
+  it("keeps a small transferring leg when the holding alone is under the minimum", async () => {
+    // 3 held + 3 from the pool: only together are they worth a top-up.
+    const h = await homeHolding(3n);
+    h.treasuries.get("eth-home")!.setBalance(ASSETS.ethNative, 0n, 3n * COST.eth);
+    const plan = expectFund(await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethHome)));
+    expect(plan.holdingUsed).toBe(3n * COST.eth);
+    expect(plan.legs).toEqual([expect.objectContaining({ claimAmount: 3n * COST.eth, transfer: true })]);
+    expect(plan.expectedTotal).toBe(6n * COST.eth);
+  });
+
+  it("keeps a non-transferring leg under the minimum: it waits for no transfer", async () => {
+    // The foreign-chain ETH route holds 50 messages; its pool asset is already its native token on its chain.
+    const h = harness();
+    h.funding.balances.set(ROUTES.ethForeign, 0n);
+    h.funding.balances.set(ROUTES.ethHome, 100n * COST.eth);
+    await h.ports.journal.ledger.credit({
+      scope: { kind: "bridging", routeId: ROUTES.ethForeign },
+      chainId: EXAMPLE_CHAINS.foreignEth,
+      asset: "native",
+      location: "eoa",
+      amount: 50n * COST.eth,
+      operationId: "earlier",
+      reason: "leftover",
+    });
+    h.treasuries.get("eth-home")!.setBalance(ASSETS.ethNative, 0n, 2n * COST.eth);
+    const plan = expectFund(await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethForeign)));
+    expect(plan.legs).toEqual([expect.objectContaining({ claimAmount: 2n * COST.eth, transfer: false })]);
+    expect(plan.expectedTotal).toBe(52n * COST.eth);
+  });
+});
