@@ -1,4 +1,5 @@
 // The mainnet configuration script: reads the recorded deploy fixture and the SDK, writes under os.tmpdir() only.
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -54,6 +55,12 @@ describe("mainnet configuration script", () => {
     expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(EXPECTED);
     expect(readFileSync(out, "utf8").endsWith("\n")).toBe(true);
   });
+
+  it("runs as the workspace's mainnet:config script (vite-node is vitest's, not a direct dependency)", () => {
+    const out = join(temp(), "mainnet.json");
+    execFileSync("yarn", ["mainnet:config", "--deployments", fixture, "--out", out], { cwd: root, stdio: "pipe" });
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(EXPECTED);
+  }, 60_000);
 
   it("takes Yaho and Yaru per chain from the SDK: Base 8453 <-> Arbitrum One 42161", () => {
     const config = buildMainnetConfig(fixture);

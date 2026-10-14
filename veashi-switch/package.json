@@ -16,7 +16,7 @@
     "devnet:smoke": "bash scripts/devnet-smoke.sh",
     "build:mainnet": "tsc -p tsconfig.json --noEmit && vite build --mode mainnet --outDir dist-mainnet",
     "preview:mainnet": "vite preview --outDir dist-mainnet",
-    "mainnet:config": "vite-node scripts/mainnet-config.ts"
+    "mainnet:config": "node ../node_modules/vite-node/vite-node.mjs scripts/mainnet-config.ts"
   },
   "dependencies": {
     "@kleros/ui-components-library": "^2.20.0",
