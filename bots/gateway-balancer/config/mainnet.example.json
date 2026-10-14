@@ -93,8 +93,8 @@
   "platform": {
     "gas": {
       "minimumReserveWei": {
-        "8453": "2000000000000000",
-        "42161": "2000000000000000"
+        "8453": "200000000000000",
+        "42161": "200000000000000"
       }
     }
   },
@@ -104,10 +104,10 @@
       "base-arbitrum": {
         "enabled": true,
         "referenceCaseCostEth": "0.00000039",
-        "lowWaterCases": 2600,
-        "targetCases": 8000,
+        "lowWaterCases": 300,
+        "targetCases": 600,
         "economicMinimums": {
-          "ETH": "0.001",
+          "ETH": "0.0001",
           "USDC": "5"
         }
       }

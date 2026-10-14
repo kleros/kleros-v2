@@ -83,9 +83,9 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("only the reporter's owner (not us) can raise it");
   });
 
-  it("explains case counts in thousands with the ETH figures, never advising to lower lowWaterCases ([O6])", () => {
+  it("explains case counts in hundreds with the ETH figures, never advising to lower lowWaterCases ([O6])", () => {
     const cost = parseEther(REFERENCE_CASE_COST_ETH);
-    expect(FLAT).toContain("case counts are in thousands because the mocked court costs about $0.001 a case");
+    expect(FLAT).toContain("case counts are in hundreds because the mocked court costs about $0.001 a case");
     expect(FLAT).toContain(`lowWaterCases\` ${REFILL.lowWaterCases} (${eth(cost * BigInt(REFILL.lowWaterCases))} ETH)`);
     expect(FLAT).toContain(`targetCases\` ${REFILL.targetCases} (${eth(cost * BigInt(REFILL.targetCases))} ETH)`);
     expect(SECTION).toContain(`"${REFERENCE_CASE_COST_ETH}"`);
@@ -144,7 +144,7 @@ describe("RUNBOOK section 10", () => {
   });
 
   it("has the seeding step: amounts, the rule and the never-relay warning ([O5], [O13])", () => {
-    const seed = 4_000_000_000_000_000n;
+    const seed = 720_000_000_000_000n;
     const total = BRIDGES.reduce((sum, b) => sum + ORACLE_BRIDGING_COST_WEI[b], 0n);
     expect(SECTION).toContain(`VEASHI_SEED_AMOUNT_ETH=${eth(seed)}`);
     expect(SECTION).toContain(`juror credit ${eth(seed)} - ${eth(total)} = ${eth(seed - total)} ETH`);
@@ -159,9 +159,9 @@ describe("RUNBOOK section 10", () => {
 
   it("makes the refill fire: seed first, fund below low water or raise lowWaterCases, and the USDC path ([L1])", () => {
     expect(FLAT).toContain("Seed first (step 2), then bring the HomeGateway's balance below low water");
-    expect(FLAT).toContain("0.0008 ETH (about 2,050 cases)");
-    expect(Number(parseEther("0.0008") / parseEther(REFERENCE_CASE_COST_ETH))).toBe(2051);
-    expect(FLAT).toContain("production funding goes to the 0.00312 ETH target");
+    expect(FLAT).toContain("0.00005 ETH (about 128 cases)");
+    expect(Number(parseEther("0.00005") / parseEther(REFERENCE_CASE_COST_ETH))).toBe(128);
+    expect(FLAT).toContain("production funding goes to the 0.000234 ETH target");
     expect(FLAT).toContain(
       "Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred"
     );

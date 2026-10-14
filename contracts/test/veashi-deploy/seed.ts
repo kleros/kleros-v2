@@ -233,13 +233,13 @@ describe("Veashi juror-fee seeding script", function () {
 
   it("refuses an ETH amount whose juror credit is under the economic minimum before any send, and takes the minimum", async () => {
     const before = await sendState();
-    // bridgingCost 0.00057 + minimum 0.001 = 0.00157 ETH; one wei less credits 0.000999999999999999 ETH.
-    await expect(seedJurorFees(hre, { [SEED_ENV.amountEth]: "0.001569999999999999" }, quiet)).to.be.rejectedWith(
-      /under the bot's economic minimum 0\.001 ETH; send at least 0\.00157 ETH/
+    // bridgingCost 0.00057 + minimum 0.0001 = 0.00067 ETH; one wei less credits 0.000099999999999999 ETH.
+    await expect(seedJurorFees(hre, { [SEED_ENV.amountEth]: "0.000669999999999999" }, quiet)).to.be.rejectedWith(
+      /under the bot's economic minimum 0\.0001 ETH; send at least 0\.00067 ETH/
     );
     expect(await sendState()).to.deep.equal(before);
-    const result = await seedJurorFees(hre, { [SEED_ENV.amountEth]: "0.00157" }, quiet);
-    expect(result.jurorCredit).to.equal(ethers.parseEther("0.001"));
+    const result = await seedJurorFees(hre, { [SEED_ENV.amountEth]: "0.00067" }, quiet);
+    expect(result.jurorCredit).to.equal(ethers.parseEther("0.0001"));
   });
 
   it("refuses a USDC amount whose juror credit is under 5 USDC before any send", async () => {

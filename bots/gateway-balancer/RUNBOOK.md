@@ -394,12 +394,14 @@ Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configurat
 
 - `COST_PER_MESSAGE_WEI` per route (the table above) and `ORACLE_BRIDGING_COST_WEI` (CCIP 0.00017, LayerZero 0.00034,
   Axelar 0.00006 ETH), equal to the contracts' `bridgingCost`.
-- `REFERENCE_CASE_COST_ETH` "0.00000039" and `REFILL`: **case counts are in thousands because the mocked court costs
-  about $0.001 a case** (decisions [O6]). `lowWaterCases` 2600 (0.001014 ETH) and `targetCases` 8000 (0.00312 ETH):
+- `REFERENCE_CASE_COST_ETH` "0.00000039" and `REFILL`: **case counts are in hundreds because the mocked court costs
+  about $0.001 a case and the test moves little** (decisions [O6]; lowered for the cheap test by the operator on
+  2026-10-14). `lowWaterCases` 300 (0.000117 ETH) and `targetCases` 600 (0.000234 ETH):
   the bot refills when the HomeGateway's balance is strictly below low water and aims at the target. They decide when
   and how high, not how much is moved: a refill sweeps each collected asset's whole claimable juror-fee balance at or
-  above its economic minimum (`economicMinimums` ETH 0.001, USDC 5) and defers a smaller one, so the juror fees on Base
-  (the seed, 10.13) set the transfer size.
+  above its economic minimum (`economicMinimums` ETH 0.0001, USDC 5) and defers a smaller one, so the juror fees on Base
+  (the seed, 10.13) set the transfer size. 0.0001 ETH is the smallest Base ETH → Arbitrum ETH transfer live LI.FI
+  quoted (GasZip, about 0.8 % lost) and the bot's policy approved, with `lifi-probe` on 2026-10-14.
 - `REPORTER_DEFAULTS` and `REPORTER_THRESHOLDS` (decisions [L3], [O12]), in messages:
 
   | Route                   | `costPerMessage` | low water | target | min top-up | Low water / target in ETH |
@@ -528,15 +530,16 @@ while disputes are created means the executor is not running.
 ### 10.8 Funding
 
 1. HomeGateway: a plain ETH transfer to its `receive()` (no calldata). For production, fund it to the target,
-   `targetCases × referenceCaseCostEth` = 8000 × 0.00000039 = 0.00312 ETH: `cast send --rpc-url $ARBITRUM_RPC $H
-   --value 0.00312ether` from any account. For the refill test fund it below low water instead (10.13, step 3). Each
+   `targetCases × referenceCaseCostEth` = 600 × 0.00000039 = 0.000234 ETH: `cast send --rpc-url $ARBITRUM_RPC $H
+   --value 0.000234ether` from any account. For the refill test fund it below low water instead (10.13, step 3). Each
    incoming dispute pays the ruler its `arbitrationCost` (0.00000039 ETH) from this balance; with too little the
    dispute leg reverts `InsufficientFunds` on Arbitrum and stays executable until funded.
 2. Reporters: a plain ETH transfer to each of the six (their `receive()`), up to `targetMessages × costPerMessage`
    (10.4: 0.001, 0.0018 and 0.0003 ETH on Base; 0.00168, 0.00176 and 0.00162 ETH on Arbitrum). The recorded balances
    (10.3) already cover the low waters. The bot keeps them topped up afterwards; read 10.9 and 10.10 first.
-3. The bot's gas on both chains: the bot EOA on Base and on Arbitrum, at least `gas.minimumReserveWei` (0.002 ETH)
-   plus a few transactions (section 5).
+3. The bot's gas on both chains: the bot EOA on Base and on Arbitrum, at least `gas.minimumReserveWei` (0.0002 ETH,
+   a warning floor only: one bot transaction costs under 0.00001 ETH on either chain) plus a few transactions
+   (section 5).
 
 ### 10.9 Risks of the pre-audit reporters
 
@@ -623,7 +626,7 @@ dispute creation. Also check `gas:8453` and `gas:42161` with `low: false`, `capa
 ### 10.13 Test scenarios (watched, in order)
 
 The point of the test is the bot's bridging and swapping: the refill (withdraw on Base, LI.FI to Arbitrum, deposit)
-and the reporter top-ups. Case counts are in thousands (10.4): one case is 0.00000039 ETH, so 1,000 cases are 0.00039
+and the reporter top-ups. Case counts are in hundreds (10.4): one case is 0.00000039 ETH, so 100 cases are 0.000039
 ETH.
 
 1. **Fees in.** `cast send --rpc-url $BASE_RPC $L "requestSwitch()" --value 0.00057039ether` (the
@@ -636,28 +639,29 @@ ETH.
    everything above the bridging cost of the default oracles to juror fees:
 
    ```sh
-   # ETH: juror credit 0.004 - 0.00057 = 0.00343 ETH, above the 0.001 ETH economic minimum, the recorded 0.002 ETH
-   # LayerSwap route and the 0.00312 ETH refill target; it also credits 0.00057 ETH to the native bridging pool.
-   VEASHI_SEED_AMOUNT_ETH=0.004 \
+   # ETH: juror credit 0.00072 - 0.00057 = 0.00015 ETH, above the 0.0001 ETH economic minimum (the smallest GasZip
+   # transfer quoted live); it also credits 0.00057 ETH to the native bridging pool, which funds the reporter top-ups.
+   VEASHI_SEED_AMOUNT_ETH=0.00072 \
      yarn workspace @kleros/kleros-v2-contracts hardhat run --network base scripts/veashi/seedJurorFees.ts
    # USDC, for the swapping test: juror credit 10 - 1.425 = 8.575 USDC (at least 5 USDC); exact-amount approval first.
    VEASHI_SEED_TOKEN=usdc VEASHI_SEED_AMOUNT_USDC=10 \
      yarn workspace @kleros/kleros-v2-contracts hardhat run --network base scripts/veashi/seedJurorFees.ts
    ```
 
-   The rule: **seed ≥ bridgingCost(default oracles) + economic minimum**, i.e. at least 0.00157 ETH or about 6.425
+   The rule: **seed ≥ bridgingCost(default oracles) + economic minimum**, i.e. at least 0.00067 ETH or about 6.425
    USDC at 2500 USDC per ETH. The script refuses less, refuses more than 0.01 ETH or 20 USDC, refuses any network but
    `base`, takes its amount only from the environment, and prints the local dispute id and `availableFees(token)`.
    **Never relay a seeded dispute** (`relayDispute`): its creator is the deployer's EOA, so its ruling would come back
    to an EOA and the ruling-leg message would fail forever on Base (`onMessage` calls `rule` on the EOA), after the
    reporters paid for both legs. The script never calls it.
-3. **Make the refill fire.** Seed first (step 2), then bring the HomeGateway's balance below low water (2600 cases,
-   0.001014 ETH) in one of two ways:
-   - fund the HomeGateway below low water, e.g. 0.0008 ETH (about 2,050 cases), instead of the target (production
-     funding goes to the 0.00312 ETH target, 10.8); or
+3. **Make the refill fire.** Seed first (step 2), then bring the HomeGateway's balance below low water (300 cases,
+   0.000117 ETH) in one of two ways:
+   - fund the HomeGateway below low water, e.g. 0.00005 ETH (about 128 cases), instead of the target (production
+     funding goes to the 0.000234 ETH target, 10.8); the 0.00015 ETH seed then lifts it to about 0.0002 ETH, above
+     low water; or
    - temporarily **raise** `refill.pairs.base-arbitrum.lowWaterCases` in `config/mainnet.json` (with `targetCases`
-     above it) until low water exceeds the HomeGateway's balance: at the 0.00312 ETH target, `lowWaterCases` 8100 and
-     `targetCases` 16000. Restart the bot.
+     above it) until low water exceeds the HomeGateway's balance: at the 0.000234 ETH target, `lowWaterCases` 700 and
+     `targetCases` 1000. Restart the bot.
 
    Watch `status`: the refill claims and withdraws the juror fees on Base, sends them through LI.FI to Arbitrum ETH
    (LayerSwap or GasZip for ETH; LayerSwap for USDC, the swapping test), verifies the arrival and deposits on the
@@ -672,7 +676,9 @@ ETH.
    each relayed dispute spends its quote (0.000116 ETH), leaving about 3.11 messages after the first relayed dispute
    and about 2.47 after the second, below low water. From then on the bot claims native bridging fees and funds it
    (`reporter:base->arbitrum:lz` back to the target). Let the bot fund every Base route that is below low water before
-   step 6: the routes share the pool.
+   step 6: the routes share the pool. Cheapest instead: force the Base Axelar route, the same way as step 6. At its
+   recorded 0.000976 ETH (32.5 messages at 0.00003) set `base->arbitrum:axelar` `lowWaterMessages` 33 and
+   `targetMessages` 36; the bot then sends it about 0.0001 ETH (36 × 0.00003 − 0.000976), a same-chain transfer.
 6. **Force a top-up on an Arbitrum route** (the LI.FI leg of reporter funding). An Arbitrum route only falls below its
    low water after many rulings, so force one:
    - The pool: `cast call --rpc-url $BASE_RPC $F "availableFees(address)(uint256,uint256,uint256)" 0x0000000000000000000000000000000000000000`;
@@ -690,6 +696,10 @@ ETH.
      withdraws it on Base, bridges it through LI.FI to Arbitrum ETH and sends it to the reporter.
    - Raising only `lowWaterMessages` defers (`top-up of … is under the economic minimum`): the target stays at 24
      messages, so the gap to it (24 × 0.00007 − 0.00102 ≈ 0.00066 ETH) is under the 0.00126 ETH minimum top-up.
+   - Cheapest: `arbitrum->base:axelar` at its recorded 0.001165 ETH (38.8 messages at 0.00003): `lowWaterMessages` 39,
+     `minTopUpMessages` 4 (0.00012 ETH, above the 0.0001 ETH economic minimum) and `targetMessages` 43. The bot then
+     bridges about 0.000125 ETH (43 × 0.00003 − 0.001165) through LI.FI (GasZip). One ETH-paid dispute's 0.00057 ETH
+     of bridging fees covers it and the Base Axelar top-up of step 5.
    - Restore the configuration (regenerate) and restart.
 7. **Ruling leg.** The ruler (the deployer) rules on Arbitrum. `<homeDisputeID>` is the ruler's dispute id, the
    `_arbitratorDisputeID` of the HomeGateway's `CrossChainDisputeIncoming` (not the Base dispute id):

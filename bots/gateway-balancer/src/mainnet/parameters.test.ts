@@ -106,32 +106,32 @@ describe("bridging costs from the recorded live quotes ([G3], [L10])", () => {
 });
 
 describe("HomeGateway float in cases ([O6])", () => {
-  it("prices a case at the ruler's 3.9e11 wei and refills from 2600 to 8000 cases", () => {
+  it("prices a case at the ruler's 3.9e11 wei and refills from 300 to 600 cases", () => {
     const { config } = generated();
     const settings = pairRefillSettings(config.refill, PAIR_ID);
     expect(REFERENCE_CASE_COST_ETH).toBe("0.00000039");
     expect(settings.referenceCaseCostWei).toBe(130_000_000_000n * 3n);
-    expect([settings.lowWaterCases, settings.targetCases]).toEqual([2600, 8000]);
-    expect(settings.economicMinimums).toEqual({ ETH: "0.001", USDC: "5" });
+    expect([settings.lowWaterCases, settings.targetCases]).toEqual([300, 600]);
+    expect(settings.economicMinimums).toEqual({ ETH: "0.0001", USDC: "5" });
     const cost = settings.referenceCaseCostWei!;
-    expect(cost * BigInt(settings.lowWaterCases)).toBe(parseEther("0.001014"));
-    expect(cost * BigInt(settings.targetCases)).toBe(parseEther("0.00312"));
-    expect(cost * BigInt(settings.lowWaterCases) >= parseEther("0.001")).toBe(true);
-    expect(cost * BigInt(settings.targetCases - settings.lowWaterCases) >= parseEther("0.002")).toBe(true);
+    expect(cost * BigInt(settings.lowWaterCases)).toBe(parseEther("0.000117"));
+    expect(cost * BigInt(settings.targetCases)).toBe(parseEther("0.000234"));
+    expect(cost * BigInt(settings.lowWaterCases) >= parseEther("0.0001")).toBe(true);
+    expect(cost * BigInt(settings.targetCases - settings.lowWaterCases) >= parseEther("0.0001")).toBe(true);
   });
 
   it("rejects a configuration whose refill gap or low water would fall below the ETH economic minimum", () => {
     const narrow = structuredClone(generated().raw) as {
       refill: { pairs: Record<string, { lowWaterCases: number; targetCases: number }> };
     };
-    narrow.refill.pairs[PAIR_ID].targetCases = 3000; // 400 cases x 3.9e11 wei = 0.000156 ETH
+    narrow.refill.pairs[PAIR_ID].targetCases = 500; // 200 cases x 3.9e11 wei = 0.000078 ETH
     expect(() => validateMainnetConfig(narrow)).toThrow(
-      /refill gap 156000000000000 wei is under the ETH economic minimum/
+      /refill gap 78000000000000 wei is under the ETH economic minimum/
     );
 
     const low = structuredClone(generated().raw) as typeof narrow;
-    low.refill.pairs[PAIR_ID].lowWaterCases = 2000; // 0.00078 ETH
-    expect(() => validateMainnetConfig(low)).toThrow(/low water 780000000000000 wei is under the ETH economic minimum/);
+    low.refill.pairs[PAIR_ID].lowWaterCases = 200; // 0.000078 ETH
+    expect(() => validateMainnetConfig(low)).toThrow(/low water 78000000000000 wei is under the ETH economic minimum/);
   });
 });
 
@@ -177,7 +177,7 @@ describe("reporter thresholds ([O12])", () => {
     const raw = structuredClone(generated().raw) as {
       reporter: { routes: Record<string, { minTopUpMessages: number; targetMessages: number }> };
     };
-    raw.reporter.routes["arbitrum->base:ccip"].minTopUpMessages = 14; // 14 x 0.00007 = 0.00098 ETH
+    raw.reporter.routes["arbitrum->base:ccip"].minTopUpMessages = 1; // 1 x 0.00007 = 0.00007 ETH
     raw.reporter.routes["base->arbitrum:lz"].targetMessages = 11;
     let error: unknown;
     try {
@@ -188,7 +188,7 @@ describe("reporter thresholds ([O12])", () => {
     expect(error).toBeInstanceOf(MainnetConfigError);
     const problems = (error as MainnetConfigError).problems.join("\n");
     expect(problems).toMatch(
-      /arbitrum->base:ccip: minimum top-up 980000000000000 wei is under the ETH economic minimum/
+      /arbitrum->base:ccip: minimum top-up 70000000000000 wei is under the ETH economic minimum/
     );
     expect(problems).toMatch(/base->arbitrum:lz: targetMessages 11 exceeds 10 on a Base route/);
   });

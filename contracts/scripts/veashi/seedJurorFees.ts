@@ -42,7 +42,7 @@ export const SEED_CAPS: Record<SeedAsset, string> = { ETH: "0.01", USDC: "20" };
  * The bot's economic minimums (`refill.pairs.base-arbitrum.economicMinimums` of the generated configuration, checked
  * by a test): a juror-fee balance under them is never swept, so a smaller seed would not exercise the refill.
  */
-export const SEED_ECONOMIC_MINIMUMS: Record<SeedAsset, string> = { ETH: "0.001", USDC: "5" };
+export const SEED_ECONOMIC_MINIMUMS: Record<SeedAsset, string> = { ETH: "0.0001", USDC: "5" };
 
 /** Two choices, the Lightbulb's court and jurors: `abi.encode(1, 3)`. */
 export const SEED_CHOICES = 2n;

@@ -146,20 +146,21 @@ export const REPORTER_THRESHOLDS: Record<
 export const REFERENCE_CASE_COST_ETH = "0.00000039";
 
 /**
- * HomeGateway float in cases (decisions [O6]): thousands of cases because the mocked court costs about $0.001.
- * The bot refills when the HomeGateway's native balance is strictly below low water (2600 cases, 0.001014 ETH) and
- * aims at the target (8000 cases, 0.00312 ETH). These decide when and how high, not the transfer size: a refill
+ * HomeGateway float in cases (decisions [O6]), lowered for the cheap mainnet test (operator, 2026-10-14): the bot
+ * refills when the HomeGateway's native balance is strictly below low water (300 cases, 0.000117 ETH) and aims at the
+ * target (600 cases, 0.000234 ETH); the 300-case gap (0.000117 ETH) stays above the 0.0001 ETH economic minimum, the
+ * smallest Base ETH -> Arbitrum ETH transfer live LI.FI quoted (GasZip) and the bot's policy approved on 2026-10-14. These decide when and how high, not the transfer size: a refill
  * sweeps each collected asset's whole claimable juror-fee balance at or above its economic minimum, and defers a
  * smaller one (`src/refill/planner.ts`).
  */
 export const REFILL = {
-  lowWaterCases: 2600,
-  targetCases: 8000,
-  economicMinimums: { ETH: "0.001", USDC: "5" },
+  lowWaterCases: 300,
+  targetCases: 600,
+  economicMinimums: { ETH: "0.0001", USDC: "5" },
 } as const;
 
 /** Operator gas floor per chain, in wei: a `gas-low` warning below it (RUNBOOK section 5). */
-export const MINIMUM_GAS_RESERVE_WEI = { [HOME_CHAIN_ID]: "2000000000000000", [FOREIGN_CHAIN_ID]: "2000000000000000" };
+export const MINIMUM_GAS_RESERVE_WEI = { [HOME_CHAIN_ID]: "200000000000000", [FOREIGN_CHAIN_ID]: "200000000000000" };
 
 /** LI.FI: chains and assets in scope and a small test budget per transfer and per day. */
 export const LIFI_LIMITS = [
