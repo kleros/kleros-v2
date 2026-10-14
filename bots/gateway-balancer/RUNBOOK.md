@@ -464,7 +464,13 @@ yarn deploy --network arbitrum --tags VeashiHome
 #         changeCurrencyRates(USDC), then the read-back of both gateways (reads the HomeGateway over ARBITRUM_RPC).
 yarn deploy --network base --tags VeashiForeignConfigure
 # Verification on Basescan and Arbiscan
-yarn etherscan-verify --network base && yarn etherscan-verify --network arbitrum
+for n in VeashiForeignGateway_Implementation VeashiForeignGateway_Proxy VeashiGatewayLightbulb; do
+  yarn etherscan-verify --network base --contract-name $n --sleep
+done
+# Name each contract: deployments/arbitrum also holds the older Kleros deployments.
+for n in VeashiKlerosCoreRuler_Implementation VeashiKlerosCoreRuler_Proxy VeashiHomeGateway_Implementation VeashiHomeGateway_Proxy; do
+  yarn etherscan-verify --network arbitrum --contract-name $n --sleep
+done
 ```
 
 Between step 1 and step 3 the ForeignGateway charges nothing (no juror fee, no bridging cost) and relays to the zero
@@ -496,7 +502,7 @@ cast call --rpc-url $BASE_RPC $F "keeper()(address)"                 # the bot's
 cast call --rpc-url $BASE_RPC $F "homeGateway()(address)"            # $H
 cast call --rpc-url $ARBITRUM_RPC $R "rulers(address)(address)" $H     # the deployer
 cast call --rpc-url $ARBITRUM_RPC $R "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")  # 390000000000
-cast call --rpc-url $BASE_RPC $F "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")   # 570000390000000
+cast call --rpc-url $BASE_RPC $F "arbitrationCost(bytes)(uint256)" $(cast call --rpc-url $BASE_RPC $L "arbitratorExtraData()(bytes)")   # 570390000000000
 ```
 
 ### 10.7 The Hashi executor (not the bot)

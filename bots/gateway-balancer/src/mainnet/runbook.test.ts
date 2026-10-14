@@ -92,7 +92,7 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).not.toMatch(/lower[^.]*lowWaterCases/i);
     expect(FLAT).toContain("temporarily raise `refill.pairs.base-arbitrum.lowWaterCases`");
     expect(SECTION).toContain("# 390000000000"); // the ruler's arbitrationCost
-    expect(SECTION).toContain("# 570000390000000"); // the ForeignGateway's
+    expect(SECTION).toContain("# 570390000000000"); // the ForeignGateway's: 0.00057 bridging + 3.9e11 juror fees
   });
 
   it("has the LI.FI launch gate before start ([O7], [L6])", () => {
