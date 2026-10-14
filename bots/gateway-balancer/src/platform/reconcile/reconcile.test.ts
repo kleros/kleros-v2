@@ -193,6 +193,7 @@ function shallowConsumedRpc(nonce: number): ExecutorRpc {
     getNonce: async (_address, block) => (block === "latest" || block === "pending" ? nonce + 1 : nonce),
     getReceipt: async () => null,
     getTransaction: async () => null,
+    getTransactionAt: refuse,
   };
 }
 

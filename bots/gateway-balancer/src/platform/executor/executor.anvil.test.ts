@@ -365,7 +365,10 @@ describe("PlatformExecutor against anvil", () => {
     await anvil.rpc("evm_mine");
     await anvil.rpc("evm_mine");
     const outcome = await healthy.executor.resolve(k.idempotencyKey);
-    expect(outcome).toEqual({ status: "replaced", hash: record!.hash, replacedByHash: null });
+    expect(outcome).toEqual({ status: "replaced", hash: record!.hash, replacedByHash: other });
+    expect((await journal.getTransaction(k.idempotencyKey))?.error).toBe(
+      `nonce ${record!.nonce} consumed by another transaction ${other} 3 blocks deep`
+    );
     expect((await journal.getTransaction(k.idempotencyKey))?.status).toBe("replaced");
     expect(await anvil.rpc("eth_getTransactionByHash", [record!.hash])).toBeNull();
     expect(await anvil.rpc("eth_getTransactionByHash", [other])).not.toBeNull();
@@ -1525,5 +1528,125 @@ describe("PlatformExecutor replay bound per call (L66)", () => {
       expect(await attemptsOf(journal, k3.idempotencyKey)).toBe(attempts);
     }
     expect((await three.executor.resolve(k3.idempotencyKey))?.status).toBe("reverted");
+  });
+});
+
+/**
+ * A transport to anvil that answers like a load-balanced RPC with a stale or lagging backend behind it: with
+ * `stalePending` the `pending` transaction count is one below the truth (a backend that has not seen the last mined
+ * block); with `lagByHash` receipts and transactions by hash are not found (a backend behind the block that mined
+ * them); with `lagBlocks` a block asked by explicit number is not found either. Nonce reads at `latest` or at an
+ * explicit block and the head stay fresh, as when those requests reach an up-to-date backend.
+ */
+function lagging(): { transport: Transport; stalePending: boolean; lagByHash: boolean; lagBlocks: boolean } {
+  const inner = http(anvil.url, { retryCount: 0 })({ retryCount: 0 });
+  const state = {
+    stalePending: false,
+    lagByHash: false,
+    lagBlocks: false,
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params?: unknown }): Promise<unknown> {
+          const args = (params ?? []) as unknown[];
+          if (state.lagByHash && (method === "eth_getTransactionReceipt" || method === "eth_getTransactionByHash")) {
+            return null;
+          }
+          if (state.lagBlocks && method === "eth_getBlockByNumber" && String(args[0]).startsWith("0x")) return null;
+          const result = await inner.request({ method, params } as never);
+          if (state.stalePending && method === "eth_getTransactionCount" && args[1] === "pending") {
+            return `0x${Math.max(0, Number(result) - 1).toString(16)}`;
+          }
+          return result;
+        },
+      },
+      { retryCount: 0 }
+    ),
+  };
+  return state;
+}
+
+describe("PlatformExecutor behind a stale or lagging RPC backend", () => {
+  const reverting: TxRequest = { chainId: CHAIN_ID, to: REVERTER, value: 0n, data: "0x12", gas: 60_000n };
+  const cases: Array<["confirmed" | "reverted" | "replaced", TxRequest]> = [
+    ["confirmed", transfer()],
+    ["reverted", reverting],
+    // A record the journal holds `replaced` used its nonce as well (here the transfer, relabelled by hand).
+    ["replaced", transfer()],
+  ];
+
+  for (const [status, request] of cases) {
+    it(`never signs at the nonce of a ${status} record when the pending count is one behind`, async () => {
+      const eoa = await fundedEoa();
+      const node = lagging();
+      const h = harness({ transport: node.transport, account: eoa });
+      const first = key();
+      const outcome = await h.executor.submit(request, first);
+      expect(outcome.status).toBe(status === "replaced" ? "confirmed" : status);
+      if (status === "replaced") await h.journal.updateTransaction(first.idempotencyKey, { status: "replaced" });
+      const used = (await h.journal.getTransaction(first.idempotencyKey))!.nonce!;
+
+      node.stalePending = true;
+      const next = key();
+      // Another value: the same bytes at the same nonce would share the first record's hash.
+      const second = await h.executor.submit(transfer(2_000n), next);
+      expect(second.status).toBe("confirmed");
+      expect(await h.journal.getTransaction(next.idempotencyKey)).toMatchObject({
+        status: "confirmed",
+        nonce: used + 1,
+      });
+      expect([...h.journal.transactions.values()].filter((r) => r.nonce === used)).toHaveLength(1);
+    });
+  }
+
+  it("names the replacing transaction found at an explicit block far below the head, past later nonces", async () => {
+    const journal = new FakeJournal();
+    const k = key();
+    await harness({ journal, transport: flakyBroadcast(false), options: { waitMs: 100 } }).executor.submit(
+      transfer(),
+      k
+    );
+    const record = (await journal.getTransaction(k.idempotencyKey))!;
+    expect(record.status).toBe("signed");
+    const other = await sendOutOfBand(record.nonce!);
+    await sendOutOfBand(record.nonce! + 1);
+    await anvil.rpc("anvil_mine", ["0x25"]);
+    await sendOutOfBand(record.nonce! + 2);
+
+    // The by-hash reads miss as on a lagging backend; the block that consumed the nonce is read by number.
+    const node = lagging();
+    node.lagByHash = true;
+    const h = harness({ journal, transport: node.transport, confirmations: 3 });
+    expect(await h.executor.resolve(k.idempotencyKey)).toEqual({
+      status: "replaced",
+      hash: record.hash,
+      replacedByHash: other,
+    });
+  });
+
+  it("never marks a mined, successful transaction replaced while by-hash reads hit a lagging backend", async () => {
+    const eoa = await fundedEoa();
+    const node = lagging();
+    const h = harness({ transport: node.transport, account: eoa, confirmations: 3, options: { waitMs: 200 } });
+    await anvil.rpc("evm_setAutomine", [false]);
+    const k = key();
+    expect((await h.executor.submit(transfer(), k)).status).toBe("pending");
+    // Mined, then buried `confirmations` deep: its nonce is consumed at the depth block.
+    for (let i = 0; i < 3; i++) await anvil.rpc("evm_mine");
+    const record = (await h.journal.getTransaction(k.idempotencyKey))!;
+    expect(await anvil.rpc("eth_getTransactionReceipt", [record.hash])).toMatchObject({ status: "0x1" });
+
+    // The lagging backend knows neither the hash nor the block that mined it: nothing conclusive, stays pending.
+    node.lagByHash = true;
+    node.lagBlocks = true;
+    expect((await h.executor.resolve(k.idempotencyKey))?.status).toBe("pending");
+    // The block at an explicit number holds this very transaction at its nonce: still not replaced.
+    node.lagBlocks = false;
+    expect((await h.executor.resolve(k.idempotencyKey))?.status).toBe("pending");
+    expect((await h.journal.getTransaction(k.idempotencyKey))?.status).toBe("broadcast");
+
+    // Once a fresh backend answers the receipt, it confirms.
+    node.lagByHash = false;
+    expect(await h.executor.resolve(k.idempotencyKey)).toMatchObject({ status: "confirmed", hash: record.hash });
+    expect((await h.journal.getTransaction(k.idempotencyKey))?.status).toBe("confirmed");
   });
 });

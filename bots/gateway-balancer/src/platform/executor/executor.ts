@@ -61,6 +61,8 @@ export interface ExecutorDeps {
 
 /** Records that hold a nonce until they become `confirmed`, `reverted` or `replaced`. */
 const NONCE_HOLDING: TxStatus[] = ["signed", "broadcast", "unknown"];
+/** Records whose nonce is held or already used on chain: never signed again. */
+const NONCE_TAKEN: TxStatus[] = [...NONCE_HOLDING, "confirmed", "reverted", "replaced"];
 /**
  * Records the executor still settles from the chain. `unknown` holds its nonce but is terminal for the executor
  * (decisions [L29]): it is never re-inspected or rebroadcast, also after its chain is configured again.
@@ -127,10 +129,11 @@ function requestOf(record: TransactionRecord): TxRequest {
 
 /**
  * The only code that signs. Per chain, nonces are assigned under a mutex as
- * `max(pending count, 1 + highest nonce held by a signed/broadcast/unknown record)`. A record is `failed` (null
- * nonce) only when nothing was signed; once signed it is settled from the chain alone: rebroadcast while its nonce
- * is free, `confirmed`/`reverted` from the receipt at the chain's depth, `replaced` once its nonce is consumed
- * `confirmations` deep and a second read still does not know the hash. No node error string is ever parsed.
+ * `max(pending count, 1 + highest nonce of a signed/broadcast/unknown/confirmed/reverted/replaced record)`. A record
+ * is `failed` (null nonce) only when nothing was signed; once signed it is settled from the chain alone: rebroadcast
+ * while its nonce is free, `confirmed`/`reverted` from the receipt at the chain's depth, `replaced` once its nonce is
+ * consumed `confirmations` deep and the block that consumed it, read at its explicit number, holds another transaction
+ * at that nonce. No node error string is ever parsed.
  */
 export class PlatformExecutor implements TxExecutor {
   readonly signer: Address;
@@ -430,12 +433,16 @@ export class PlatformExecutor implements TxExecutor {
     });
   }
 
+  /**
+   * The journal is a floor under the pending count: a backend behind the last mined block answers a count below a
+   * nonce this signer already used, and signing there again would collide with its own transaction.
+   */
   private async nextNonce(chain: ExecutorChain, rpc: ExecutorRpc): Promise<number> {
     const pending = await rpc.getNonce(this.signer, "pending");
-    const held = (await this.deps.journal.listTransactions({ chainId: chain.chainId, status: NONCE_HOLDING }))
+    const taken = (await this.deps.journal.listTransactions({ chainId: chain.chainId, status: NONCE_TAKEN }))
       .filter((r) => r.from.toLowerCase() === this.signer.toLowerCase() && r.nonce !== null)
-      .map((r) => r.nonce as number);
-    return Math.max(pending, held.length ? Math.max(...held) + 1 : 0);
+      .reduce((highest, r) => Math.max(highest, r.nonce as number), -1);
+    return Math.max(pending, taken + 1);
   }
 
   private async withChainLock<T>(chainId: ChainId, run: () => Promise<T>): Promise<T> {
@@ -594,20 +601,55 @@ export class PlatformExecutor implements TxExecutor {
         await this.warnIfStuck(record, chain);
         return pending(null, rebroadcast);
       }
-      // The nonce is consumed by a transaction we do not know: replaced only once it is deep and still unknown.
+      // The nonce is consumed by a transaction we do not know: replaced only once it is deep and another one.
       const head = await rpc.getBlockNumber();
       const depthBlock = head - BigInt(confirmations) + 1n;
       const consumedDeep = depthBlock >= 0n && (await rpc.getNonce(this.signer, depthBlock)) > nonce;
       if (consumedDeep) {
         if (await rpc.getReceipt(hash)) return this.inspect(record, chain, rpc, confirmations, mode, replayCounted);
-        if (!(await rpc.getTransaction(hash))) {
+        // A by-hash read that reaches a backend behind the mining block finds nothing, however often it is repeated:
+        // only the consuming block, read at its explicit number, tells whose transaction took the nonce.
+        let taker: Hex | null;
+        try {
+          taker = await this.nonceTaker(nonce, depthBlock, rpc);
+        } catch (error) {
+          // A node that does not keep the consuming block's state (pruned, after long downtime) fails these
+          // historical reads: the record stays pending, and the stuck warning still reaches the operator.
+          if (!(error instanceof RpcFailure)) throw error;
+          const text = this.deps.redact(errorText(error));
+          this.deps.logger.warn(
+            "nonce consumed deep but the consuming block cannot be read; the transaction stays pending",
+            {
+              key: record.idempotencyKey,
+              chainId: chain.chainId,
+              nonce,
+              error: text,
+            }
+          );
+          await this.warnIfStuck(record, chain);
+          return pending(text);
+        }
+        if (taker !== null && taker.toLowerCase() !== hash.toLowerCase()) {
           await journal.updateTransaction(record.idempotencyKey, {
             status: "replaced",
-            replacedByHash: null,
-            error: `nonce ${nonce} consumed by another transaction ${confirmations} blocks deep`,
+            replacedByHash: taker,
+            error: `nonce ${nonce} consumed by another transaction ${taker} ${confirmations} blocks deep`,
           });
-          return { kind: "final", outcome: { status: "replaced", hash, replacedByHash: null } };
+          return { kind: "final", outcome: { status: "replaced", hash, replacedByHash: taker } };
         }
+        // Mined itself (its receipt is read on a later inspection), or the consuming block is not served yet.
+        this.deps.logger.warn(
+          "nonce consumed deep but the node does not serve the hash; the transaction stays pending",
+          {
+            key: record.idempotencyKey,
+            chainId: chain.chainId,
+            nonce,
+            minedItself: taker !== null,
+            mode,
+          }
+        );
+        if (taker !== null) await this.markBroadcast(record);
+        await this.warnIfStuck(record, chain);
         return pending(null);
       }
       // Consumed on `latest` only: not yet ambiguous. It stays pending until it is deep (replaced) or the hash shows.
@@ -631,6 +673,32 @@ export class PlatformExecutor implements TxExecutor {
       });
       return pending(text);
     }
+  }
+
+  /**
+   * The hash of this signer's transaction at `nonce`, from reads at explicit block numbers only (a backend behind
+   * such a block fails or does not find it, never answers from its stale head): the first block up to `consumedAt`
+   * whose nonce count passes `nonce`, found by stepping back in doubling steps and then bisecting, and that block's
+   * transaction at the nonce. `null` when the block or the transaction is not found this time.
+   */
+  private async nonceTaker(nonce: number, consumedAt: bigint, rpc: ExecutorRpc): Promise<Hex | null> {
+    const consumed = async (block: bigint) => block >= 0n && (await rpc.getNonce(this.signer, block)) > nonce;
+    // Invariant: consumed at `hi`, not at `lo` (-1 stands for before genesis).
+    let hi = consumedAt;
+    let step = 1n;
+    let lo = hi - step;
+    while (await consumed(lo)) {
+      hi = lo;
+      step *= 2n;
+      lo = hi - step;
+    }
+    if (lo < -1n) lo = -1n;
+    while (hi - lo > 1n) {
+      const mid = (lo + hi) / 2n;
+      if (await consumed(mid)) hi = mid;
+      else lo = mid;
+    }
+    return rpc.getTransactionAt(hi, this.signer, nonce);
   }
 
   /**

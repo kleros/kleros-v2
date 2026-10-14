@@ -231,6 +231,7 @@ describe("Scheduler", () => {
       getNonce: async () => 0,
       getReceipt: async () => null,
       getTransaction: async () => ({ blockNumber: null }),
+      getTransactionAt: async () => null,
       sendRawTransaction: async () => undefined,
     };
     const executor = new PlatformExecutor({

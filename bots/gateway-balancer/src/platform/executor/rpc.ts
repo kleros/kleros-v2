@@ -1,4 +1,5 @@
 import {
+  BlockNotFoundError,
   createWalletClient,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
@@ -47,6 +48,11 @@ export interface ExecutorRpc extends ReserveRpc {
   getNonce(address: Address, block: "latest" | "pending" | bigint): Promise<number>;
   getReceipt(hash: Hex): Promise<{ blockNumber: bigint; status: "success" | "reverted"; gasUsed: bigint } | null>;
   getTransaction(hash: Hex): Promise<{ blockNumber: bigint | null } | null>;
+  /**
+   * The hash of `from`'s transaction at `nonce` in the block at `blockNumber` (an explicit number, never a tag);
+   * `null` when the node does not have that block or the block holds no such transaction.
+   */
+  getTransactionAt(blockNumber: bigint, from: Address, nonce: number): Promise<Hex | null>;
   sendRawTransaction(raw: Hex): Promise<void>;
 }
 
@@ -139,6 +145,19 @@ export class ViemExecutorRpc implements ExecutorRpc {
         return { blockNumber: tx.blockNumber ?? null };
       } catch (error) {
         if (error instanceof TransactionNotFoundError) return null;
+        throw error;
+      }
+    });
+  }
+
+  getTransactionAt(blockNumber: bigint, from: Address, nonce: number) {
+    return this.guard(async () => {
+      try {
+        const block = await this.client.getBlock({ blockNumber, includeTransactions: true });
+        const tx = block.transactions.find((t) => t.from.toLowerCase() === from.toLowerCase() && t.nonce === nonce);
+        return tx?.hash ?? null;
+      } catch (error) {
+        if (error instanceof BlockNotFoundError) return null;
         throw error;
       }
     });
