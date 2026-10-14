@@ -81,9 +81,9 @@ const coingeckoProviderSchema = z
      */
     cacheSeconds: z.number().int().min(0).default(60),
     /**
-     * After a failed response (HTTP 429 or any other) or a network failure, no request for this many seconds (or
-     * the response's `Retry-After`), doubling on each further failure up to `maxBackoffSeconds`. A cached response
-     * that is still within freshness is served meanwhile.
+     * After a failed request (any HTTP error, a body that is not JSON or names no configured coin, a network
+     * failure), no request for this many seconds, doubling on each further failure up to `maxBackoffSeconds`; a
+     * longer `Retry-After` wins, a shorter one never shortens the wait. The last good response is served meanwhile.
      */
     backoffSeconds: z.number().int().positive().default(60),
     maxBackoffSeconds: z.number().int().positive().default(600),

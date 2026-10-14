@@ -62,10 +62,11 @@ an optional `freshnessSeconds`.
   entries on different chains are distinct observations of **one** family.
 - `coingecko`: `GET <baseUrl>/api/v3/simple/price?ids=<every coinId>&vs_currencies=usd&include_last_updated_at=true`
   through `ports.fetch`: one request for all coins, shared by concurrent callers and served for `cacheSeconds`
-  (default 60). After a failed response (HTTP 429 or any other) or a network failure no request is sent for
-  `backoffSeconds` (default 60, or the response's `Retry-After`), doubling up to `maxBackoffSeconds` (default 600);
-  meanwhile the last response is served, and each coin's `last_updated_at` still decides `stale`. This keeps the
-  free tier usable on a shared IP without a key. `apiKeyEnv` names the environment variable holding the key (sent as `apiKeyHeader`:
+  (default 60). After a failed request (any HTTP error, a body that is not JSON or names no configured coin, a
+  network failure) no request is sent for `backoffSeconds` (default 60), doubling up to `maxBackoffSeconds` (default
+  600); a longer `Retry-After` wins, a shorter one never shortens the wait. Meanwhile the last good response is
+  served, each coin's `last_updated_at` still decides `stale`, and every failure is logged with its cause and wait.
+  This keeps the free tier usable on a shared IP without a key. `apiKeyEnv` names the environment variable holding the key (sent as `apiKeyHeader`:
   `x-cg-demo-api-key`, or `x-cg-pro-api-key` with `baseUrl` `https://pro-api.coingecko.com`); no key is sent when
   the variable is unset. The key never appears in logs or observations. `apiKeyEnv` may not name a reserved
   variable (`BALANCER_PRIVATE_KEY`, `GATEWAY_BALANCER_CONFIG`): the load fails naming

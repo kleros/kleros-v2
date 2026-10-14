@@ -125,7 +125,7 @@ describe("CoingeckoProvider", () => {
       };
       expect(await detail()).toBe("HTTP 429 from CoinGecko: next request in 60s");
       clock.advance(30_000);
-      expect(await detail("USDC")).toBe("CoinGecko rate-limited: next request in 30s");
+      expect(await detail("USDC")).toBe("HTTP 429 from CoinGecko: next request in 30s");
       expect(calls).toHaveLength(1);
       const waits: string[] = [];
       for (const seconds of [60, 120, 240, 480, 600, 600]) {
@@ -143,23 +143,101 @@ describe("CoingeckoProvider", () => {
       expect(calls).toHaveLength(7);
     });
 
-    it("honours Retry-After, in seconds or as an HTTP date", async () => {
+    it("honours a longer Retry-After, in seconds or as an HTTP date, and never a shorter one", async () => {
       const clock = new FakeClock(RECORDED_NOW);
-      const inSeconds = provider(
-        stubFetch(() => new Response("", { status: 429, headers: { "retry-after": "90" } })),
+      const once = async (status: number, retryAfter: string) => {
+        const o = await provider(
+          stubFetch(() => new Response("", { status, headers: { "retry-after": retryAfter } })),
+          { clock }
+        ).observe("ETH");
+        return o.kind === "error" ? o.detail : o.kind;
+      };
+      const inSeconds = (ms: number) => new Date(RECORDED_NOW.getTime() + ms).toUTCString();
+      expect(await once(429, "90")).toBe("HTTP 429 from CoinGecko: next request in 90s");
+      expect(await once(503, inSeconds(300_000))).toBe("HTTP 503 from CoinGecko: next request in 300s");
+      expect(await once(503, inSeconds(45_000))).toBe("HTTP 503 from CoinGecko: next request in 60s");
+      expect(await once(429, "86400")).toBe("HTTP 429 from CoinGecko: next request in 600s");
+    });
+
+    it("keeps doubling when every 429 carries a zero or past Retry-After", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      const past = new Date(RECORDED_NOW.getTime() - 3_600_000).toUTCString();
+      let n = 0;
+      const cg = provider(
+        stubFetch(
+          () => new Response("", { status: 429, headers: { "retry-after": n++ % 2 === 0 ? "0" : past } }),
+          calls
+        ),
         { clock }
       );
-      const first = await inSeconds.observe("ETH");
-      expect(first.kind === "error" && first.detail).toBe("HTTP 429 from CoinGecko: next request in 90s");
-      const date = new Date(RECORDED_NOW.getTime() + 45_000).toUTCString();
-      const asDate = provider(
-        stubFetch(() => new Response("", { status: 503, headers: { "retry-after": date } })),
-        {
-          clock,
-        }
+      const waits: string[] = [];
+      for (const seconds of [0, 60, 120, 240]) {
+        clock.advance(seconds * 1000);
+        const o = await cg.observe("ETH");
+        waits.push(o.kind === "error" ? o.detail : o.kind);
+        clock.advance(1_000);
+        await cg.observe("ETH"); // inside the quiet period: nothing sent
+        clock.advance(-1_000);
+      }
+      expect(waits).toEqual([
+        "HTTP 429 from CoinGecko: next request in 60s",
+        "HTTP 429 from CoinGecko: next request in 120s",
+        "HTTP 429 from CoinGecko: next request in 240s",
+        "HTTP 429 from CoinGecko: next request in 480s",
+      ]);
+      expect(calls).toHaveLength(4);
+    });
+
+    it("backs off on a 200 that is not JSON or names no configured coin, serving the last good response", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      let body: string | undefined;
+      const cg = provider(
+        stubFetch((url) => (body === undefined ? fixtureResponse(url) : new Response(body)), calls),
+        { clock }
       );
-      const second = await asDate.observe("ETH");
-      expect(second.kind === "error" && second.detail).toBe("HTTP 503 from CoinGecko: next request in 45s");
+      expect((await cg.observe("ETH")).kind).toBe("price");
+      for (const bad of ["<html>captcha</html>", JSON.stringify({ status: { error_code: 429 } })]) {
+        body = bad;
+        clock.advance(600_000); // past the cache and any earlier quiet period
+        expect(await cg.observe("ETH")).toMatchObject({ kind: "price", priceE18: 2685_050_000_000_000_000_000n });
+        const sent = calls.length;
+        clock.advance(30_000);
+        expect((await cg.observe("USDC")).kind).toBe("price");
+        expect(calls).toHaveLength(sent); // still quiet
+      }
+      expect(calls).toHaveLength(3);
+    });
+
+    it("backs off after a network failure, and the detail names the cause", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      const logger = new FakeLogger();
+      const cg = provider(
+        async (input) => {
+          calls.push({ url: String(input), headers: {} });
+          throw new Error("socket hang up");
+        },
+        { clock, logger }
+      );
+      const first = await cg.observe("ETH");
+      expect(first.kind === "error" && first.detail).toBe("socket hang up: next request in 60s");
+      clock.advance(30_000);
+      const quiet = await cg.observe("ETH");
+      expect(quiet.kind === "error" && quiet.detail).toBe("socket hang up: next request in 30s");
+      expect(calls).toHaveLength(1);
+      expect(logger.entries.length).toBe(1);
+    });
+
+    it("expires the cache when the clock moves backwards", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      const cg = provider(stubFetch(fixtureResponse, calls), { clock });
+      await cg.observe("ETH");
+      clock.advance(-120_000);
+      await cg.observe("ETH");
+      expect(calls).toHaveLength(2);
     });
 
     it("serves the last response during a back-off while it is fresh, then reports it stale", async () => {
@@ -265,7 +343,7 @@ describe("CoingeckoProvider", () => {
     const observation = await failing.observe("ETH");
     expect(observation.kind).toBe("error");
     const detail = observation.kind === "error" ? observation.detail : "";
-    expect(detail).toBe(`${"x".repeat(295)}[redacted] trailing text`.slice(0, 300) + "…");
+    expect(detail).toBe(`${"x".repeat(295)}[redacted] trailing text`.slice(0, 300) + "…: next request in 60s");
     expect(detail).not.toContain(SECRET.slice(0, 5));
     expect(JSON.stringify(logger.entries)).not.toContain(SECRET.slice(0, 5));
   });

@@ -14,16 +14,17 @@ export function decimalToE18(text: string): bigint {
 }
 
 /** One request's outcome, shared by every caller that waited on it. */
-type Fetched = { kind: "body"; body: unknown } | { kind: "malformed" } | { kind: "error"; detail: string };
+type Fetched = { kind: "body"; body: unknown } | { kind: "error"; detail: string };
 
 /**
  * CoinGecko `/api/v3/simple/price` through `ports.fetch`. The API key (optional) is read from the environment
  * variable named in the configuration and only ever placed in the request header: never logged or reported.
  *
  * Rate limits: every configured coin id is fetched in one request, concurrent callers share it, and the response is
- * served for `cacheSeconds`. After a failed response (HTTP 429 or any other) or a network failure it sends nothing
- * for `backoffSeconds` (or `Retry-After`), doubling up to `maxBackoffSeconds`, and serves the last response
- * meanwhile; each coin's own `last_updated_at` still decides `stale`.
+ * served for `cacheSeconds`. After a failed request (any HTTP error, a body that is not JSON or names no configured
+ * coin, a network failure) it sends nothing for `backoffSeconds`, doubling up to `maxBackoffSeconds` (a longer
+ * `Retry-After` wins, a shorter one never shortens the wait), and serves the last good response meanwhile; each
+ * coin's own `last_updated_at` still decides `stale`.
  */
 export class CoingeckoProvider implements PriceProvider {
   readonly id = "coingecko";
@@ -32,6 +33,8 @@ export class CoingeckoProvider implements PriceProvider {
   private inflight?: Promise<Fetched>;
   private backoffUntilMs = 0;
   private lastBackoffSeconds = 0;
+  /** The cause of the current quiet period, repeated in every observation it answers. */
+  private lastFailure = "";
 
   constructor(
     readonly source: string,
@@ -45,19 +48,20 @@ export class CoingeckoProvider implements PriceProvider {
     const coinId = this.config.coinIds[base];
     if (!coinId) return { kind: "error", ...this.tag(base), detail: `no CoinGecko coin id for ${base}` };
     const now = this.deps.clock.now().getTime();
-    if (this.cached && now - this.cached.fetchedAtMs < (this.config.cacheSeconds ?? 60) * 1000) {
+    const age = this.cached ? now - this.cached.fetchedAtMs : -1;
+    // A clock that moved backwards (age < 0) expires the cache instead of extending it.
+    if (this.cached && age >= 0 && age < (this.config.cacheSeconds ?? 60) * 1000) {
       return this.parse(base, coinId, this.cached.body);
     }
-    if (now < this.backoffUntilMs) {
-      const wait = Math.ceil((this.backoffUntilMs - now) / 1000);
-      return this.cachedOr(base, coinId, `CoinGecko rate-limited: next request in ${wait}s`);
+    const quiet = this.backoffUntilMs - now;
+    if (quiet > 0 && quiet <= this.maxBackoffSeconds() * 1000) {
+      return this.cachedOr(base, coinId, `${this.lastFailure}: next request in ${Math.ceil(quiet / 1000)}s`);
     }
     this.inflight ??= this.request().finally(() => {
       this.inflight = undefined;
     });
     const fetched = await this.inflight;
     if (fetched.kind === "body") return this.parse(base, coinId, fetched.body);
-    if (fetched.kind === "malformed") return this.malformed(base, "not JSON");
     return this.cachedOr(base, coinId, fetched.detail);
   }
 
@@ -76,40 +80,57 @@ export class CoingeckoProvider implements PriceProvider {
     const headers: Record<string, string> = { accept: "application/json" };
     const key = this.config.apiKeyEnv ? this.deps.env[this.config.apiKeyEnv] : undefined;
     if (key) headers[this.config.apiKeyHeader] = key;
+    let response: Response;
     try {
-      const response = await this.deps.fetch(url.toString(), { headers });
-      if (!response.ok) {
-        const wait = this.backOff(retryAfterSeconds(response.headers.get("retry-after"), this.deps.clock.now()));
-        return { kind: "error", detail: `HTTP ${response.status} from CoinGecko: next request in ${wait}s` };
-      }
-      const text = await response.text();
-      let body: unknown;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        return { kind: "malformed" };
-      }
-      this.cached = { fetchedAtMs: this.deps.clock.now().getTime(), body };
-      this.lastBackoffSeconds = 0;
-      return { kind: "body", body };
+      response = await this.deps.fetch(url.toString(), { headers });
     } catch (error) {
       // Redact before truncating, so a key cut at the truncation boundary cannot survive as a partial prefix.
-      const detail = errorDetail(redact(error instanceof Error ? error.message : String(error), key));
-      this.deps.logger.warn("coingecko request failed", { source: this.source, detail });
-      this.backOff(undefined);
-      return { kind: "error", detail };
+      return this.fail(errorDetail(redact(error instanceof Error ? error.message : String(error), key)), undefined);
     }
+    if (!response.ok) {
+      const retryAfter = retryAfterSeconds(response.headers.get("retry-after"), this.deps.clock.now());
+      return this.fail(`HTTP ${response.status} from CoinGecko`, retryAfter);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      return this.fail("malformed CoinGecko response: not JSON", undefined);
+    }
+    // A body without any configured coin (an error object, `{}`, a CDN page in JSON) never replaces a good one.
+    const ids = Object.values(this.config.coinIds);
+    if (!body || typeof body !== "object" || !ids.some((id) => id in (body as object))) {
+      return this.fail("malformed CoinGecko response: no configured coin", undefined);
+    }
+    this.cached = { fetchedAtMs: this.deps.clock.now().getTime(), body };
+    this.lastBackoffSeconds = 0;
+    return { kind: "body", body };
   }
 
-  /** Starts (or doubles) the quiet period and returns its length in seconds. */
+  /** Records a failed request: starts or doubles the quiet period, logs it, and returns the error with its wait. */
+  private fail(detail: string, retryAfter: number | undefined): Fetched {
+    const wait = this.backOff(retryAfter);
+    this.lastFailure = detail;
+    this.deps.logger.warn("coingecko request failed", { source: this.source, detail, nextRequestInSeconds: wait });
+    return { kind: "error", detail: `${detail}: next request in ${wait}s` };
+  }
+
+  /**
+   * Starts (or doubles) the quiet period and returns its length in seconds. A `Retry-After` can lengthen the wait,
+   * never shorten it: a zero or past value still doubles.
+   */
   private backOff(retryAfter: number | undefined): number {
-    const first = this.config.backoffSeconds ?? 60;
-    const max = this.config.maxBackoffSeconds ?? 600;
+    const max = this.maxBackoffSeconds();
+    const first = Math.min(this.config.backoffSeconds ?? 60, max);
     const doubled = this.lastBackoffSeconds > 0 ? Math.min(this.lastBackoffSeconds * 2, max) : first;
-    const wait = retryAfter !== undefined ? Math.min(Math.max(retryAfter, 1), max) : doubled;
-    this.lastBackoffSeconds = Math.max(wait, Math.min(doubled, max));
+    const wait = Math.min(Math.max(retryAfter ?? 0, doubled), max);
+    this.lastBackoffSeconds = wait;
     this.backoffUntilMs = this.deps.clock.now().getTime() + wait * 1000;
     return wait;
+  }
+
+  private maxBackoffSeconds(): number {
+    return this.config.maxBackoffSeconds ?? 600;
   }
 
   private tag(base: string): { source: string; family: string; base: string } {
