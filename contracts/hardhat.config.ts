@@ -196,7 +196,8 @@ const config: HardhatUserConfig = {
     },
     mainnet: {
       chainId: 1,
-      url: `https://mainnet.infura.io/v3/${process.env.INFURA_API_KEY}`,
+      // Also the companion of `arbitrum`: hardhat-deploy queries it on every arbitrum deploy (the Veashi step 2 too).
+      url: process.env.MAINNET_RPC ?? `https://mainnet.infura.io/v3/${process.env.INFURA_API_KEY}`,
       accounts: process.env.MAINNET_PRIVATE_KEY !== undefined ? [process.env.MAINNET_PRIVATE_KEY] : [],
       live: true,
       saveDeployments: true,

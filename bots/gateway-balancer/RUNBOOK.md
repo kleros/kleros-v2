@@ -264,6 +264,7 @@ Run each step in order and stop at the first failure. Commands run from the repo
 | `BASE_RPC`              | contracts deploy                | Base RPC URL (default: Infura with `INFURA_API_KEY`).                                                          |
 | `ARBITRUM_RPC`          | contracts deploy                | Arbitrum RPC URL (default: Infura with `INFURA_API_KEY`); step 3 also reads the HomeGateway through it.       |
 | `INFURA_API_KEY`        | contracts deploy                | Only when `BASE_RPC`/`ARBITRUM_RPC` are unset.                                                                |
+| `MAINNET_RPC`           | contracts deploy (step 2)       | Ethereum L1 RPC URL: `arbitrum`'s companion network, queried on every Arbitrum deploy. Unset, it is Infura's with `INFURA_API_KEY`. |
 | `ETHERSCAN_API_KEY`     | contracts verify                | Etherscan v2 key, verifies on Basescan and Arbiscan.                                                         |
 | `BALANCER_PRIVATE_KEY`  | bot                             | The bot's EOA key.                                                                                           |
 | `BASE_RPC_URL`, `ARBITRUM_RPC_URL` | bot                  | The bot's RPC URLs (`topology.chains[].rpcUrlEnv`).                                                           |
