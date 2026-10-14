@@ -1,0 +1,2007 @@
+{
+  "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+  "abi": [
+    {
+      "stateMutability": "payable",
+      "type": "fallback"
+    },
+    {
+      "stateMutability": "payable",
+      "type": "receive"
+    },
+    {
+      "inputs": [],
+      "name": "AdapterAlreadyUsed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyInitialized",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyRelayed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ArbitrationFeesNotEnough",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "CannotRuleTwice",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "DisputeDoesNotExist",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        }
+      ],
+      "name": "DuplicateOracle",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedDelegateCall",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "GovernorOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "GovernorOrKeeperOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "HomeGatewayMessageSenderOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InsufficientFees",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "implementation",
+          "type": "address"
+        }
+      ],
+      "name": "InvalidImplementation",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidOracle",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidRate",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidThreshold",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "KeeperCannotChangeDecimals",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "KeeperChangeTooLarge",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "KeeperCooldownActive",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "KeeperNotSet",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotImplemented",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotInitializing",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        }
+      ],
+      "name": "OracleNotEnabled",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "TokenNotAccepted",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "TransferFailed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UUPSUnauthorizedCallContext",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "slot",
+          "type": "bytes32"
+        }
+      ],
+      "name": "UUPSUnsupportedProxiableUUID",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UnexpectedAdapters",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "WrongSourceChain",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "YaruOnly",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IERC20",
+          "name": "_token",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "bool",
+          "name": "_accepted",
+          "type": "bool"
+        }
+      ],
+      "name": "AcceptedFeeToken",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint96",
+          "name": "_courtID",
+          "type": "uint96"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_feeForJuror",
+          "type": "uint256"
+        }
+      ],
+      "name": "ArbitrationCostModified",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_foreignArbitrable",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_foreignDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        }
+      ],
+      "name": "CrossChainDisputeOutgoing",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "DefaultOraclesSet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "contract IArbitrableV2",
+          "name": "_arbitrable",
+          "type": "address"
+        }
+      ],
+      "name": "DisputeCreation",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_messageId",
+          "type": "uint256"
+        }
+      ],
+      "name": "DisputeRelayed",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_to",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_jurorFeeAmount",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_bridgingFeeAmount",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "FeesWithdrawn",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_homeNativeRate",
+          "type": "uint256"
+        }
+      ],
+      "name": "HomeNativeRateChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint64",
+          "name": "version",
+          "type": "uint64"
+        }
+      ],
+      "name": "Initialized",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_keeper",
+          "type": "address"
+        }
+      ],
+      "name": "KeeperChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_maxChangeBps",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_cooldown",
+          "type": "uint256"
+        }
+      ],
+      "name": "KeeperGuardrailsChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint64",
+          "name": "_rateInEth",
+          "type": "uint64"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "_rateDecimals",
+          "type": "uint8"
+        }
+      ],
+      "name": "NewCurrencyRate",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IReporter",
+          "name": "_outboundReporter",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IAdapter",
+          "name": "_outboundAdapter",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IAdapter",
+          "name": "_inboundAdapter",
+          "type": "address"
+        }
+      ],
+      "name": "OracleAdded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_bridgingCost",
+          "type": "uint256"
+        }
+      ],
+      "name": "OracleBridgingCostSet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "_enabled",
+          "type": "bool"
+        }
+      ],
+      "name": "OracleEnabled",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IArbitrableV2",
+          "name": "_arbitrable",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        }
+      ],
+      "name": "Ruling",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "newImplementation",
+          "type": "address"
+        }
+      ],
+      "name": "Upgraded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        }
+      ],
+      "name": "YahoChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        }
+      ],
+      "name": "YaruChanged",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "RATE_PRECISION",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IReporter",
+          "name": "_outboundReporter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "_outboundAdapter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "_inboundAdapter",
+          "type": "address"
+        }
+      ],
+      "name": "addOracle",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "oracleID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        }
+      ],
+      "name": "arbitrationCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "cost",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "arbitrationCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "cost",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "arbitrationCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "cost",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        }
+      ],
+      "name": "arbitrationCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "cost",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "availableFees",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "total",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "jurorFees",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "bridgingFees",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        }
+      ],
+      "name": "bridgingCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "cost",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "_accepted",
+          "type": "bool"
+        }
+      ],
+      "name": "changeAcceptedFeeTokens",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint96",
+          "name": "_courtID",
+          "type": "uint96"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_feeForJuror",
+          "type": "uint256"
+        }
+      ],
+      "name": "changeCourtJurorFee",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint64",
+          "name": "_rateInEth",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint8",
+          "name": "_rateDecimals",
+          "type": "uint8"
+        }
+      ],
+      "name": "changeCurrencyRates",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_governor",
+          "type": "address"
+        }
+      ],
+      "name": "changeGovernor",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_homeGateway",
+          "type": "address"
+        }
+      ],
+      "name": "changeHomeGateway",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_homeNativeRate",
+          "type": "uint256"
+        }
+      ],
+      "name": "changeHomeNativeRate",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_keeper",
+          "type": "address"
+        }
+      ],
+      "name": "changeKeeper",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_maxChangeBps",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_cooldown",
+          "type": "uint256"
+        }
+      ],
+      "name": "changeKeeperGuardrails",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        }
+      ],
+      "name": "changeYaho",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        }
+      ],
+      "name": "changeYaru",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_toToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_amountInEth",
+          "type": "uint256"
+        }
+      ],
+      "name": "convertEthToTokenAmount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "createDispute",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        }
+      ],
+      "name": "createDispute",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_feeAmount",
+          "type": "uint256"
+        }
+      ],
+      "name": "createDispute",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_feeAmount",
+          "type": "uint256"
+        }
+      ],
+      "name": "createDispute",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "currencyRates",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "feePaymentAccepted",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint64",
+          "name": "rateInEth",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint8",
+          "name": "rateDecimals",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "currentRuling",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        },
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "disputeHashToForeignID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "disputeHashtoDisputeData",
+      "outputs": [
+        {
+          "internalType": "uint248",
+          "name": "id",
+          "type": "uint248"
+        },
+        {
+          "internalType": "bool",
+          "name": "ruled",
+          "type": "bool"
+        },
+        {
+          "internalType": "address",
+          "name": "arbitrable",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "relayed",
+          "type": "bool"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "feesForJurors",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "feesForBridging",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "feeBalances",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "totalFeesForJurors",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "totalFeesForBridging",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "sumJurorFeesWithdrawn",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "sumBridgingFeesWithdrawn",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint96",
+          "name": "courtId",
+          "type": "uint96"
+        }
+      ],
+      "name": "feeForJuror",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getDefaultOracles",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256[]",
+              "name": "oracleIDs",
+              "type": "uint256[]"
+            },
+            {
+              "internalType": "uint256",
+              "name": "threshold",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct ForeignGateway.OracleSelection",
+          "name": "selection",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "getDisputeOracles",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256[]",
+              "name": "oracleIDs",
+              "type": "uint256[]"
+            },
+            {
+              "internalType": "uint256",
+              "name": "threshold",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct ForeignGateway.OracleSelection",
+          "name": "selection",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "governor",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "homeChainID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "homeGateway",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "homeNativeRate",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_governor",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "_keeper",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_homeChainID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_homeGateway",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_homeNativeRate",
+          "type": "uint256"
+        },
+        {
+          "components": [
+            {
+              "internalType": "contract IReporter",
+              "name": "outboundReporter",
+              "type": "address"
+            },
+            {
+              "internalType": "contract IAdapter",
+              "name": "outboundAdapter",
+              "type": "address"
+            },
+            {
+              "internalType": "contract IAdapter",
+              "name": "inboundAdapter",
+              "type": "address"
+            },
+            {
+              "internalType": "bool",
+              "name": "enabled",
+              "type": "bool"
+            }
+          ],
+          "internalType": "struct ForeignGateway.Oracle[]",
+          "name": "_oracles",
+          "type": "tuple[]"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "_defaultOracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_defaultThreshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "initialize",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IAdapter",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "isInboundAdapter",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IAdapter",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "isOutboundAdapter",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "keeper",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "keeperCooldown",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "keeperMaxChangeBps",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "valueKey",
+          "type": "bytes32"
+        }
+      ],
+      "name": "lastKeeperUpdate",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_sourceChainId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_sender",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        },
+        {
+          "internalType": "contract IAdapter[]",
+          "name": "_adapters",
+          "type": "address[]"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_data",
+          "type": "bytes"
+        }
+      ],
+      "name": "onMessage",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "oracleID",
+          "type": "uint256"
+        }
+      ],
+      "name": "oracleBridgingCost",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "oracleCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "oracleID",
+          "type": "uint256"
+        }
+      ],
+      "name": "oracles",
+      "outputs": [
+        {
+          "internalType": "contract IReporter",
+          "name": "outboundReporter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "outboundAdapter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "inboundAdapter",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "enabled",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "proxiableUUID",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_foreignDisputeID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_choices",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_extraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_externalDisputeID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_templateId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "string",
+          "name": "_templateUri",
+          "type": "string"
+        }
+      ],
+      "name": "relayDispute",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "messageId",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "setDefaultOracles",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_bridgingCost",
+          "type": "uint256"
+        }
+      ],
+      "name": "setOracleBridgingCost",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "_enabled",
+          "type": "bool"
+        }
+      ],
+      "name": "setOracleEnabled",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "newImplementation",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes",
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "name": "upgradeToAndCall",
+      "outputs": [],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "version",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_jurorFeeAmount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_bridgingFeeAmount",
+          "type": "uint256"
+        }
+      ],
+      "name": "withdrawFees",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "yaho",
+      "outputs": [
+        {
+          "internalType": "contract IYaho",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "yaru",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_implementation",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_data",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    }
+  ],
+  "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+  "receipt": {
+    "to": null,
+    "from": "0xd602D57cE21Ea992FaA21a375196Ca871dA1eD0C",
+    "contractAddress": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+    "transactionIndex": 20,
+    "gasUsed": "811048",
+    "logsBloom": "0x04000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000040000000000000000000000000000020000000000000100000800000000000000000000000000000000000001000000000000001800000000000000000000000080000004000200000800000000000000002000000100400000000000000000000000000000000000000000000000000000040000000000000000000000000004080000000000000060000000000000000000000000000000000000000000008000000008000000000000",
+    "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+    "logs": [
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x14ac725f40699bf8062a3a1629816d0848c7283714481c5bf766c8072403f378"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000",
+        "logIndex": 39,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "data": "0x000000000000000000000000db364bdcbe89319a28dbaad7b2225767316f845e00000000000000000000000055d6ee3d0ebbb82d58e7437fc905fc19229be424000000000000000000000000e8a05651c3c8a9fe1c8f07d4a4bf9d225d7ab6b3",
+        "logIndex": 40,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000001"
+        ],
+        "data": "0x000000000000000000000000afc2b3026d2d3ed1fbfeb045ac69c1ef3fcfb8f7000000000000000000000000ffa5a8a87b81b7087039a6df4a71d819db66fe540000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd80",
+        "logIndex": 41,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000002"
+        ],
+        "data": "0x000000000000000000000000b589adab067fae921fafdc1e8b724bd798fd71b10000000000000000000000008e217460313b3841bd712219d3907d189ed52993000000000000000000000000c8763f92fcf64b37db9ec840406e22d01bbe0a29",
+        "logIndex": 42,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0xbdb9acc70919f295b7059654b9fb94aa33f7adbd38d7e9cbf7c165e0c70c1b17"
+        ],
+        "data": "0x000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002",
+        "logIndex": 43,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0xc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "logIndex": 44,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "blockNumber": 52581962,
+    "cumulativeGasUsed": "3439189",
+    "status": 1,
+    "byzantium": true
+  },
+  "args": [
+    "0xF715eA80f5cf56A9ABE150394193541396Dc03A1",
+    "0x25136cc3000000000000000000000000d602d57ce21ea992faa21a375196ca871da1ed0c000000000000000000000000e72be6e4587f1e6b9387a60bf7f00ddf4b2a857a000000000000000000000000000000000000000000000000000000000000a4b1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000088faa01842e32bea05b167c679443009c38911830000000000000000000000008ef6a2c992fcaa06c9e4e08399fad407cab2edbf0000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000002e000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003000000000000000000000000db364bdcbe89319a28dbaad7b2225767316f845e00000000000000000000000055d6ee3d0ebbb82d58e7437fc905fc19229be424000000000000000000000000e8a05651c3c8a9fe1c8f07d4a4bf9d225d7ab6b30000000000000000000000000000000000000000000000000000000000000001000000000000000000000000afc2b3026d2d3ed1fbfeb045ac69c1ef3fcfb8f7000000000000000000000000ffa5a8a87b81b7087039a6df4a71d819db66fe540000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000b589adab067fae921fafdc1e8b724bd798fd71b10000000000000000000000008e217460313b3841bd712219d3907d189ed52993000000000000000000000000c8763f92fcf64b37db9ec840406e22d01bbe0a2900000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  ],
+  "numDeployments": 1,
+  "solcInputHash": "40826e6e0b41144708a4552913cbb029",
+  "metadata": "{\"compiler\":{\"version\":\"0.8.30+commit.73712a01\"},\"language\":\"Solidity\",\"output\":{\"abi\":[{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_implementation\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"_data\",\"type\":\"bytes\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"stateMutability\":\"payable\",\"type\":\"fallback\"},{\"stateMutability\":\"payable\",\"type\":\"receive\"}],\"devdoc\":{\"author\":\"Simon Malatrait <simon.malatrait@grenoble-inp.org>\",\"details\":\"This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.We refer to the Proxiable contract (as per ERC-1822) with `implementation`.Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>\",\"kind\":\"dev\",\"methods\":{\"constructor\":{\"details\":\"Initializes the upgradeable proxy with an initial implementation specified by `_implementation`. If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor.\"}},\"stateVariables\":{\"IMPLEMENTATION_SLOT\":{\"details\":\"Storage slot with the address of the current implementation. This is the keccak-256 hash of \\\"eip1967.proxy.implementation\\\" subtracted by 1, and is validated in the constructor. NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)\"}},\"title\":\"UUPS Proxy\",\"version\":1},\"userdoc\":{\"kind\":\"user\",\"methods\":{},\"version\":1}},\"settings\":{\"compilationTarget\":{\"src/proxy/UUPSProxy.sol\":\"UUPSProxy\"},\"evmVersion\":\"paris\",\"libraries\":{},\"metadata\":{\"bytecodeHash\":\"ipfs\",\"useLiteralContent\":true},\"optimizer\":{\"enabled\":true,\"runs\":10000},\"remappings\":[],\"viaIR\":true},\"sources\":{\"src/proxy/UUPSProxy.sol\":{\"content\":\"//SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\n/// @title UUPS Proxy\\n/// @author Simon Malatrait <simon.malatrait@grenoble-inp.org>\\n/// @dev This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.\\n/// @dev This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.\\n/// @dev We refer to the Proxiable contract (as per ERC-1822) with `implementation`.\\n/// @dev Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>\\ncontract UUPSProxy {\\n    /// @dev Storage slot with the address of the current implementation.\\n    /// This is the keccak-256 hash of \\\"eip1967.proxy.implementation\\\" subtracted by 1, and is\\n    /// validated in the constructor.\\n    /// NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)\\n    bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;\\n\\n    // ************************************* //\\n    // *            Constructor            * //\\n    // ************************************* //\\n\\n    /// @dev Initializes the upgradeable proxy with an initial implementation specified by `_implementation`.\\n    /// If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded\\n    /// function call, and allows initializing the storage of the proxy like a Solidity constructor.\\n    constructor(address _implementation, bytes memory _data) {\\n        assembly {\\n            sstore(IMPLEMENTATION_SLOT, _implementation)\\n        }\\n\\n        if (_data.length != 0) {\\n            (bool success, ) = _implementation.delegatecall(_data);\\n            require(success, \\\"Proxy Constructor failed\\\");\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *         State Modifiers           * //\\n    // ************************************* //\\n\\n    /// @dev Delegates the current call to `implementation`.\\n    /// NOTE: This function does not return to its internal call site, it will return directly to the external caller.\\n    function _delegate(address implementation) internal {\\n        assembly {\\n            // Copy msg.data. We take full control of memory in this inline assembly\\n            // block because it will not return to Solidity code. We overwrite the\\n            // Solidity scratch pad at memory position 0.\\n            calldatacopy(0, 0, calldatasize())\\n\\n            // Call the implementation.\\n            // out and outsize are 0 because we don't know the size yet.\\n            let result := delegatecall(gas(), implementation, 0, calldatasize(), 0, 0)\\n\\n            // Copy the returned data.\\n            returndatacopy(0, 0, returndatasize())\\n\\n            switch result\\n            // delegatecall returns 0 on error.\\n            case 0 {\\n                revert(0, returndatasize())\\n            }\\n            default {\\n                return(0, returndatasize())\\n            }\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Internal Views            * //\\n    // ************************************* //\\n\\n    function _getImplementation() internal view returns (address implementation) {\\n        assembly {\\n            implementation := sload(IMPLEMENTATION_SLOT)\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Fallback                * //\\n    // ************************************* //\\n\\n    /// @dev Fallback function that delegates calls to the address returned by `_implementation()`.\\n    /// @dev Will run if no other function in the contract matches the call data.\\n    fallback() external payable {\\n        _delegate(_getImplementation());\\n    }\\n\\n    receive() external payable {\\n        _delegate(_getImplementation());\\n    }\\n}\\n\",\"keccak256\":\"0x0c2cf69714fddf4aaae7dadd53afe0c376178953313ce5b3af72b834e46b2c77\",\"license\":\"MIT\"}},\"version\":1}",
+  "bytecode": "0x608060405234610162576102398038038061001981610167565b9283398101604082820312610162578151916001600160a01b0383168303610162576020810151906001600160401b038211610162570181601f820112156101625780519061006f61006a836101a2565b610167565b92828452602083830101116101625760005b82811061014d575050602060009183010152817f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc558051806100cc575b604051607b90816101be8239f35b6000926020849301905af43d15610148573d6100ea61006a826101a2565b908152600060203d92013e5b15610103573880806100be565b60405162461bcd60e51b815260206004820152601860248201527f50726f787920436f6e7374727563746f72206661696c656400000000000000006044820152606490fd5b6100f6565b80602080928401015182828701015201610081565b600080fd5b6040519190601f01601f191682016001600160401b0381118382101761018c57604052565b634e487b7160e01b600052604160045260246000fd5b6001600160401b03811161018c57601f01601f19166020019056fe60806040526000807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d6000803e156040573d6000f35b3d6000fdfea2646970667358221220b9c6813544fa3ff958fd3d9c209bd1bceebeac644e3fae26bdab095533358bb564736f6c634300081e0033",
+  "deployedBytecode": "0x60806040526000807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d6000803e156040573d6000f35b3d6000fdfea2646970667358221220b9c6813544fa3ff958fd3d9c209bd1bceebeac644e3fae26bdab095533358bb564736f6c634300081e0033",
+  "execute": {
+    "methodName": "initialize",
+    "args": [
+      "0xd602D57cE21Ea992FaA21a375196Ca871dA1eD0C",
+      "0xe72BE6e4587F1e6B9387a60BF7f00DDF4B2a857a",
+      42161,
+      "0x0000000000000000000000000000000000000000",
+      "0x88fAa01842E32beA05b167C679443009c3891183",
+      "0x8eF6a2C992fCAA06C9E4e08399fad407CAB2eDBF",
+      "1000000000000000000",
+      [
+        {
+          "outboundReporter": "0xDb364bDCbE89319A28dbaaD7B2225767316f845e",
+          "outboundAdapter": "0x55d6eE3D0ebbB82D58E7437FC905Fc19229Be424",
+          "inboundAdapter": "0xE8A05651c3C8a9fE1C8F07D4A4Bf9D225D7Ab6b3",
+          "enabled": true
+        },
+        {
+          "outboundReporter": "0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7",
+          "outboundAdapter": "0xfFA5A8A87b81b7087039a6Df4A71d819db66fE54",
+          "inboundAdapter": "0x9a8b9BE75F5811989a47b7b3749EAC3D95bbDD80",
+          "enabled": true
+        },
+        {
+          "outboundReporter": "0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1",
+          "outboundAdapter": "0x8E217460313B3841BD712219D3907D189ED52993",
+          "inboundAdapter": "0xc8763f92fCf64b37dB9eC840406E22D01BBe0A29",
+          "enabled": true
+        }
+      ],
+      [
+        0,
+        1,
+        2
+      ],
+      2
+    ]
+  },
+  "implementation": "0xF715eA80f5cf56A9ABE150394193541396Dc03A1",
+  "devdoc": {
+    "author": "Simon Malatrait <simon.malatrait@grenoble-inp.org>",
+    "details": "This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.We refer to the Proxiable contract (as per ERC-1822) with `implementation`.Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>",
+    "kind": "dev",
+    "methods": {
+      "constructor": {
+        "details": "Initializes the upgradeable proxy with an initial implementation specified by `_implementation`. If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor."
+      }
+    },
+    "stateVariables": {
+      "IMPLEMENTATION_SLOT": {
+        "details": "Storage slot with the address of the current implementation. This is the keccak-256 hash of \"eip1967.proxy.implementation\" subtracted by 1, and is validated in the constructor. NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)"
+      }
+    },
+    "title": "UUPS Proxy",
+    "version": 1
+  },
+  "userdoc": {
+    "kind": "user",
+    "methods": {},
+    "version": 1
+  },
+  "storageLayout": {
+    "storage": [],
+    "types": null
+  }
+}

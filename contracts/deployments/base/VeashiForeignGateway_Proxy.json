@@ -1,0 +1,156 @@
+{
+  "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_implementation",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_data",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "stateMutability": "payable",
+      "type": "fallback"
+    },
+    {
+      "stateMutability": "payable",
+      "type": "receive"
+    }
+  ],
+  "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+  "receipt": {
+    "to": null,
+    "from": "0xd602D57cE21Ea992FaA21a375196Ca871dA1eD0C",
+    "contractAddress": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+    "transactionIndex": 20,
+    "gasUsed": "811048",
+    "logsBloom": "0x04000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000040000000000000000000000000000020000000000000100000800000000000000000000000000000000000001000000000000001800000000000000000000000080000004000200000800000000000000002000000100400000000000000000000000000000000000000000000000000000040000000000000000000000000004080000000000000060000000000000000000000000000000000000000000008000000008000000000000",
+    "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+    "logs": [
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x14ac725f40699bf8062a3a1629816d0848c7283714481c5bf766c8072403f378"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000",
+        "logIndex": 39,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "data": "0x000000000000000000000000db364bdcbe89319a28dbaad7b2225767316f845e00000000000000000000000055d6ee3d0ebbb82d58e7437fc905fc19229be424000000000000000000000000e8a05651c3c8a9fe1c8f07d4a4bf9d225d7ab6b3",
+        "logIndex": 40,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000001"
+        ],
+        "data": "0x000000000000000000000000afc2b3026d2d3ed1fbfeb045ac69c1ef3fcfb8f7000000000000000000000000ffa5a8a87b81b7087039a6df4a71d819db66fe540000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd80",
+        "logIndex": 41,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0x1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f9",
+          "0x0000000000000000000000000000000000000000000000000000000000000002"
+        ],
+        "data": "0x000000000000000000000000b589adab067fae921fafdc1e8b724bd798fd71b10000000000000000000000008e217460313b3841bd712219d3907d189ed52993000000000000000000000000c8763f92fcf64b37db9ec840406e22d01bbe0a29",
+        "logIndex": 42,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0xbdb9acc70919f295b7059654b9fb94aa33f7adbd38d7e9cbf7c165e0c70c1b17"
+        ],
+        "data": "0x000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002",
+        "logIndex": 43,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "transactionIndex": 20,
+        "blockNumber": 52581962,
+        "transactionHash": "0xead1734ae24c06c67c51fbd0cf7038c86eb83de09bf8ace7821e43331fd0d644",
+        "address": "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+        "topics": [
+          "0xc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "logIndex": 44,
+        "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "blockNumber": 52581962,
+    "cumulativeGasUsed": "3439189",
+    "status": 1,
+    "byzantium": true
+  },
+  "args": [
+    "0xF715eA80f5cf56A9ABE150394193541396Dc03A1",
+    "0x25136cc3000000000000000000000000d602d57ce21ea992faa21a375196ca871da1ed0c000000000000000000000000e72be6e4587f1e6b9387a60bf7f00ddf4b2a857a000000000000000000000000000000000000000000000000000000000000a4b1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000088faa01842e32bea05b167c679443009c38911830000000000000000000000008ef6a2c992fcaa06c9e4e08399fad407cab2edbf0000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000002e000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003000000000000000000000000db364bdcbe89319a28dbaad7b2225767316f845e00000000000000000000000055d6ee3d0ebbb82d58e7437fc905fc19229be424000000000000000000000000e8a05651c3c8a9fe1c8f07d4a4bf9d225d7ab6b30000000000000000000000000000000000000000000000000000000000000001000000000000000000000000afc2b3026d2d3ed1fbfeb045ac69c1ef3fcfb8f7000000000000000000000000ffa5a8a87b81b7087039a6df4a71d819db66fe540000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000b589adab067fae921fafdc1e8b724bd798fd71b10000000000000000000000008e217460313b3841bd712219d3907d189ed52993000000000000000000000000c8763f92fcf64b37db9ec840406e22d01bbe0a2900000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  ],
+  "numDeployments": 1,
+  "solcInputHash": "40826e6e0b41144708a4552913cbb029",
+  "metadata": "{\"compiler\":{\"version\":\"0.8.30+commit.73712a01\"},\"language\":\"Solidity\",\"output\":{\"abi\":[{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_implementation\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"_data\",\"type\":\"bytes\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"stateMutability\":\"payable\",\"type\":\"fallback\"},{\"stateMutability\":\"payable\",\"type\":\"receive\"}],\"devdoc\":{\"author\":\"Simon Malatrait <simon.malatrait@grenoble-inp.org>\",\"details\":\"This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.We refer to the Proxiable contract (as per ERC-1822) with `implementation`.Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>\",\"kind\":\"dev\",\"methods\":{\"constructor\":{\"details\":\"Initializes the upgradeable proxy with an initial implementation specified by `_implementation`. If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor.\"}},\"stateVariables\":{\"IMPLEMENTATION_SLOT\":{\"details\":\"Storage slot with the address of the current implementation. This is the keccak-256 hash of \\\"eip1967.proxy.implementation\\\" subtracted by 1, and is validated in the constructor. NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)\"}},\"title\":\"UUPS Proxy\",\"version\":1},\"userdoc\":{\"kind\":\"user\",\"methods\":{},\"version\":1}},\"settings\":{\"compilationTarget\":{\"src/proxy/UUPSProxy.sol\":\"UUPSProxy\"},\"evmVersion\":\"paris\",\"libraries\":{},\"metadata\":{\"bytecodeHash\":\"ipfs\",\"useLiteralContent\":true},\"optimizer\":{\"enabled\":true,\"runs\":10000},\"remappings\":[],\"viaIR\":true},\"sources\":{\"src/proxy/UUPSProxy.sol\":{\"content\":\"//SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\n/// @title UUPS Proxy\\n/// @author Simon Malatrait <simon.malatrait@grenoble-inp.org>\\n/// @dev This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.\\n/// @dev This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.\\n/// @dev We refer to the Proxiable contract (as per ERC-1822) with `implementation`.\\n/// @dev Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>\\ncontract UUPSProxy {\\n    /// @dev Storage slot with the address of the current implementation.\\n    /// This is the keccak-256 hash of \\\"eip1967.proxy.implementation\\\" subtracted by 1, and is\\n    /// validated in the constructor.\\n    /// NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)\\n    bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;\\n\\n    // ************************************* //\\n    // *            Constructor            * //\\n    // ************************************* //\\n\\n    /// @dev Initializes the upgradeable proxy with an initial implementation specified by `_implementation`.\\n    /// If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded\\n    /// function call, and allows initializing the storage of the proxy like a Solidity constructor.\\n    constructor(address _implementation, bytes memory _data) {\\n        assembly {\\n            sstore(IMPLEMENTATION_SLOT, _implementation)\\n        }\\n\\n        if (_data.length != 0) {\\n            (bool success, ) = _implementation.delegatecall(_data);\\n            require(success, \\\"Proxy Constructor failed\\\");\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *         State Modifiers           * //\\n    // ************************************* //\\n\\n    /// @dev Delegates the current call to `implementation`.\\n    /// NOTE: This function does not return to its internal call site, it will return directly to the external caller.\\n    function _delegate(address implementation) internal {\\n        assembly {\\n            // Copy msg.data. We take full control of memory in this inline assembly\\n            // block because it will not return to Solidity code. We overwrite the\\n            // Solidity scratch pad at memory position 0.\\n            calldatacopy(0, 0, calldatasize())\\n\\n            // Call the implementation.\\n            // out and outsize are 0 because we don't know the size yet.\\n            let result := delegatecall(gas(), implementation, 0, calldatasize(), 0, 0)\\n\\n            // Copy the returned data.\\n            returndatacopy(0, 0, returndatasize())\\n\\n            switch result\\n            // delegatecall returns 0 on error.\\n            case 0 {\\n                revert(0, returndatasize())\\n            }\\n            default {\\n                return(0, returndatasize())\\n            }\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Internal Views            * //\\n    // ************************************* //\\n\\n    function _getImplementation() internal view returns (address implementation) {\\n        assembly {\\n            implementation := sload(IMPLEMENTATION_SLOT)\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Fallback                * //\\n    // ************************************* //\\n\\n    /// @dev Fallback function that delegates calls to the address returned by `_implementation()`.\\n    /// @dev Will run if no other function in the contract matches the call data.\\n    fallback() external payable {\\n        _delegate(_getImplementation());\\n    }\\n\\n    receive() external payable {\\n        _delegate(_getImplementation());\\n    }\\n}\\n\",\"keccak256\":\"0x0c2cf69714fddf4aaae7dadd53afe0c376178953313ce5b3af72b834e46b2c77\",\"license\":\"MIT\"}},\"version\":1}",
+  "bytecode": "0x608060405234610162576102398038038061001981610167565b9283398101604082820312610162578151916001600160a01b0383168303610162576020810151906001600160401b038211610162570181601f820112156101625780519061006f61006a836101a2565b610167565b92828452602083830101116101625760005b82811061014d575050602060009183010152817f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc558051806100cc575b604051607b90816101be8239f35b6000926020849301905af43d15610148573d6100ea61006a826101a2565b908152600060203d92013e5b15610103573880806100be565b60405162461bcd60e51b815260206004820152601860248201527f50726f787920436f6e7374727563746f72206661696c656400000000000000006044820152606490fd5b6100f6565b80602080928401015182828701015201610081565b600080fd5b6040519190601f01601f191682016001600160401b0381118382101761018c57604052565b634e487b7160e01b600052604160045260246000fd5b6001600160401b03811161018c57601f01601f19166020019056fe60806040526000807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d6000803e156040573d6000f35b3d6000fdfea2646970667358221220b9c6813544fa3ff958fd3d9c209bd1bceebeac644e3fae26bdab095533358bb564736f6c634300081e0033",
+  "deployedBytecode": "0x60806040526000807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d6000803e156040573d6000f35b3d6000fdfea2646970667358221220b9c6813544fa3ff958fd3d9c209bd1bceebeac644e3fae26bdab095533358bb564736f6c634300081e0033",
+  "devdoc": {
+    "author": "Simon Malatrait <simon.malatrait@grenoble-inp.org>",
+    "details": "This contract implements a UUPS Proxy compliant with ERC-1967 & ERC-1822.This contract delegates all calls to another contract (UUPS Proxiable) through a fallback function and the use of the `delegatecall` EVM instruction.We refer to the Proxiable contract (as per ERC-1822) with `implementation`.Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/ERC1967/ERC1967Proxy.sol>",
+    "kind": "dev",
+    "methods": {
+      "constructor": {
+        "details": "Initializes the upgradeable proxy with an initial implementation specified by `_implementation`. If `_data` is nonempty, it's used as data in a delegate call to `_implementation`. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor."
+      }
+    },
+    "stateVariables": {
+      "IMPLEMENTATION_SLOT": {
+        "details": "Storage slot with the address of the current implementation. This is the keccak-256 hash of \"eip1967.proxy.implementation\" subtracted by 1, and is validated in the constructor. NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)"
+      }
+    },
+    "title": "UUPS Proxy",
+    "version": 1
+  },
+  "userdoc": {
+    "kind": "user",
+    "methods": {},
+    "version": 1
+  },
+  "storageLayout": {
+    "storage": [],
+    "types": null
+  }
+}

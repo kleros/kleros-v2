@@ -1,0 +1,1443 @@
+{
+  "address": "0x69C4540D197D79Eb5c6Bf5531c3c4cB10C1a0F0a",
+  "abi": [
+    {
+      "inputs": [],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "AdapterAlreadyUsed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyInitialized",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ArbitratorOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "DisputeAlreadyReceived",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "DisputeDoesNotExist",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedDelegateCall",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ForeignGatewayMessageSenderOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "GovernorOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_required",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_available",
+          "type": "uint256"
+        }
+      ],
+      "name": "InsufficientFunds",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "implementation",
+          "type": "address"
+        }
+      ],
+      "name": "InvalidImplementation",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidOracle",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotInitializing",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "TransferFailed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UUPSUnauthorizedCallContext",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "slot",
+          "type": "bytes32"
+        }
+      ],
+      "name": "UUPSUnsupportedProxiableUUID",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UnexpectedAdapters",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "WrongSourceChain",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "YaruOnly",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_arbitrableChainId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_arbitrable",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_arbitrableDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_arbitratorDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_externalDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_templateId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "string",
+          "name": "_templateUri",
+          "type": "string"
+        }
+      ],
+      "name": "CrossChainDisputeIncoming",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_arbitratorDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_externalDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_templateId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "string",
+          "name": "_templateUri",
+          "type": "string"
+        }
+      ],
+      "name": "DisputeRequest",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_from",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "Funded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint64",
+          "name": "version",
+          "type": "uint64"
+        }
+      ],
+      "name": "Initialized",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_oracleID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IReporter",
+          "name": "_outboundReporter",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IAdapter",
+          "name": "_outboundAdapter",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "contract IAdapter",
+          "name": "_inboundAdapter",
+          "type": "address"
+        }
+      ],
+      "name": "OracleAdded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        }
+      ],
+      "name": "Ruling",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_messageId",
+          "type": "uint256"
+        }
+      ],
+      "name": "RulingDispatched",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "newImplementation",
+          "type": "address"
+        }
+      ],
+      "name": "Upgraded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_to",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "Withdrawn",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        }
+      ],
+      "name": "YahoChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        }
+      ],
+      "name": "YaruChanged",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IReporter",
+          "name": "_outboundReporter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "_outboundAdapter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "_inboundAdapter",
+          "type": "address"
+        }
+      ],
+      "name": "addOracle",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "oracleID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "arbitrator",
+      "outputs": [
+        {
+          "internalType": "contract IArbitratorV2",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        }
+      ],
+      "name": "changeArbitrator",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_foreignGateway",
+          "type": "address"
+        }
+      ],
+      "name": "changeForeignGateway",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_governor",
+          "type": "address"
+        }
+      ],
+      "name": "changeGovernor",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        }
+      ],
+      "name": "changeYaho",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        }
+      ],
+      "name": "changeYaru",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "disputeHashToHomeID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "disputeHashtoID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "name": "disputeIDtoHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "foreignChainID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "foreignGateway",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_disputeHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "getReceivedDispute",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "bool",
+              "name": "received",
+              "type": "bool"
+            },
+            {
+              "internalType": "uint256",
+              "name": "threshold",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256[]",
+              "name": "oracleIDs",
+              "type": "uint256[]"
+            }
+          ],
+          "internalType": "struct HomeGateway.ReceivedDispute",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "governor",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_governor",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_foreignChainID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_foreignGateway",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IYaho",
+          "name": "_yaho",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "_yaru",
+          "type": "address"
+        },
+        {
+          "components": [
+            {
+              "internalType": "contract IReporter",
+              "name": "outboundReporter",
+              "type": "address"
+            },
+            {
+              "internalType": "contract IAdapter",
+              "name": "outboundAdapter",
+              "type": "address"
+            },
+            {
+              "internalType": "contract IAdapter",
+              "name": "inboundAdapter",
+              "type": "address"
+            }
+          ],
+          "internalType": "struct HomeGateway.Oracle[]",
+          "name": "_oracles",
+          "type": "tuple[]"
+        }
+      ],
+      "name": "initialize",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IAdapter",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "isInboundAdapter",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IAdapter",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "isOutboundAdapter",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_sourceChainId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_sender",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        },
+        {
+          "internalType": "contract IAdapter[]",
+          "name": "_adapters",
+          "type": "address[]"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_data",
+          "type": "bytes"
+        }
+      ],
+      "name": "onMessage",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "oracleCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "oracleID",
+          "type": "uint256"
+        }
+      ],
+      "name": "oracles",
+      "outputs": [
+        {
+          "internalType": "contract IReporter",
+          "name": "outboundReporter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "outboundAdapter",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IAdapter",
+          "name": "inboundAdapter",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "proxiableUUID",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        }
+      ],
+      "name": "rule",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "newImplementation",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes",
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "name": "upgradeToAndCall",
+      "outputs": [],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "version",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address payable",
+          "name": "_to",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "withdraw",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "yaho",
+      "outputs": [
+        {
+          "internalType": "contract IYaho",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "yaru",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "stateMutability": "payable",
+      "type": "receive"
+    }
+  ],
+  "transactionHash": "0xdec51290cddf902782ad2b89b83b67933bc8a000d298851bd8718799ccc2ff56",
+  "receipt": {
+    "to": null,
+    "from": "0xd602D57cE21Ea992FaA21a375196Ca871dA1eD0C",
+    "contractAddress": "0x69C4540D197D79Eb5c6Bf5531c3c4cB10C1a0F0a",
+    "transactionIndex": 7,
+    "gasUsed": "1791570",
+    "logsBloom": "0x00000000000000000000000000000000000000000008000000000000100000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800000000000000000000000080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "blockHash": "0x35f2d990d61364e8371946a93205d13d1ac47fa8fbc4c75d113c9da3bdca7a6e",
+    "transactionHash": "0xdec51290cddf902782ad2b89b83b67933bc8a000d298851bd8718799ccc2ff56",
+    "logs": [
+      {
+        "transactionIndex": 7,
+        "blockNumber": 514640277,
+        "transactionHash": "0xdec51290cddf902782ad2b89b83b67933bc8a000d298851bd8718799ccc2ff56",
+        "address": "0x69C4540D197D79Eb5c6Bf5531c3c4cB10C1a0F0a",
+        "topics": [
+          "0xc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2"
+        ],
+        "data": "0x000000000000000000000000000000000000000000000000ffffffffffffffff",
+        "logIndex": 14,
+        "blockHash": "0x35f2d990d61364e8371946a93205d13d1ac47fa8fbc4c75d113c9da3bdca7a6e"
+      }
+    ],
+    "blockNumber": 514640277,
+    "cumulativeGasUsed": "2505868",
+    "status": 1,
+    "byzantium": true
+  },
+  "args": [],
+  "numDeployments": 1,
+  "solcInputHash": "40826e6e0b41144708a4552913cbb029",
+  "metadata": "{\"compiler\":{\"version\":\"0.8.30+commit.73712a01\"},\"language\":\"Solidity\",\"output\":{\"abi\":[{\"inputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"inputs\":[],\"name\":\"AdapterAlreadyUsed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"AlreadyInitialized\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"ArbitratorOnly\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"DisputeAlreadyReceived\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"DisputeDoesNotExist\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"FailedDelegateCall\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"ForeignGatewayMessageSenderOnly\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"GovernorOnly\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_required\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_available\",\"type\":\"uint256\"}],\"name\":\"InsufficientFunds\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"implementation\",\"type\":\"address\"}],\"name\":\"InvalidImplementation\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidOracle\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"NotInitializing\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"TransferFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"UUPSUnauthorizedCallContext\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"slot\",\"type\":\"bytes32\"}],\"name\":\"UUPSUnsupportedProxiableUUID\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"UnexpectedAdapters\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"WrongSourceChain\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"YaruOnly\",\"type\":\"error\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_arbitrableChainId\",\"type\":\"uint256\"},{\"indexed\":true,\"internalType\":\"address\",\"name\":\"_arbitrable\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_arbitrableDisputeID\",\"type\":\"uint256\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_arbitratorDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_externalDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_templateId\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"_templateUri\",\"type\":\"string\"}],\"name\":\"CrossChainDisputeIncoming\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_arbitratorDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_externalDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_templateId\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"_templateUri\",\"type\":\"string\"}],\"name\":\"DisputeRequest\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"_from\",\"type\":\"address\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_amount\",\"type\":\"uint256\"}],\"name\":\"Funded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"uint64\",\"name\":\"version\",\"type\":\"uint64\"}],\"name\":\"Initialized\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_oracleID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"contract IReporter\",\"name\":\"_outboundReporter\",\"type\":\"address\"},{\"indexed\":false,\"internalType\":\"contract IAdapter\",\"name\":\"_outboundAdapter\",\"type\":\"address\"},{\"indexed\":false,\"internalType\":\"contract IAdapter\",\"name\":\"_inboundAdapter\",\"type\":\"address\"}],\"name\":\"OracleAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_ruling\",\"type\":\"uint256\"}],\"name\":\"Ruling\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"_disputeHash\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_ruling\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_messageId\",\"type\":\"uint256\"}],\"name\":\"RulingDispatched\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"newImplementation\",\"type\":\"address\"}],\"name\":\"Upgraded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"_to\",\"type\":\"address\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_amount\",\"type\":\"uint256\"}],\"name\":\"Withdrawn\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"contract IYaho\",\"name\":\"_yaho\",\"type\":\"address\"}],\"name\":\"YahoChanged\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"address\",\"name\":\"_yaru\",\"type\":\"address\"}],\"name\":\"YaruChanged\",\"type\":\"event\"},{\"inputs\":[{\"internalType\":\"contract IReporter\",\"name\":\"_outboundReporter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"_outboundAdapter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"_inboundAdapter\",\"type\":\"address\"}],\"name\":\"addOracle\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"oracleID\",\"type\":\"uint256\"}],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"arbitrator\",\"outputs\":[{\"internalType\":\"contract IArbitratorV2\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"}],\"name\":\"changeArbitrator\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_foreignGateway\",\"type\":\"address\"}],\"name\":\"changeForeignGateway\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_governor\",\"type\":\"address\"}],\"name\":\"changeGovernor\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"contract IYaho\",\"name\":\"_yaho\",\"type\":\"address\"}],\"name\":\"changeYaho\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_yaru\",\"type\":\"address\"}],\"name\":\"changeYaru\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_disputeHash\",\"type\":\"bytes32\"}],\"name\":\"disputeHashToHomeID\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"disputeHash\",\"type\":\"bytes32\"}],\"name\":\"disputeHashtoID\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"name\":\"disputeIDtoHash\",\"outputs\":[{\"internalType\":\"bytes32\",\"name\":\"\",\"type\":\"bytes32\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"foreignChainID\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"foreignGateway\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_disputeHash\",\"type\":\"bytes32\"}],\"name\":\"getReceivedDispute\",\"outputs\":[{\"components\":[{\"internalType\":\"bool\",\"name\":\"received\",\"type\":\"bool\"},{\"internalType\":\"uint256\",\"name\":\"threshold\",\"type\":\"uint256\"},{\"internalType\":\"uint256[]\",\"name\":\"oracleIDs\",\"type\":\"uint256[]\"}],\"internalType\":\"struct HomeGateway.ReceivedDispute\",\"name\":\"\",\"type\":\"tuple\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"governor\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_governor\",\"type\":\"address\"},{\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"internalType\":\"uint256\",\"name\":\"_foreignChainID\",\"type\":\"uint256\"},{\"internalType\":\"address\",\"name\":\"_foreignGateway\",\"type\":\"address\"},{\"internalType\":\"contract IYaho\",\"name\":\"_yaho\",\"type\":\"address\"},{\"internalType\":\"address\",\"name\":\"_yaru\",\"type\":\"address\"},{\"components\":[{\"internalType\":\"contract IReporter\",\"name\":\"outboundReporter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"outboundAdapter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"inboundAdapter\",\"type\":\"address\"}],\"internalType\":\"struct HomeGateway.Oracle[]\",\"name\":\"_oracles\",\"type\":\"tuple[]\"}],\"name\":\"initialize\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"contract IAdapter\",\"name\":\"\",\"type\":\"address\"}],\"name\":\"isInboundAdapter\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"contract IAdapter\",\"name\":\"\",\"type\":\"address\"}],\"name\":\"isOutboundAdapter\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_sourceChainId\",\"type\":\"uint256\"},{\"internalType\":\"address\",\"name\":\"_sender\",\"type\":\"address\"},{\"internalType\":\"uint256\",\"name\":\"_threshold\",\"type\":\"uint256\"},{\"internalType\":\"contract IAdapter[]\",\"name\":\"_adapters\",\"type\":\"address[]\"},{\"internalType\":\"bytes\",\"name\":\"_data\",\"type\":\"bytes\"}],\"name\":\"onMessage\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"oracleCount\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"oracleID\",\"type\":\"uint256\"}],\"name\":\"oracles\",\"outputs\":[{\"internalType\":\"contract IReporter\",\"name\":\"outboundReporter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"outboundAdapter\",\"type\":\"address\"},{\"internalType\":\"contract IAdapter\",\"name\":\"inboundAdapter\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"proxiableUUID\",\"outputs\":[{\"internalType\":\"bytes32\",\"name\":\"\",\"type\":\"bytes32\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_ruling\",\"type\":\"uint256\"}],\"name\":\"rule\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"newImplementation\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"data\",\"type\":\"bytes\"}],\"name\":\"upgradeToAndCall\",\"outputs\":[],\"stateMutability\":\"payable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"version\",\"outputs\":[{\"internalType\":\"string\",\"name\":\"\",\"type\":\"string\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address payable\",\"name\":\"_to\",\"type\":\"address\"},{\"internalType\":\"uint256\",\"name\":\"_amount\",\"type\":\"uint256\"}],\"name\":\"withdraw\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"yaho\",\"outputs\":[{\"internalType\":\"contract IYaho\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"yaru\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"stateMutability\":\"payable\",\"type\":\"receive\"}],\"devdoc\":{\"errors\":{\"AlreadyInitialized()\":[{\"details\":\"The contract is already initialized.\"}],\"InvalidImplementation(address)\":[{\"details\":\"The `implementation` is not UUPS-compliant\"}],\"NotInitializing()\":[{\"details\":\"The contract is not initializing.\"}],\"UUPSUnauthorizedCallContext()\":[{\"details\":\"The call is from an unauthorized context.\"}],\"UUPSUnsupportedProxiableUUID(bytes32)\":[{\"details\":\"The storage `slot` is unsupported as a UUID.\"}]},\"events\":{\"CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256,uint256,string)\":{\"details\":\"To be emitted when a dispute is received from the IForeignGateway.\",\"params\":{\"_arbitrable\":\"The address of the Arbitrable contract.\",\"_arbitrableChainId\":\"The chain identifier where the Arbitrable contract is deployed.\",\"_arbitrableDisputeID\":\"The identifier of the dispute in the Arbitrable contract.\",\"_arbitrator\":\"The arbitrator of the contract.\",\"_arbitratorDisputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_externalDisputeID\":\"An identifier created outside Kleros by the protocol requesting arbitration.\",\"_templateId\":\"The identifier of the dispute template. Should not be used with _templateUri.\",\"_templateUri\":\"IPFS path to the dispute template starting with '/ipfs/'. Should not be used with _templateId.\"}},\"DisputeRequest(address,uint256,uint256,uint256,string)\":{\"details\":\"To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.\",\"params\":{\"_arbitrator\":\"The arbitrator of the contract.\",\"_arbitratorDisputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_externalDisputeID\":\"An identifier created outside Kleros by the protocol requesting arbitration.\",\"_templateId\":\"The identifier of the dispute template. Should not be used with _templateUri.\",\"_templateUri\":\"The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId.\"}},\"Initialized(uint64)\":{\"details\":\"Triggered when the contract has been initialized or reinitialized.\"},\"Ruling(address,uint256,uint256)\":{\"details\":\"To be raised when a ruling is given.\",\"params\":{\"_arbitrator\":\"The arbitrator giving the ruling.\",\"_disputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_ruling\":\"The ruling which was given.\"}},\"RulingDispatched(uint256,bytes32,uint256,uint256)\":{\"details\":\"To be emitted when a ruling is sent to the IForeignGateway through Yaho.\",\"params\":{\"_disputeHash\":\"The dispute hash shared by both gateways.\",\"_disputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_messageId\":\"The Yaho message ID.\",\"_ruling\":\"The ruling.\"}},\"Upgraded(address)\":{\"details\":\"Emitted when the `implementation` has been successfully upgraded.\",\"params\":{\"newImplementation\":\"Address of the new implementation the proxy is now forwarding calls to.\"}}},\"kind\":\"dev\",\"methods\":{\"addOracle(address,address,address)\":{\"details\":\"Registers the home half of the next ForeignGateway oracle, so the IDs stay aligned.\",\"params\":{\"_inboundAdapter\":\"The dispute-leg adapter on this chain.\",\"_outboundAdapter\":\"The ruling-leg adapter on the foreign chain.\",\"_outboundReporter\":\"The ruling-leg reporter on this chain.\"},\"returns\":{\"oracleID\":\"The ID of the new oracle.\"}},\"changeArbitrator(address)\":{\"details\":\"Changes the arbitrator.\",\"params\":{\"_arbitrator\":\"The address of the new arbitrator.\"}},\"changeForeignGateway(address)\":{\"details\":\"Changes the foreign gateway.\",\"params\":{\"_foreignGateway\":\"The address of the new foreign gateway.\"}},\"changeGovernor(address)\":{\"details\":\"Changes the governor.\",\"params\":{\"_governor\":\"The address of the new governor.\"}},\"changeYaho(address)\":{\"details\":\"Changes the Yaho used to dispatch rulings to the foreign chain.\",\"params\":{\"_yaho\":\"The address of the new Yaho.\"}},\"changeYaru(address)\":{\"details\":\"Changes the Yaru allowed to deliver disputes through `onMessage`.\",\"params\":{\"_yaru\":\"The address of the new Yaru.\"}},\"constructor\":{\"custom:oz-upgrades-unsafe-allow\":\"constructor\"},\"disputeHashToHomeID(bytes32)\":{\"details\":\"Looks up the local home disputeID for a disputeHash\",\"params\":{\"_disputeHash\":\"dispute hash\"},\"returns\":{\"_0\":\"disputeID dispute identifier on the home chain\"}},\"getReceivedDispute(bytes32)\":{\"details\":\"Gets a received dispute and the oracles selected for it.\",\"params\":{\"_disputeHash\":\"The hash of the dispute.\"},\"returns\":{\"_0\":\"The received dispute.\"}},\"initialize(address,address,uint256,address,address,address,(address,address,address)[])\":{\"details\":\"Initializes the gateway.\",\"params\":{\"_arbitrator\":\"The address of the arbitrator.\",\"_foreignChainID\":\"The ID of the foreign chain.\",\"_foreignGateway\":\"The address of the foreign gateway.\",\"_governor\":\"The governor's address.\",\"_oracles\":\"The oracles, registered as IDs 0..n-1. Must match the ForeignGateway's IDs.\",\"_yaho\":\"The Yaho used to dispatch rulings to the foreign chain.\",\"_yaru\":\"The Yaru allowed to deliver disputes.\"}},\"onMessage(uint256,uint256,address,uint256,address[],bytes)\":{\"details\":\"Receives a dispute from the ForeignGateway, `_data = abi.encode(IForeignGateway.DisputeMessage)`, and creates it on the arbitrator, paying the arbitration cost from the gateway's balance. Yaru does not validate the adapter set of a message, so the message must have been verified by exactly the dispute-leg adapters of the oracles it selects, in order, with the threshold it carries.\",\"params\":{\"adapters\":\"- An array of `IAdapter` contracts.\",\"data\":\"- The data contained in the message, in bytes.\",\"messageId\":\"- The unique identifier of the message.\",\"sender\":\"- The address of the sender of the message on the origin chain.\",\"sourceChainId\":\"- The ID of the origin chain from which the message originates.\",\"threshold\":\"- The minimum number of adapters required to have stored the same message.\"},\"returns\":{\"_0\":\"result bytes at the user's choice\"}},\"proxiableUUID()\":{\"details\":\"Implementation of the ERC1822 `proxiableUUID` function. This returns the storage slot used by the implementation. It is used to validate the implementation's compatibility when performing an upgrade. IMPORTANT: A proxy pointing at a proxiable contract should not be considered proxiable itself, because this risks bricking a proxy that upgrades to it, by delegating to itself until out of gas. Thus it is critical that this function revert if invoked through a proxy. This is guaranteed by the if statement.\"},\"rule(uint256,uint256)\":{\"details\":\"Sends the ruling to the ForeignGateway through Yaho, `abi.encode(disputeHash, ruling)`, over the oracles selected on the foreign chain, in the same order. Reporters pay the bridge fees from their own balances, a reporter revert reverts the arbitrator's ruling execution, which can be retried.\",\"params\":{\"_disputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_ruling\":\"Ruling given by the arbitrator. Note that 0 is reserved for \\\"Not able/wanting to make a decision\\\".\"}},\"upgradeToAndCall(address,bytes)\":{\"details\":\"Upgrade mechanism including access control and UUPS-compliance.Reverts if the execution is not performed via delegatecall or the execution context is not of a proxy with an ERC1967-compliant implementation pointing to self.\",\"params\":{\"data\":\"Data used in a delegate call to `newImplementation` if non-empty. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor.\",\"newImplementation\":\"Address of the new implementation contract.\"}},\"withdraw(address,uint256)\":{\"details\":\"Withdraws native currency held by the gateway.\",\"params\":{\"_amount\":\"The amount to withdraw.\",\"_to\":\"The recipient.\"}}},\"stateVariables\":{\"foreignChainID\":{\"return\":\"The chain ID where the corresponding foreign gateway is deployed.\",\"returns\":{\"_0\":\"The chain ID where the corresponding foreign gateway is deployed.\"}},\"foreignGateway\":{\"return\":\"The address of the corresponding foreign gateway.\",\"returns\":{\"_0\":\"The address of the corresponding foreign gateway.\"}},\"version\":{\"details\":\"Returns the version of the implementation.\",\"return\":\"Version string.\",\"returns\":{\"_0\":\"Version string.\"}}},\"version\":1},\"userdoc\":{\"errors\":{\"FailedDelegateCall()\":[{\"notice\":\"Failed Delegated call\"}]},\"kind\":\"user\",\"methods\":{},\"notice\":\"Home Gateway Counterpart of `ForeignGateway`\",\"version\":1}},\"settings\":{\"compilationTarget\":{\"src/gateway/HomeGateway.sol\":\"HomeGateway\"},\"evmVersion\":\"paris\",\"libraries\":{},\"metadata\":{\"bytecodeHash\":\"ipfs\",\"useLiteralContent\":true},\"optimizer\":{\"enabled\":true,\"runs\":10000},\"remappings\":[],\"viaIR\":true},\"sources\":{\"@kleros/veashi-sdk/contracts/interfaces/IAdapter.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\n/**\\n * @title IAdapter\\n */\\ninterface IAdapter {\\n    error ConflictingBlockHeader(uint256 blockNumber, bytes32 blockHash, bytes32 storedBlockHash);\\n    error InvalidBlockHeaderRLP();\\n\\n    /**\\n     * @dev Emitted when a hash is stored.\\n     * @param id - The ID of the stored hash.\\n     * @param hash - The stored hash as bytes32 values.\\n     */\\n    event HashStored(uint256 indexed id, bytes32 indexed hash);\\n\\n    /**\\n     * @dev Returns the hash for a given ID.\\n     * @param domain - Identifier for the domain to query.\\n     * @param id - Identifier for the ID to query.\\n     * @return hash Bytes32 hash for the given ID on the given domain.\\n     * @notice MUST return bytes32(0) if the hash is not present.\\n     */\\n    function getHash(uint256 domain, uint256 id) external view returns (bytes32 hash);\\n}\\n\",\"keccak256\":\"0x9487d66c69b7034172183846e0b20469f868bab96c9d4267ae1c4c724cdaf06a\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IJushin.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\nimport { IAdapter } from \\\"./IAdapter.sol\\\";\\n\\n/**\\n * @title IJushin\\n */\\ninterface IJushin {\\n    /**\\n     * @dev Handles the incoming message from a specified chain.\\n     * @param messageId - The unique identifier of the message.\\n     * @param sourceChainId - The ID of the origin chain from which the message originates.\\n     * @param sender - The address of the sender of the message on the origin chain.\\n     * @param threshold - The minimum number of adapters required to have stored the same message.\\n     * @param data - The data contained in the message, in bytes.\\n     * @param adapters - An array of `IAdapter` contracts.\\n     * @return result bytes at the user's choice\\n     */\\n    function onMessage(\\n        uint256 messageId,\\n        uint256 sourceChainId,\\n        address sender,\\n        uint256 threshold,\\n        IAdapter[] calldata adapters,\\n        bytes calldata data\\n    ) external returns (bytes memory);\\n}\\n\",\"keccak256\":\"0xc3f557df57e58d2393a9a1af3e7994aa164f98757c3a159a13030491ce6ebe2e\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IMessage.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\nimport { IReporter } from \\\"./IReporter.sol\\\";\\nimport { IAdapter } from \\\"./IAdapter.sol\\\";\\n\\nstruct Message {\\n    uint256 nonce;\\n    uint256 targetChainId;\\n    uint256 threshold;\\n    address sender;\\n    address receiver;\\n    bytes data;\\n    IReporter[] reporters;\\n    IAdapter[] adapters;\\n}\\n\",\"keccak256\":\"0xd12970c9aaf7e4f46b436f515619f78ed6b08e9142d2ba034c18d8263bce9294\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IMessageHashCalculator.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\nimport { Message } from \\\"./IMessage.sol\\\";\\n\\n/**\\n * @title IMessageHashCalculator\\n */\\ninterface IMessageHashCalculator {\\n    /**\\n     * @dev Calculates and returns the hash of a given message.\\n     * @param message - The `Message` structure containing various fields to be hashed.\\n     * @return hash The keccak256 hash of the message, represented as a 32-byte hexadecimal string.\\n     */\\n    function calculateMessageHash(Message memory message) external pure returns (bytes32);\\n}\\n\",\"keccak256\":\"0x17b81d1ad11d6ff10fb563134f7ba306fe9c4dd1c9db543fe7214182b3b6ba07\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IMessageIdCalculator.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\n/**\\n * @title IMessageIdCalculator\\n */\\ninterface IMessageIdCalculator {\\n    /**\\n     * @dev Calculates and returns a unique identifier (ID) for a message.\\n     *\\n     * @param sourceChainId - The ID of the chain from which the message originates.\\n     * @param dispatcherAddress - The address of the dispatcher sending the message.\\n     * @param messageHash - The keccak256 hash of the message, represented as a 32-byte hexadecimal string.\\n     * @return messageId The unique identifier for the message, calculated based on the input parameters.\\n     */\\n    function calculateMessageId(\\n        uint256 sourceChainId,\\n        address dispatcherAddress,\\n        bytes32 messageHash\\n    ) external pure returns (uint256);\\n}\\n\",\"keccak256\":\"0xd74a8068483d1dc5bb3d1c707597fd39133c2626bd2f165f0f354afdb7e3b9f3\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IReporter.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\nimport {IAdapter} from \\\"./IAdapter.sol\\\";\\n\\ninterface IReporter {\\n    error NotYaho(address sender, address expectedYaho);\\n\\n    /**\\n     * @dev Emitted when a block is dispatched to another chain.\\n     * @param targetChainId - The target chain's identifier associated with the dispatched block.\\n     * @param adapter - The adapter address associated with the dispatched block.\\n     * @param blockNumber - The block number associated with the dispatched block.\\n     * @param blockHeader - The dispatched block header as a bytes32 value.\\n     */\\n    event BlockDispatched(\\n        uint256 indexed targetChainId,\\n        IAdapter adapter,\\n        uint256 indexed blockNumber,\\n        bytes32 blockHeader\\n    );\\n\\n    /**\\n     * @dev Emitted when a message is dispatched to another chain.\\n     * @param targetChainId - The target chain's identifier associated with the dispatched message.\\n     * @param adapter - The adapter address associated with the dispatched message.\\n     * @param messageId - The message identifier associated with the dispatched message.\\n     * @param messageHash - The dispatched message hash as a bytes32 value.\\n     */\\n    event MessageDispatched(\\n        uint256 indexed targetChainId,\\n        IAdapter adapter,\\n        uint256 indexed messageId,\\n        bytes32 messageHash\\n    );\\n\\n    /**\\n     * @dev Dispatches blocks to a given adapter on the target chaib.\\n     * @param targetChainId - The target chain's Uint256 identifier.\\n     * @param adapter - The adapter instance to use.\\n     * @param blockNumbers - An array of Uint256 block numbers to dispatch.\\n     * @notice blockNumbers must include block numbers that are greater than or equal to (currentBlock - 256) due to EVM limitations.\\n     * @return result - The result returned by the adapter as bytes.\\n     */\\n    function dispatchBlocks(\\n        uint256 targetChainId,\\n        IAdapter adapter,\\n        uint256[] memory blockNumbers\\n    ) external payable returns (bytes32);\\n\\n    /**\\n     * @dev Dispatches messages to a target chain using the specified adapter.\\n     * @param targetChainId - The target chain's Uint256 identifier.\\n     * @param adapter - The adapter instance to use.\\n     * @param messageIds - An array of Uint256 message identifiers.\\n     * @param messageHashes - An array of bytes32 message hashes.\\n     * @notice This function can be called only by Yaho\\n     * @return result - The result returned by the adapter as bytes.\\n     */\\n    function dispatchMessages(\\n        uint256 targetChainId,\\n        IAdapter adapter,\\n        uint256[] memory messageIds,\\n        bytes32[] memory messageHashes\\n    ) external payable returns (bytes32);\\n}\\n\",\"keccak256\":\"0xfb8a9ec4fef48a59b2ef3be2ff30d798801a6f6af91d1c54453482b568316a6b\",\"license\":\"LGPL-3.0-only\"},\"@kleros/veashi-sdk/contracts/interfaces/IYaho.sol\":{\"content\":\"// SPDX-License-Identifier: LGPL-3.0-only\\npragma solidity ^0.8.0;\\n\\nimport { IMessageHashCalculator } from \\\"./IMessageHashCalculator.sol\\\";\\nimport { IMessageIdCalculator } from \\\"./IMessageIdCalculator.sol\\\";\\nimport { Message } from \\\"./IMessage.sol\\\";\\nimport { IReporter } from \\\"./IReporter.sol\\\";\\nimport { IAdapter } from \\\"./IAdapter.sol\\\";\\n\\n/**\\n * @title IYaho\\n */\\ninterface IYaho is IMessageHashCalculator, IMessageIdCalculator {\\n    error NoMessagesGiven();\\n    error NoMessageIdsGiven();\\n    error NoReportersGiven();\\n    error NoAdaptersGiven();\\n    error UnequalArrayLengths(uint256 arrayOne, uint256 arrayTwo);\\n    error MessageHashNotFound(uint256 messageId);\\n    error InvalidMessage(Message message);\\n    error InvalidThreshold(uint256 threshold, uint256 maxThreshold);\\n\\n    /**\\n     * @dev Emitted when a message is dispatched with its associated message ID and message struct.\\n     * @param messageId - The message ID associated with the dispatched message.\\n     * @param message - The message struct associated with this event.\\n     */\\n    event MessageDispatched(uint256 indexed messageId, Message message);\\n\\n    /**\\n     * @dev Dispatches a message to a specified chain with a set of validation parameters without calling the reporters. It just write in storage a commitment of message. In order to dispatch it to the reporters, you must then invoke `relayMessagesToAdapters`\\n     * @param targetChainId - The ID of the target chain to which the message is being sent.\\n     * @param threshold - The minimum number of adapters required to have stored the same message.\\n     * @param receiver - The address of the receiver on the target chain.\\n     * @param data - The data being sent in the message, represented as a byte array.\\n     * @param reporters - An array of `IReporter` contracts (not actively used in this step).\\n     * @param adapters - An array of `IAdapter` contracts (for later validation use).\\n     * @return messageId A unique identifier for the dispatched message, used for tracking and subsequent validation.\\n     * @notice If you plan to use an Adapter that does not have a corresponding Reporter (such as an adapter that uses a light client), you need to specify only the adapter and use address(0) as the reporter, since the adapter will verify the MessageDispatched event emitted by Yaho.\\n     *\\n     */\\n    function dispatchMessage(\\n        uint256 targetChainId,\\n        uint256 threshold,\\n        address receiver,\\n        bytes calldata data,\\n        IReporter[] calldata reporters,\\n        IAdapter[] calldata adapters\\n    ) external returns (uint256);\\n\\n    /**\\n     * @dev Dispatches a message to a specified chain with a set of validation parameters and calls the reporters.\\n     * @param targetChainId - The ID of the target chain to which the message is being sent.\\n     * @param threshold - The minimum number of adapters required to have stored the same message.\\n     * @param receiver - The address of the receiver on the target chain.\\n     * @param data - The data being sent in the message, represented as a byte array.\\n     * @param reporters - An array of `IReporter` contracts (not actively used in this step).\\n     * @param adapters - An array of `IAdapter` contracts (for later validation use).\\n     * @return (messageId, result) A unique identifier for the dispatched message and an array of byte arrays, where each element is the result of dispatching a respective message to the corresponding Reporter.\\n     * @notice If you plan to use an Adapter that does not have a corresponding Reporter (such as an adapter that uses a light client), you need to specify only the adapter and use address(0) as the reporter, since the adapter will verify the MessageDispatched event emitted by Yaho.\\n     */\\n    function dispatchMessageToAdapters(\\n        uint256 targetChainId,\\n        uint256 threshold,\\n        address receiver,\\n        bytes calldata data,\\n        IReporter[] calldata reporters,\\n        IAdapter[] calldata adapters\\n    ) external payable returns (uint256, bytes32[] memory);\\n\\n    /**\\n     * @dev Dispatches an array of messages to specified chains and calls the reporters.\\n     * @param targetChainId - The ID of the target chain for all messages.\\n     * @param thresholds - An array of minimum validation thresholds required for each message.\\n     * @param receivers - An array of addresses for the receivers on the target chain, one for each message.\\n     * @param data - An array of data payloads for each message, represented as byte arrays.\\n     * @param reporters - An array of `IReporter` contracts for reporting the status of each message.\\n     * @param adapters - An array of `IAdapter` contracts used for the validation of each message.\\n     * @return (messageIds, result) An array of unique identifiers for the dispatched messages and an array of bytes32 arrays, where each element is the result of dispatching a respective message to the corresponding Reporter.\\n     * @notice If you plan to use an Adapter that does not have a corresponding Reporter (such as an adapter that uses a light client), you need to specify only the adapter and use address(0) as the reporter, since the adapter will verify the MessageDispatched event emitted by Yaho.\\n     */\\n    function dispatchMessagesToAdapters(\\n        uint256 targetChainId,\\n        uint256[] calldata thresholds,\\n        address[] calldata receivers,\\n        bytes[] calldata data,\\n        IReporter[] calldata reporters,\\n        IAdapter[] calldata adapters\\n    ) external payable returns (uint256[] memory, bytes32[] memory);\\n\\n    /**\\n     * @dev Retrieves the hash of a pending message that was dispatched via `dispatchMessage` but has not yet been relayed to adapters using `relayingMessagesToAdapters`.\\n     * @param messageId - The unique identifier of the message for which the hash is being retrieved.\\n     * @return messageHash The hash of the pending message if it exists.\\n     */\\n    function getPendingMessageHash(uint256 messageId) external view returns (bytes32);\\n\\n    /**\\n     * @dev Relays an array of messages to their respective adapters. In order to be able to aggregate messages within the reporter, it's mandatory that all messages have the same targetChainId, reporters and adapters.\\n     * @param messages - An array of `Message` structures to be relayed to the adapters.\\n     * @return result An array of bytes32 arrays, where each element is the result of dispatching a respective all messages to the corresponding Reporter.\\n     */\\n    function relayMessagesToAdapters(Message[] calldata messages) external payable returns (bytes32[] memory);\\n}\\n\",\"keccak256\":\"0x6abb54155e9ded3f73610837021672ece76d146c87e8c81f0d154fb4a3a5cf47\",\"license\":\"LGPL-3.0-only\"},\"@openzeppelin/contracts/token/ERC20/IERC20.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n// OpenZeppelin Contracts (last updated v5.4.0) (token/ERC20/IERC20.sol)\\n\\npragma solidity >=0.4.16;\\n\\n/**\\n * @dev Interface of the ERC-20 standard as defined in the ERC.\\n */\\ninterface IERC20 {\\n    /**\\n     * @dev Emitted when `value` tokens are moved from one account (`from`) to\\n     * another (`to`).\\n     *\\n     * Note that `value` may be zero.\\n     */\\n    event Transfer(address indexed from, address indexed to, uint256 value);\\n\\n    /**\\n     * @dev Emitted when the allowance of a `spender` for an `owner` is set by\\n     * a call to {approve}. `value` is the new allowance.\\n     */\\n    event Approval(address indexed owner, address indexed spender, uint256 value);\\n\\n    /**\\n     * @dev Returns the value of tokens in existence.\\n     */\\n    function totalSupply() external view returns (uint256);\\n\\n    /**\\n     * @dev Returns the value of tokens owned by `account`.\\n     */\\n    function balanceOf(address account) external view returns (uint256);\\n\\n    /**\\n     * @dev Moves a `value` amount of tokens from the caller's account to `to`.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * Emits a {Transfer} event.\\n     */\\n    function transfer(address to, uint256 value) external returns (bool);\\n\\n    /**\\n     * @dev Returns the remaining number of tokens that `spender` will be\\n     * allowed to spend on behalf of `owner` through {transferFrom}. This is\\n     * zero by default.\\n     *\\n     * This value changes when {approve} or {transferFrom} are called.\\n     */\\n    function allowance(address owner, address spender) external view returns (uint256);\\n\\n    /**\\n     * @dev Sets a `value` amount of tokens as the allowance of `spender` over the\\n     * caller's tokens.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * IMPORTANT: Beware that changing an allowance with this method brings the risk\\n     * that someone may use both the old and the new allowance by unfortunate\\n     * transaction ordering. One possible solution to mitigate this race\\n     * condition is to first reduce the spender's allowance to 0 and set the\\n     * desired value afterwards:\\n     * https://github.com/ethereum/EIPs/issues/20#issuecomment-263524729\\n     *\\n     * Emits an {Approval} event.\\n     */\\n    function approve(address spender, uint256 value) external returns (bool);\\n\\n    /**\\n     * @dev Moves a `value` amount of tokens from `from` to `to` using the\\n     * allowance mechanism. `value` is then deducted from the caller's\\n     * allowance.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * Emits a {Transfer} event.\\n     */\\n    function transferFrom(address from, address to, uint256 value) external returns (bool);\\n}\\n\",\"keccak256\":\"0x74ed01eb66b923d0d0cfe3be84604ac04b76482a55f9dd655e1ef4d367f95bc2\",\"license\":\"MIT\"},\"src/arbitration/interfaces/IArbitrableV2.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"./IArbitratorV2.sol\\\";\\n\\n/// @title IArbitrableV2\\n/// @notice Arbitrable interface.\\n/// @dev When developing arbitrable contracts, we need to:\\n/// - Define the action taken when a ruling is received by the contract.\\n/// - Allow dispute creation. For this a function must call arbitrator.createDispute{value: _fee}(_choices,_extraData);\\ninterface IArbitrableV2 {\\n    /// @dev To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.\\n    /// @param _arbitrator The arbitrator of the contract.\\n    /// @param _arbitratorDisputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _externalDisputeID An identifier created outside Kleros by the protocol requesting arbitration.\\n    /// @param _templateId The identifier of the dispute template. Should not be used with _templateUri.\\n    /// @param _templateUri The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId.\\n    event DisputeRequest(\\n        IArbitratorV2 indexed _arbitrator,\\n        uint256 indexed _arbitratorDisputeID,\\n        uint256 _externalDisputeID,\\n        uint256 _templateId,\\n        string _templateUri\\n    );\\n\\n    /// @dev To be raised when a ruling is given.\\n    /// @param _arbitrator The arbitrator giving the ruling.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling The ruling which was given.\\n    event Ruling(IArbitratorV2 indexed _arbitrator, uint256 indexed _disputeID, uint256 _ruling);\\n\\n    /// @dev Give a ruling for a dispute.\\n    ///      Must be called by the arbitrator.\\n    ///      The purpose of this function is to ensure that the address calling it has the right to rule on the contract.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling Ruling given by the arbitrator.\\n    /// Note that 0 is reserved for \\\"Not able/wanting to make a decision\\\".\\n    function rule(uint256 _disputeID, uint256 _ruling) external;\\n}\\n\",\"keccak256\":\"0x646c56cce393c8bdc6808ef23e77d6db1be08d1571f5e0ddac1bc1f0afe04791\",\"license\":\"MIT\"},\"src/arbitration/interfaces/IArbitratorV2.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"@openzeppelin/contracts/token/ERC20/IERC20.sol\\\";\\nimport \\\"./IArbitrableV2.sol\\\";\\n\\n/// @title Arbitrator\\n/// Arbitrator interface that implements the new arbitration standard.\\n/// Unlike the ERC-792 this standard is not concerned with appeals, so each arbitrator can implement an appeal system that suits it the most.\\n/// When developing arbitrator contracts we need to:\\n/// - Define the functions for dispute creation (createDispute). Don't forget to store the arbitrated contract and the disputeID (which should be unique, may nbDisputes).\\n/// - Define the functions for cost display (arbitrationCost).\\n/// - Allow giving rulings. For this a function must call arbitrable.rule(disputeID, ruling).\\ninterface IArbitratorV2 {\\n    /// @dev To be emitted when a dispute is created.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _arbitrable The contract which created the dispute.\\n    event DisputeCreation(uint256 indexed _disputeID, IArbitrableV2 indexed _arbitrable);\\n\\n    /// @dev To be raised when a ruling is given.\\n    /// @param _arbitrable The arbitrable receiving the ruling.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling The ruling which was given.\\n    event Ruling(IArbitrableV2 indexed _arbitrable, uint256 indexed _disputeID, uint256 _ruling);\\n\\n    /// @dev To be emitted when an ERC20 token is added or removed as a method to pay fees.\\n    /// @param _token The ERC20 token.\\n    /// @param _accepted Whether the token is accepted or not.\\n    event AcceptedFeeToken(IERC20 indexed _token, bool indexed _accepted);\\n\\n    /// @dev To be emitted when the fee for a particular ERC20 token is updated.\\n    /// @param _feeToken The ERC20 token.\\n    /// @param _rateInEth The new rate of the fee token in ETH.\\n    /// @param _rateDecimals The new decimals of the fee token rate.\\n    event NewCurrencyRate(IERC20 indexed _feeToken, uint64 _rateInEth, uint8 _rateDecimals);\\n\\n    /// @dev Create a dispute and pay for the fees in the native currency, typically ETH.\\n    ///      Must be called by the arbitrable contract.\\n    ///      Must pay at least arbitrationCost(_extraData).\\n    /// @param _numberOfChoices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _numberOfChoices,\\n        bytes calldata _extraData\\n    ) external payable returns (uint256 disputeID);\\n\\n    /// @dev Create a dispute and pay for the fees in a supported ERC20 token.\\n    ///      Must be called by the arbitrable contract.\\n    ///      Must pay at least arbitrationCost(_extraData).\\n    /// @param _numberOfChoices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @param _feeAmount Amount of the ERC20 token used to pay fees.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _numberOfChoices,\\n        bytes calldata _extraData,\\n        IERC20 _feeToken,\\n        uint256 _feeAmount\\n    ) external returns (uint256 disputeID);\\n\\n    /// @dev Compute the cost of arbitration denominated in the native currency, typically ETH.\\n    ///      It is recommended not to increase it often, as it can be highly time and gas consuming for the arbitrated contracts to cope with fee augmentation.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @return cost The arbitration cost in ETH.\\n    function arbitrationCost(bytes calldata _extraData) external view returns (uint256 cost);\\n\\n    /// @dev Compute the cost of arbitration denominated in `_feeToken`.\\n    ///      It is recommended not to increase it often, as it can be highly time and gas consuming for the arbitrated contracts to cope with fee augmentation.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @return cost The arbitration cost in `_feeToken`.\\n    function arbitrationCost(bytes calldata _extraData, IERC20 _feeToken) external view returns (uint256 cost);\\n\\n    /// @dev Gets the current ruling of a specified dispute.\\n    /// @param _disputeID The ID of the dispute.\\n    /// @return ruling The current ruling.\\n    /// @return tied Whether it's a tie or not.\\n    /// @return overridden Whether the ruling was overridden by appeal funding or not.\\n    function currentRuling(uint256 _disputeID) external view returns (uint256 ruling, bool tied, bool overridden);\\n}\\n\",\"keccak256\":\"0x9a6b38921fa1dc53cce36292944ce823213a8e21db8b7a4f1c1ad79b78679546\",\"license\":\"MIT\"},\"src/gateway/HomeGateway.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\nimport \\\"./interfaces/IForeignGateway.sol\\\";\\nimport \\\"./interfaces/IHomeGateway.sol\\\";\\nimport \\\"../libraries/Constants.sol\\\";\\nimport \\\"../proxy/UUPSProxiable.sol\\\";\\nimport \\\"../proxy/Initializable.sol\\\";\\nimport {IYaho} from \\\"@kleros/veashi-sdk/contracts/interfaces/IYaho.sol\\\";\\nimport {IReporter} from \\\"@kleros/veashi-sdk/contracts/interfaces/IReporter.sol\\\";\\nimport {IAdapter} from \\\"@kleros/veashi-sdk/contracts/interfaces/IAdapter.sol\\\";\\nimport {IJushin} from \\\"@kleros/veashi-sdk/contracts/interfaces/IJushin.sol\\\";\\n\\n/// Home Gateway\\n/// Counterpart of `ForeignGateway`\\ncontract HomeGateway is IHomeGateway, IJushin, UUPSProxiable, Initializable {\\n    string public constant override version = \\\"0.8.0\\\";\\n\\n    // ************************************* //\\n    // *         Enums / Structs           * //\\n    // ************************************* //\\n\\n    /// @dev The home half of an oracle registered on the ForeignGateway under the same ID. Not enforced on-chain:\\n    /// `inboundAdapter` must be the ForeignGateway oracle's `outboundAdapter` (dispute leg, adapter on this chain),\\n    /// and `outboundAdapter` must be its `inboundAdapter` (ruling leg, adapter on the foreign chain).\\n    struct Oracle {\\n        IReporter outboundReporter; // Ruling leg: reporter on this chain.\\n        IAdapter outboundAdapter; // Ruling leg: adapter on the foreign chain.\\n        IAdapter inboundAdapter; // Dispute leg: adapter on this chain, checked in `onMessage`.\\n    }\\n\\n    /// @dev A dispute received from the ForeignGateway and the oracles selected for it on the foreign chain.\\n    /// `received` is never reset: it rejects a duplicate delivery, and it is the only existence marker since\\n    /// arbitrator dispute IDs start at 0.\\n    struct ReceivedDispute {\\n        bool received; // Created on the arbitrator.\\n        uint256 threshold;\\n        uint256[] oracleIDs;\\n    }\\n\\n    // ************************************* //\\n    // *              Events               * //\\n    // ************************************* //\\n\\n    event YahoChanged(IYaho _yaho);\\n    event YaruChanged(address _yaru);\\n    event OracleAdded(\\n        uint256 indexed _oracleID,\\n        IReporter _outboundReporter,\\n        IAdapter _outboundAdapter,\\n        IAdapter _inboundAdapter\\n    );\\n    event Funded(address indexed _from, uint256 _amount);\\n    event Withdrawn(address indexed _to, uint256 _amount);\\n\\n    // ************************************* //\\n    // *             Storage               * //\\n    // ************************************* //\\n\\n    address public governor;\\n    IArbitratorV2 public arbitrator;\\n    uint256 public override foreignChainID;\\n    address public override foreignGateway;\\n    mapping(uint256 disputeID => bytes32) public disputeIDtoHash;\\n    mapping(bytes32 disputeHash => uint256) public disputeHashtoID;\\n\\n    // Veashi\\n    IYaho public yaho; // Dispatches the ruling leg.\\n    address public yaru; // Only caller allowed for `onMessage` (dispute leg).\\n    uint256 public oracleCount; // Oracle IDs are 0..oracleCount-1, the same IDs as on the ForeignGateway.\\n    mapping(uint256 oracleID => Oracle) public oracles;\\n    mapping(IAdapter => bool) public isOutboundAdapter; // Prevents counting one adapter twice towards a threshold.\\n    mapping(IAdapter => bool) public isInboundAdapter; // Idem.\\n    mapping(bytes32 disputeHash => ReceivedDispute) internal receivedDisputes;\\n\\n    // ************************************* //\\n    // *        Function Modifiers         * //\\n    // ************************************* //\\n\\n    /// @dev Requires that the sender is the governor.\\n    modifier onlyByGovernor() {\\n        if (governor != msg.sender) revert GovernorOnly();\\n        _;\\n    }\\n\\n    // ************************************* //\\n    // *            Constructor            * //\\n    // ************************************* //\\n\\n    /// @custom:oz-upgrades-unsafe-allow constructor\\n    constructor() {\\n        _disableInitializers();\\n    }\\n\\n    /// @dev Initializes the gateway.\\n    /// @param _governor The governor's address.\\n    /// @param _arbitrator The address of the arbitrator.\\n    /// @param _foreignChainID The ID of the foreign chain.\\n    /// @param _foreignGateway The address of the foreign gateway.\\n    /// @param _yaho The Yaho used to dispatch rulings to the foreign chain.\\n    /// @param _yaru The Yaru allowed to deliver disputes.\\n    /// @param _oracles The oracles, registered as IDs 0..n-1. Must match the ForeignGateway's IDs.\\n    function initialize(\\n        address _governor,\\n        IArbitratorV2 _arbitrator,\\n        uint256 _foreignChainID,\\n        address _foreignGateway,\\n        IYaho _yaho,\\n        address _yaru,\\n        Oracle[] calldata _oracles\\n    ) external reinitializer(1) {\\n        governor = _governor;\\n        arbitrator = _arbitrator;\\n        foreignChainID = _foreignChainID;\\n        foreignGateway = _foreignGateway;\\n        yaho = _yaho;\\n        yaru = _yaru;\\n\\n        for (uint256 i = 0; i < _oracles.length; i++) {\\n            _addOracle(_oracles[i].outboundReporter, _oracles[i].outboundAdapter, _oracles[i].inboundAdapter);\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Governance              * //\\n    // ************************************* //\\n\\n    /**\\n     * @dev Access Control to perform implementation upgrades (UUPS Proxiable)\\n     * @dev Only the governor can perform upgrades (`onlyByGovernor`)\\n     */\\n    function _authorizeUpgrade(address) internal view override onlyByGovernor {\\n        // NOP\\n    }\\n\\n    /// @dev Changes the governor.\\n    /// @param _governor The address of the new governor.\\n    function changeGovernor(address _governor) external onlyByGovernor {\\n        governor = _governor;\\n    }\\n\\n    /// @dev Changes the arbitrator.\\n    /// @param _arbitrator The address of the new arbitrator.\\n    function changeArbitrator(IArbitratorV2 _arbitrator) external onlyByGovernor {\\n        arbitrator = _arbitrator;\\n    }\\n\\n    /// @dev Changes the foreign gateway.\\n    /// @param _foreignGateway The address of the new foreign gateway.\\n    function changeForeignGateway(address _foreignGateway) external onlyByGovernor {\\n        foreignGateway = _foreignGateway;\\n    }\\n\\n    /// @dev Changes the Yaho used to dispatch rulings to the foreign chain.\\n    /// @param _yaho The address of the new Yaho.\\n    function changeYaho(IYaho _yaho) external onlyByGovernor {\\n        yaho = _yaho;\\n        emit YahoChanged(_yaho);\\n    }\\n\\n    /// @dev Changes the Yaru allowed to deliver disputes through `onMessage`.\\n    /// @param _yaru The address of the new Yaru.\\n    function changeYaru(address _yaru) external onlyByGovernor {\\n        yaru = _yaru;\\n        emit YaruChanged(_yaru);\\n    }\\n\\n    /// @dev Registers the home half of the next ForeignGateway oracle, so the IDs stay aligned.\\n    /// @param _outboundReporter The ruling-leg reporter on this chain.\\n    /// @param _outboundAdapter The ruling-leg adapter on the foreign chain.\\n    /// @param _inboundAdapter The dispute-leg adapter on this chain.\\n    /// @return oracleID The ID of the new oracle.\\n    function addOracle(\\n        IReporter _outboundReporter,\\n        IAdapter _outboundAdapter,\\n        IAdapter _inboundAdapter\\n    ) external onlyByGovernor returns (uint256 oracleID) {\\n        oracleID = _addOracle(_outboundReporter, _outboundAdapter, _inboundAdapter);\\n    }\\n\\n    /// @dev Withdraws native currency held by the gateway.\\n    /// @param _to The recipient.\\n    /// @param _amount The amount to withdraw.\\n    function withdraw(address payable _to, uint256 _amount) external onlyByGovernor {\\n        (bool success, ) = _to.call{value: _amount}(\\\"\\\");\\n        if (!success) revert TransferFailed();\\n        emit Withdrawn(_to, _amount);\\n    }\\n\\n    // ************************************* //\\n    // *         State Modifiers           * //\\n    // ************************************* //\\n\\n    /// @dev Funds the arbitration fees paid to the arbitrator for incoming disputes.\\n    receive() external payable {\\n        emit Funded(msg.sender, msg.value);\\n    }\\n\\n    /// @inheritdoc IJushin\\n    /// @dev Receives a dispute from the ForeignGateway, `_data = abi.encode(IForeignGateway.DisputeMessage)`, and\\n    /// creates it on the arbitrator, paying the arbitration cost from the gateway's balance.\\n    /// Yaru does not validate the adapter set of a message, so the message must have been verified by exactly the\\n    /// dispute-leg adapters of the oracles it selects, in order, with the threshold it carries.\\n    function onMessage(\\n        uint256 /*_messageId*/,\\n        uint256 _sourceChainId,\\n        address _sender,\\n        uint256 _threshold,\\n        IAdapter[] calldata _adapters,\\n        bytes calldata _data\\n    ) external returns (bytes memory) {\\n        if (msg.sender != yaru) revert YaruOnly();\\n        if (_sourceChainId != foreignChainID) revert WrongSourceChain();\\n        if (_sender != foreignGateway) revert ForeignGatewayMessageSenderOnly();\\n\\n        IForeignGateway.DisputeMessage memory message = abi.decode(_data, (IForeignGateway.DisputeMessage));\\n        _checkInboundAdapters(message.oracleIDs, message.threshold, _threshold, _adapters);\\n\\n        // The chain ID and the ForeignGateway address come from Yaru, never from the payload.\\n        bytes32 disputeHash = keccak256(\\n            abi.encodePacked(\\n                \\\"createDispute\\\",\\n                _sourceChainId,\\n                _sender,\\n                message.foreignArbitrable,\\n                message.foreignDisputeID,\\n                message.choices,\\n                message.extraData\\n            )\\n        );\\n        ReceivedDispute storage receivedDispute = receivedDisputes[disputeHash];\\n        if (receivedDispute.received) revert DisputeAlreadyReceived();\\n\\n        uint256 cost = arbitrator.arbitrationCost(message.extraData);\\n        if (address(this).balance < cost) revert InsufficientFunds(cost, address(this).balance);\\n        uint256 disputeID = arbitrator.createDispute{value: cost}(message.choices, message.extraData);\\n\\n        disputeIDtoHash[disputeID] = disputeHash;\\n        disputeHashtoID[disputeHash] = disputeID;\\n        receivedDispute.received = true;\\n        receivedDispute.threshold = message.threshold;\\n        receivedDispute.oracleIDs = message.oracleIDs;\\n\\n        emit DisputeRequest(arbitrator, disputeID, message.externalDisputeID, message.templateId, message.templateUri);\\n        emit CrossChainDisputeIncoming(\\n            arbitrator,\\n            _sourceChainId,\\n            message.foreignArbitrable,\\n            message.foreignDisputeID,\\n            disputeID,\\n            message.externalDisputeID,\\n            message.templateId,\\n            message.templateUri\\n        );\\n        return \\\"\\\";\\n    }\\n    // TEST: Core contract can handle the reverts and retry is possible if not this will be a two transaction revert.\\n    /// @inheritdoc IArbitrableV2\\n    /// @dev Sends the ruling to the ForeignGateway through Yaho, `abi.encode(disputeHash, ruling)`, over the oracles\\n    /// selected on the foreign chain, in the same order. Reporters pay the bridge fees from their own balances,\\n    /// a reporter revert reverts the arbitrator's ruling execution, which can be retried.\\n    function rule(uint256 _disputeID, uint256 _ruling) external override {\\n        if (msg.sender != address(arbitrator)) revert ArbitratorOnly();\\n\\n        bytes32 disputeHash = disputeIDtoHash[_disputeID];\\n        ReceivedDispute storage receivedDispute = receivedDisputes[disputeHash];\\n        if (!receivedDispute.received) revert DisputeDoesNotExist();\\n\\n        uint256 length = receivedDispute.oracleIDs.length;\\n        IReporter[] memory reporters = new IReporter[](length);\\n        IAdapter[] memory adapters = new IAdapter[](length);\\n        for (uint256 i = 0; i < length; i++) {\\n            Oracle storage oracle = oracles[receivedDispute.oracleIDs[i]];\\n            reporters[i] = oracle.outboundReporter;\\n            adapters[i] = oracle.outboundAdapter;\\n        }\\n\\n        (uint256 messageId, ) = yaho.dispatchMessageToAdapters(\\n            foreignChainID,\\n            receivedDispute.threshold,\\n            foreignGateway,\\n            abi.encode(disputeHash, _ruling),\\n            reporters,\\n            adapters\\n        );\\n        emit RulingDispatched(_disputeID, disputeHash, _ruling, messageId);\\n    }\\n\\n    // ************************************* //\\n    // *           Public Views            * //\\n    // ************************************* //\\n\\n    /// @inheritdoc IHomeGateway\\n    function disputeHashToHomeID(bytes32 _disputeHash) external view override returns (uint256) {\\n        return disputeHashtoID[_disputeHash];\\n    }\\n\\n    /// @dev Gets a received dispute and the oracles selected for it.\\n    /// @param _disputeHash The hash of the dispute.\\n    /// @return The received dispute.\\n    function getReceivedDispute(bytes32 _disputeHash) external view returns (ReceivedDispute memory) {\\n        return receivedDisputes[_disputeHash];\\n    }\\n\\n    // ************************************* //\\n    // *            Internal               * //\\n    // ************************************* //\\n\\n    /// @dev Registers an oracle. A zero reporter is allowed for adapters that verify Yaho's events themselves.\\n    /// @param _outboundReporter The ruling-leg reporter on this chain.\\n    /// @param _outboundAdapter The ruling-leg adapter on the foreign chain.\\n    /// @param _inboundAdapter The dispute-leg adapter on this chain.\\n    /// @return oracleID The ID of the new oracle.\\n    function _addOracle(\\n        IReporter _outboundReporter,\\n        IAdapter _outboundAdapter,\\n        IAdapter _inboundAdapter\\n    ) internal returns (uint256 oracleID) {\\n        if (address(_outboundAdapter) == address(0) || address(_inboundAdapter) == address(0)) revert InvalidOracle();\\n        if (isOutboundAdapter[_outboundAdapter] || isInboundAdapter[_inboundAdapter]) revert AdapterAlreadyUsed();\\n        isOutboundAdapter[_outboundAdapter] = true;\\n        isInboundAdapter[_inboundAdapter] = true;\\n\\n        oracleID = oracleCount++;\\n        oracles[oracleID] = Oracle({\\n            outboundReporter: _outboundReporter,\\n            outboundAdapter: _outboundAdapter,\\n            inboundAdapter: _inboundAdapter\\n        });\\n        emit OracleAdded(oracleID, _outboundReporter, _outboundAdapter, _inboundAdapter);\\n    }\\n\\n    /// @dev Reverts unless `_adapters` are exactly the dispute-leg adapters of `_oracleIDs`, in order, and the\\n    /// message threshold equals the selected one. An ID not registered here has a zero adapter and never matches,\\n    /// so the message stays executable until the governor registers it.\\n    /// @param _oracleIDs The oracles selected on the foreign chain.\\n    /// @param _selectedThreshold The threshold selected on the foreign chain.\\n    /// @param _threshold The threshold of the incoming message.\\n    /// @param _adapters The adapters of the incoming message.\\n    function _checkInboundAdapters(\\n        uint256[] memory _oracleIDs,\\n        uint256 _selectedThreshold,\\n        uint256 _threshold,\\n        IAdapter[] calldata _adapters\\n    ) internal view {\\n        uint256 length = _oracleIDs.length;\\n        if (_threshold != _selectedThreshold || _adapters.length != length) {\\n            revert UnexpectedAdapters();\\n        }\\n        for (uint256 i = 0; i < length; i++) {\\n            if (_oracleIDs[i] >= oracleCount || _adapters[i] != oracles[_oracleIDs[i]].inboundAdapter) {\\n                revert UnexpectedAdapters();\\n            }\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *              Errors               * //\\n    // ************************************* //\\n\\n    error GovernorOnly();\\n    error ArbitratorOnly();\\n    error YaruOnly();\\n    error WrongSourceChain();\\n    error ForeignGatewayMessageSenderOnly();\\n    error UnexpectedAdapters();\\n    error DisputeAlreadyReceived();\\n    error DisputeDoesNotExist();\\n    error InsufficientFunds(uint256 _required, uint256 _available);\\n    error InvalidOracle();\\n    error AdapterAlreadyUsed();\\n    error TransferFailed();\\n}\\n\",\"keccak256\":\"0xb93a8fe2fc69cfbdaf2f97cb8d01a1dc369cbb4de3b6d745524ecbe1a5b0958d\",\"license\":\"MIT\"},\"src/gateway/interfaces/IForeignGateway.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"../../arbitration/interfaces/IArbitratorV2.sol\\\";\\n\\ninterface IForeignGateway is IArbitratorV2 {\\n    /// @dev Payload of the dispute message sent to the HomeGateway through Yaho, as `abi.encode(DisputeMessage)`.\\n    /// The HomeGateway recomputes the dispute hash from the first four fields, plus the source chain ID and sender\\n    /// (the ForeignGateway) delivered by Yaru.\\n    struct DisputeMessage {\\n        address foreignArbitrable;\\n        uint256 foreignDisputeID;\\n        uint256 choices;\\n        bytes extraData;\\n        uint256 externalDisputeID; // From the arbitrable's `DisputeRequest`.\\n        uint256 templateId; // From the arbitrable's `DisputeRequest`.\\n        string templateUri; // From the arbitrable's `DisputeRequest`.\\n        uint256[] oracleIDs; // Oracles the HomeGateway must use for the ruling leg.\\n        uint256 threshold; // Threshold the HomeGateway must use for the ruling leg.\\n    }\\n\\n    /// @dev To be emitted when a dispute is sent to the IHomeGateway.\\n    /// @param _foreignArbitrable The address of the Arbitrable contract.\\n    /// @param _foreignDisputeID The identifier of the dispute in the Arbitrable contract.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Any extra data to attach.\\n    event CrossChainDisputeOutgoing(\\n        address indexed _foreignArbitrable,\\n        uint256 indexed _foreignDisputeID,\\n        uint256 _choices,\\n        bytes _extraData\\n    );\\n\\n    /// @dev Creates a dispute that uses the given oracles on both legs instead of the default selection.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of whitelisted, enabled oracles, without duplicates.\\n    /// @param _threshold The number of oracles that must agree. 1 <= _threshold <= _oracleIDs.length.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold\\n    ) external payable returns (uint256 disputeID);\\n\\n    /// @dev Creates a dispute paid in an accepted ERC20 that uses the given oracles on both legs.\\n    /// The caller must have approved `_feeAmount` of `_feeToken` to the gateway.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of whitelisted, enabled oracles, without duplicates.\\n    /// @param _threshold The number of oracles that must agree. 1 <= _threshold <= _oracleIDs.length.\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @param _feeAmount Amount of the ERC20 token used to pay fees.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold,\\n        IERC20 _feeToken,\\n        uint256 _feeAmount\\n    ) external returns (uint256 disputeID);\\n\\n    /// @dev Computes the cost in `_feeToken` of a dispute that uses the given oracles.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @return cost The arbitration cost in `_feeToken`.\\n    function arbitrationCost(\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        IERC20 _feeToken\\n    ) external view returns (uint256 cost);\\n\\n    /// @dev Computes the cost of a dispute that uses the given oracles: juror fees plus their bridging cost.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @return cost The arbitration cost in native currency.\\n    function arbitrationCost(\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs\\n    ) external view returns (uint256 cost);\\n\\n    /// @dev Computes the bridging cost of a selection: the sum of each oracle's round-trip cost.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @return cost The bridging cost in native currency.\\n    function bridgingCost(uint256[] memory _oracleIDs) external view returns (uint256 cost);\\n\\n    /// @dev Sends a created dispute to the home chain through Yaho, over the oracles selected at creation.\\n    /// Only the dispute's arbitrable can relay it: the dispute hash is recomputed with `msg.sender` as the arbitrable.\\n    /// A dispute can be relayed once.\\n    /// @param _foreignDisputeID The local dispute ID returned by `createDispute`.\\n    /// @param _choices The number of choices passed to `createDispute`.\\n    /// @param _extraData The extra data passed to `createDispute`.\\n    /// @param _externalDisputeID The external dispute ID of the arbitrable's `DisputeRequest`.\\n    /// @param _templateId The template ID of the arbitrable's `DisputeRequest`.\\n    /// @param _templateUri The template URI of the arbitrable's `DisputeRequest`.\\n    /// @return messageId The Yaho message ID.\\n    function relayDispute(\\n        uint256 _foreignDisputeID,\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256 _externalDisputeID,\\n        uint256 _templateId,\\n        string calldata _templateUri\\n    ) external returns (uint256 messageId);\\n\\n    /// @dev Looks up the local foreign disputeID for a disputeHash\\n    /// @param _disputeHash dispute hash\\n    function disputeHashToForeignID(bytes32 _disputeHash) external view returns (uint256);\\n\\n    /// @return The chain ID where the corresponding home gateway is deployed.\\n    function homeChainID() external view returns (uint256);\\n\\n    /// @return The address of the corresponding home gateway.\\n    function homeGateway() external view returns (address);\\n}\\n\",\"keccak256\":\"0xd05355e301e0119199a7375bef674d40c6621b1303e276af501123e93942ea0f\",\"license\":\"MIT\"},\"src/gateway/interfaces/IHomeGateway.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"../../arbitration/interfaces/IArbitrableV2.sol\\\";\\n\\ninterface IHomeGateway is IArbitrableV2 {\\n    /// @dev To be emitted when a dispute is received from the IForeignGateway.\\n    /// @param _arbitrator The arbitrator of the contract.\\n    /// @param _arbitrableChainId The chain identifier where the Arbitrable contract is deployed.\\n    /// @param _arbitrable The address of the Arbitrable contract.\\n    /// @param _arbitrableDisputeID The identifier of the dispute in the Arbitrable contract.\\n    /// @param _arbitratorDisputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _externalDisputeID An identifier created outside Kleros by the protocol requesting arbitration.\\n    /// @param _templateId The identifier of the dispute template. Should not be used with _templateUri.\\n    /// @param _templateUri IPFS path to the dispute template starting with '/ipfs/'. Should not be used with _templateId.\\n    event CrossChainDisputeIncoming(\\n        IArbitratorV2 _arbitrator,\\n        uint256 _arbitrableChainId,\\n        address indexed _arbitrable,\\n        uint256 indexed _arbitrableDisputeID,\\n        uint256 indexed _arbitratorDisputeID,\\n        uint256 _externalDisputeID,\\n        uint256 _templateId,\\n        string _templateUri\\n    );\\n\\n    /// @dev To be emitted when a ruling is sent to the IForeignGateway through Yaho.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _disputeHash The dispute hash shared by both gateways.\\n    /// @param _ruling The ruling.\\n    /// @param _messageId The Yaho message ID.\\n    event RulingDispatched(\\n        uint256 indexed _disputeID,\\n        bytes32 indexed _disputeHash,\\n        uint256 _ruling,\\n        uint256 _messageId\\n    );\\n\\n    /// @dev Looks up the local home disputeID for a disputeHash\\n    /// @param _disputeHash dispute hash\\n    /// @return disputeID dispute identifier on the home chain\\n    function disputeHashToHomeID(bytes32 _disputeHash) external view returns (uint256);\\n\\n    /// @return The chain ID where the corresponding foreign gateway is deployed.\\n    function foreignChainID() external view returns (uint256);\\n\\n    /// @return The address of the corresponding foreign gateway.\\n    function foreignGateway() external view returns (address);\\n}\\n\",\"keccak256\":\"0x8500d82cb95692d924963f9b5f141210cea4e12d2295babfaad0275c9a1242e4\",\"license\":\"MIT\"},\"src/libraries/Constants.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\nimport \\\"@openzeppelin/contracts/token/ERC20/IERC20.sol\\\";\\n\\n// Courts\\nuint96 constant FORKING_COURT = 0; // Index of the forking court.\\nuint96 constant GENERAL_COURT = 1; // Index of the default (general) court.\\n\\n// Dispute Kits\\nuint256 constant NULL_DISPUTE_KIT = 0; // Null pattern to indicate a top-level DK which has no parent. DEPRECATED, as its main purpose was to accommodate forest structure which is not used now.\\nuint256 constant DISPUTE_KIT_CLASSIC = 1; // Index of the default DK. 0 index is skipped.\\n\\n// Sortition Module\\nuint256 constant MAX_STAKE_PATHS = 4; // The maximum number of stake paths a juror can have.\\nuint256 constant DEFAULT_K = 6; // Default number of children per node.\\n\\n// Defaults\\nuint256 constant DEFAULT_NB_OF_JURORS = 3; // The default number of jurors in a dispute.\\nIERC20 constant NATIVE_CURRENCY = IERC20(address(0)); // The native currency, such as ETH on Arbitrum, Optimism and Ethereum L1.\\n\\n// Units\\nuint256 constant ONE_BASIS_POINT = 10000;\\n\\nenum OnError {\\n    Revert,\\n    Return\\n}\\n\\nenum StakingResult {\\n    Successful,\\n    Delayed,\\n    StakingTransferFailed,\\n    UnstakingTransferFailed,\\n    CannotStakeInMoreCourts,\\n    CannotStakeInThisCourt,\\n    CannotStakeLessThanMinStake,\\n    CannotStakeMoreThanMaxStakePerJuror,\\n    CannotStakeMoreThanMaxTotalStaked,\\n    CannotStakeZeroWhenNoStake\\n}\\n\",\"keccak256\":\"0xfe24202497d6476cf16461d65e1f5194e301197d4b82dd64bc6540c9b2b56b2a\",\"license\":\"MIT\"},\"src/proxy/Initializable.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n// OpenZeppelin Contracts (last updated v4.9.0) (proxy/utils/Initializable.sol) <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/utils/Initializable.sol>\\n\\npragma solidity ^0.8.24;\\n\\n/**\\n * @dev This is a base contract to aid in writing upgradeable contracts, or any kind of contract that will be deployed\\n * behind a proxy. Since proxied contracts do not make use of a constructor, it's common to move constructor logic to an\\n * external initializer function, usually called `initialize`. It then becomes necessary to protect this initializer\\n * function so it can only be called once. The {initializer} modifier provided by this contract will have this effect.\\n *\\n * The initialization functions use a version number. Once a version number is used, it is consumed and cannot be\\n * reused. This mechanism prevents re-execution of each \\\"step\\\" but allows the creation of new initialization steps in\\n * case an upgrade adds a module that needs to be initialized.\\n *\\n * For example:\\n *\\n * ```solidity\\n * contract MyToken is ERC20Upgradeable {\\n *     function initialize() initializer public {\\n *         __ERC20_init(\\\"MyToken\\\", \\\"MTK\\\");\\n *     }\\n * }\\n *\\n * contract MyTokenV2 is MyToken, ERC20PermitUpgradeable {\\n *     function initializeV2() reinitializer(2) public {\\n *         __ERC20Permit_init(\\\"MyToken\\\");\\n *     }\\n * }\\n * ```\\n *\\n * TIP: To avoid leaving the proxy in an uninitialized state, the initializer function should be called as early as\\n * possible by providing the encoded function call as the `_data` argument to the proxy constructor\\n *\\n * CAUTION: When used with inheritance, manual care must be taken to not invoke a parent initializer twice, or to ensure\\n * that all initializers are idempotent. This is not verified automatically as constructors are by Solidity.\\n *\\n * [CAUTION]\\n * ====\\n * Avoid leaving a contract uninitialized.\\n *\\n * An uninitialized contract can be taken over by an attacker. This applies to both a proxy and its implementation\\n * contract, which may impact the proxy. To prevent the implementation contract from being used, you should invoke\\n * the {_disableInitializers} function in the constructor to automatically lock it when it is deployed:\\n *\\n * ```\\n * /// @custom:oz-upgrades-unsafe-allow constructor\\n * constructor() {\\n *     _disableInitializers();\\n * }\\n * ```\\n */\\nabstract contract Initializable {\\n    /**\\n     * @dev Storage of the initializable contract.\\n     *\\n     * It's implemented on a custom ERC-7201 namespace to reduce the risk of storage collisions\\n     * when using with upgradeable contracts.\\n     *\\n     * @custom:storage-location erc7201:openzeppelin.storage.Initializable\\n     */\\n    struct InitializableStorage {\\n        /**\\n         * @dev Indicates that the contract has been initialized.\\n         */\\n        uint64 _initialized;\\n        /**\\n         * @dev Indicates that the contract is in the process of being initialized.\\n         */\\n        bool _initializing;\\n    }\\n\\n    // keccak256(abi.encode(uint256(keccak256(\\\"openzeppelin.storage.Initializable\\\")) - 1))\\n    bytes32 private constant _INITIALIZABLE_STORAGE =\\n        0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e;\\n\\n    /**\\n     * @dev The contract is already initialized.\\n     */\\n    error AlreadyInitialized();\\n\\n    /**\\n     * @dev The contract is not initializing.\\n     */\\n    error NotInitializing();\\n\\n    /**\\n     * @dev Triggered when the contract has been initialized or reinitialized.\\n     */\\n    event Initialized(uint64 version);\\n\\n    /**\\n     * @dev A modifier that defines a protected initializer function that can be invoked at most once. In its scope,\\n     * `onlyInitializing` functions can be used to initialize parent contracts.\\n     *\\n     * Similar to `reinitializer(1)`, except that functions marked with `initializer` can be nested in the context of a\\n     * constructor.\\n     *\\n     * Emits an {Initialized} event.\\n     */\\n    modifier initializer() {\\n        // solhint-disable-next-line var-name-mixedcase\\n        InitializableStorage storage $ = _getInitializableStorage();\\n\\n        bool isTopLevelCall = !$._initializing;\\n        uint64 initialized = $._initialized;\\n        if (!(isTopLevelCall && initialized < 1) && !(address(this).code.length == 0 && initialized == 1)) {\\n            revert AlreadyInitialized();\\n        }\\n        $._initialized = 1;\\n        if (isTopLevelCall) {\\n            $._initializing = true;\\n        }\\n        _;\\n        if (isTopLevelCall) {\\n            $._initializing = false;\\n            emit Initialized(1);\\n        }\\n    }\\n\\n    /**\\n     * @dev A modifier that defines a protected reinitializer function that can be invoked at most once, and only if the\\n     * contract hasn't been initialized to a greater version before. In its scope, `onlyInitializing` functions can be\\n     * used to initialize parent contracts.\\n     *\\n     * A reinitializer may be used after the original initialization step. This is essential to configure modules that\\n     * are added through upgrades and that require initialization.\\n     *\\n     * When `version` is 1, this modifier is similar to `initializer`, except that functions marked with `reinitializer`\\n     * cannot be nested. If one is invoked in the context of another, execution will revert.\\n     *\\n     * Note that versions can jump in increments greater than 1; this implies that if multiple reinitializers coexist in\\n     * a contract, executing them in the right order is up to the developer or operator.\\n     *\\n     * WARNING: setting the version to 255 will prevent any future reinitialization.\\n     *\\n     * Emits an {Initialized} event.\\n     */\\n    modifier reinitializer(uint64 version) {\\n        // solhint-disable-next-line var-name-mixedcase\\n        InitializableStorage storage $ = _getInitializableStorage();\\n\\n        if ($._initializing || $._initialized >= version) {\\n            revert AlreadyInitialized();\\n        }\\n        $._initialized = version;\\n        $._initializing = true;\\n        _;\\n        $._initializing = false;\\n        emit Initialized(version);\\n    }\\n\\n    /**\\n     * @dev Modifier to protect an initialization function so that it can only be invoked by functions with the\\n     * {initializer} and {reinitializer} modifiers, directly or indirectly.\\n     */\\n    modifier onlyInitializing() {\\n        _checkInitializing();\\n        _;\\n    }\\n\\n    /**\\n     * @dev Reverts if the contract is not in an initializing state. See {onlyInitializing}.\\n     */\\n    function _checkInitializing() internal view virtual {\\n        if (!_isInitializing()) {\\n            revert NotInitializing();\\n        }\\n    }\\n\\n    /**\\n     * @dev Locks the contract, preventing any future reinitialization. This cannot be part of an initializer call.\\n     * Calling this in the constructor of a contract will prevent that contract from being initialized or reinitialized\\n     * to any version. It is recommended to use this to lock implementation contracts that are designed to be called\\n     * through proxies.\\n     *\\n     * Emits an {Initialized} event the first time it is successfully executed.\\n     */\\n    function _disableInitializers() internal virtual {\\n        // solhint-disable-next-line var-name-mixedcase\\n        InitializableStorage storage $ = _getInitializableStorage();\\n\\n        if ($._initializing) {\\n            revert AlreadyInitialized();\\n        }\\n        if ($._initialized != type(uint64).max) {\\n            $._initialized = type(uint64).max;\\n            emit Initialized(type(uint64).max);\\n        }\\n    }\\n\\n    /**\\n     * @dev Returns the highest version that has been initialized. See {reinitializer}.\\n     */\\n    function _getInitializedVersion() internal view returns (uint64) {\\n        return _getInitializableStorage()._initialized;\\n    }\\n\\n    /**\\n     * @dev Returns `true` if the contract is currently initializing. See {onlyInitializing}.\\n     */\\n    function _isInitializing() internal view returns (bool) {\\n        return _getInitializableStorage()._initializing;\\n    }\\n\\n    /**\\n     * @dev Returns a pointer to the storage namespace.\\n     */\\n    // solhint-disable-next-line var-name-mixedcase\\n    function _getInitializableStorage() private pure returns (InitializableStorage storage $) {\\n        assembly {\\n            $.slot := _INITIALIZABLE_STORAGE\\n        }\\n    }\\n}\\n\",\"keccak256\":\"0x252f8c2ff9755c7b0b8db037a1c175311569f337640cac1201834b22b2c6b431\",\"license\":\"MIT\"},\"src/proxy/UUPSProxiable.sol\":{\"content\":\"//SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\n/// @title UUPS Proxiable\\n/// @author Simon Malatrait <simon.malatrait@grenoble-inp.org>\\n/// @dev This contract implements an upgradeability mechanism designed for UUPS proxies.\\n/// @dev Adapted from <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.0/contracts/proxy/utils/UUPSUpgradeable.sol>\\n/// The functions included here can perform an upgrade of an UUPS Proxy, when this contract is set as the implementation behind such a proxy.\\n///\\n/// IMPORTANT: A UUPS proxy requires its upgradeability functions to be in the implementation as opposed to the transparent proxy.\\n/// This means that if the proxy is upgraded to an implementation that does not support this interface, it will no longer be upgradeable.\\n///\\n/// A security mechanism ensures that an upgrade does not turn off upgradeability accidentally, although this risk is\\n/// reinstated if the upgrade retains upgradeability but removes the security mechanism, e.g. by replacing\\n/// `UUPSProxiable` with a custom implementation of upgrades.\\n///\\n/// The `_authorizeUpgrade` function must be overridden to include access restriction to the upgrade mechanism.\\nabstract contract UUPSProxiable {\\n    // ************************************* //\\n    // *             Event                 * //\\n    // ************************************* //\\n\\n    /// @dev Emitted when the `implementation` has been successfully upgraded.\\n    /// @param newImplementation Address of the new implementation the proxy is now forwarding calls to.\\n    event Upgraded(address indexed newImplementation);\\n\\n    // ************************************* //\\n    // *             Error                 * //\\n    // ************************************* //\\n\\n    /// @dev The call is from an unauthorized context.\\n    error UUPSUnauthorizedCallContext();\\n\\n    /// @dev The storage `slot` is unsupported as a UUID.\\n    error UUPSUnsupportedProxiableUUID(bytes32 slot);\\n\\n    /// @dev The `implementation` is not UUPS-compliant\\n    error InvalidImplementation(address implementation);\\n\\n    /// Failed Delegated call\\n    error FailedDelegateCall();\\n\\n    // ************************************* //\\n    // *             Storage               * //\\n    // ************************************* //\\n\\n    /// @dev Storage slot with the address of the current implementation.\\n    /// @dev This is the keccak-256 hash of \\\"eip1967.proxy.implementation\\\" subtracted by 1, and is\\n    /// @dev validated in the constructor.\\n    /// @dev NOTE: bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1)\\n    bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;\\n\\n    /// @dev Storage variable of the proxiable contract address.\\n    /// @dev It is used to check whether or not the current call is from the proxy.\\n    /// @custom:oz-upgrades-unsafe-allow state-variable-immutable\\n    address private immutable __self = address(this);\\n\\n    // ************************************* //\\n    // *             Governance            * //\\n    // ************************************* //\\n\\n    /// @dev Function that should revert when `msg.sender` is not authorized to upgrade the contract.\\n    /// @dev Called by {upgradeToAndCall}.\\n    function _authorizeUpgrade(address newImplementation) internal virtual;\\n\\n    // ************************************* //\\n    // *         State Modifiers           * //\\n    // ************************************* //\\n\\n    /// @dev Upgrade mechanism including access control and UUPS-compliance.\\n    /// @param newImplementation Address of the new implementation contract.\\n    /// @param data Data used in a delegate call to `newImplementation` if non-empty. This will typically be an encoded\\n    /// function call, and allows initializing the storage of the proxy like a Solidity constructor.\\n    /// @dev Reverts if the execution is not performed via delegatecall or the execution\\n    /// context is not of a proxy with an ERC1967-compliant implementation pointing to self.\\n    function upgradeToAndCall(address newImplementation, bytes memory data) public payable virtual {\\n        _authorizeUpgrade(newImplementation);\\n\\n        // Check that the execution is being performed through a delegatecall call and that the execution context is\\n        // a proxy contract with an implementation (as defined in ERC1967) pointing to self.\\n        if (address(this) == __self || _getImplementation() != __self) {\\n            revert UUPSUnauthorizedCallContext();\\n        }\\n\\n        try UUPSProxiable(newImplementation).proxiableUUID() returns (bytes32 slot) {\\n            if (slot != IMPLEMENTATION_SLOT) {\\n                revert UUPSUnsupportedProxiableUUID(slot);\\n            }\\n            // Store the new implementation address to the implementation storage slot.\\n            assembly {\\n                sstore(IMPLEMENTATION_SLOT, newImplementation)\\n            }\\n            emit Upgraded(newImplementation);\\n\\n            if (data.length != 0) {\\n                // The return data is not checked (checking, in case of success, that the newImplementation code is non-empty if the return data is empty) because the authorized callee is trusted.\\n                /// @custom:oz-upgrades-unsafe-allow delegatecall\\n                (bool success, ) = newImplementation.delegatecall(data);\\n                if (!success) {\\n                    revert FailedDelegateCall();\\n                }\\n            }\\n        } catch {\\n            revert InvalidImplementation(newImplementation);\\n        }\\n    }\\n\\n    // ************************************* //\\n    // *           Public Views            * //\\n    // ************************************* //\\n\\n    /// @dev Implementation of the ERC1822 `proxiableUUID` function. This returns the storage slot used by the\\n    /// implementation. It is used to validate the implementation's compatibility when performing an upgrade.\\n    ///\\n    /// IMPORTANT: A proxy pointing at a proxiable contract should not be considered proxiable itself, because this risks\\n    /// bricking a proxy that upgrades to it, by delegating to itself until out of gas. Thus it is critical that this\\n    /// function revert if invoked through a proxy. This is guaranteed by the if statement.\\n    function proxiableUUID() external view virtual returns (bytes32) {\\n        if (address(this) != __self) {\\n            // Must not be called through delegatecall\\n            revert UUPSUnauthorizedCallContext();\\n        }\\n        return IMPLEMENTATION_SLOT;\\n    }\\n\\n    /// @dev Returns the version of the implementation.\\n    /// @return Version string.\\n    function version() external view virtual returns (string memory);\\n\\n    // ************************************* //\\n    // *           Internal Views          * //\\n    // ************************************* //\\n\\n    function _getImplementation() internal view returns (address implementation) {\\n        assembly {\\n            implementation := sload(IMPLEMENTATION_SLOT)\\n        }\\n    }\\n}\\n\",\"keccak256\":\"0xa99860dabe44d80278736924130f6e1208656e29b01eeffbc1e52ac81c26b6b3\",\"license\":\"MIT\"}},\"version\":1}",
+  "bytecode": "0x60a080604052346100c55730608052600080516020611fe08339815191525460ff8160401c166100b5576002600160401b03196001600160401b03821601610061575b604051611f1590816100cb8239608051818181610f260152610ff10152f35b6001600160401b0319166001600160401b03908117600080516020611fe08339815191525581527fc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d290602090a13880610042565b62dc149f60e41b60005260046000fd5b600080fdfe60806040526004361015610047575b361561001957600080fd5b6040513481527f5af8184bef8e4b45eb9f6ed7734d04da38ced226495548f46e0c8ff8d7d9a52460203392a2005b60003560e01c806309c39ee4146117375780630c340a2414611710578063311a6c5614611387578063415a5a92146112fc57806342b94f2d146111ed5780634f1ef28614610fa057806352d1902d14610f0b57806354fd4d5014610eac5780635b69a7d814610e3c578063613d8fcc14610e1e5780636cc6cde114610df7578063789b11d714610dd05780637c74cb3414610d755780638d7c7daa14610d4e5780639688240314610d305780639e72c15314610cce578063b8a8733c14610c8f578063ba4bc76314610c63578063bab6a4b214610bd8578063c95c095114610206578063cc11643814610b99578063d496af2414610363578063e4c0aaf414610301578063ee4937ba146102da578063f3fef3a314610232578063fc4ba3a2146102065763fc548f080361000e57346102015760206003193601126102015761018e611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006001541617600155600080f35b7fc38397750000000000000000000000000000000000000000000000000000000060005260046000fd5b600080fd5b346102015760206003193601126102015760043560005260056020526020604060002054604051908152f35b34610201576040600319360112610201576004356001600160a01b038116809103610201576024356001600160a01b036000541633036101d757600080808084865af161027d611bfb565b50156102b05760207f7084f5476618d8e60b11ef0d7d3f06914655adb8793e28ff7f018d4c76d505d591604051908152a2005b7f90b8ec180000000000000000000000000000000000000000000000000000000060005260046000fd5b346102015760006003193601126102015760206001600160a01b0360065416604051908152f35b346102015760206003193601126102015761031a611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006000541617600055600080f35b346102015760c06003193601126102015760243561037f611a87565b9060843567ffffffffffffffff811161020157366023820112156102015780600401359167ffffffffffffffff8311610201573660248460051b840101116102015760a4359267ffffffffffffffff8411610201573660238501121561020157836004013567ffffffffffffffff8111610201578401906024820194368611610201576001600160a01b03600754163303610b6f576002548403610b45576001600160a01b03600354166001600160a01b03881603610b1b5760208184031261020157602481013567ffffffffffffffff811161020157019161012090839003126102015760405191610120830183811067ffffffffffffffff82111761092b5760405260248101356001600160a01b0381168103610201578352602083019460448201358652604084019060648301358252608483013567ffffffffffffffff8111610201578860246104d592860101611b45565b9860608601998a52608086019860a48501358a5260a087019560c4860135875260e486013567ffffffffffffffff81116102015760249087010182601f82011215610201578281602061052a93359101611b0e565b9560c0890196875261010481013567ffffffffffffffff8111610201576024908201019280601f8501121561020157833561056481611bcf565b946105726040519687611acf565b81865260208087019260051b82010192831161020157602001905b828210610b0b57505050610124908360e08b015201359161010089019483865281519360643514801590610b01575b610a5f57908a949392916000600854905b858110610a2e5750505050505061068060b57fffffffffffffffffffffffffffffffffffffffff000000000000000000000000928d8a51908d51868a51925193604051988996602088019b7f63726561746544697370757465000000000000000000000000000000000000008d52602d89015260601b16604d87015260601b1660618501526075840152609583015261066f8151809260208686019101611b63565b81010301601f198101835282611acf565b51902080600052600c60205260406000209260ff845416610a04576106e96001600160a01b03600154169160208d51604051809481927ff7434ea90000000000000000000000000000000000000000000000000000000083528460048401526024830190611b86565b0381865afa918215610991576000926109d0575b5081471061099d579161075491602093519d51906040519e8f94859384927fc13517e10000000000000000000000000000000000000000000000000000000084526004840152604060248401526044830190611b86565b03925af1998a156109915760009a61095a575b508960005260046020528060406000205560005260056020528860406000205560017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00835416178255516001820155600260e0850151910181519167ffffffffffffffff831161092b5768010000000000000000831161092b578154838355808410610902575b5060200190600052602060002060005b8381106108ee57505050507f2ecee3c6efdf9fe2284aca27b27774f7fdd967ff823bb1b329090ff881d8c40c9392916108c0916001600160a01b038060015416948a867f8bd32f430ff060e6bd204709b3790c9807987263d3230c580dc80b5f89e271868c5187519061088a885160405193849384526020840152606060408401526060830190611b86565b0390a35116965197519151905191604051958695865260208601526040850152606084015260a0608084015260a0830190611b86565b0390a460405160206108d28183611acf565b600082526108ea604051928284938452830190611b86565b0390f35b6001906020845194019381840155016107fe565b8260005283602060002091820191015b81811061091f57506107ee565b60008155600101610912565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052604160045260246000fd5b90996020823d602011610989575b8161097560209383611acf565b81010312610986575051988a610767565b80fd5b3d9150610968565b6040513d6000823e3d90fd5b5047907f03eb8b540000000000000000000000000000000000000000000000000000000060005260045260245260446000fd5b90916020823d6020116109fc575b816109eb60209383611acf565b81010312610986575051908d6106fd565b3d91506109de565b7f9159da4d0000000000000000000000000000000000000000000000000000000060005260046000fd5b90839495969750610a4182829495611be7565b5110801590610a89575b610a5f57600101908c9695949392916105cd565b7f68eb89000000000000000000000000000000000000000000000000000000000060005260046000fd5b5084811015610ad257610aa360248260051b850101611bbb565b610aad8286611be7565b5160005260096020526001600160a01b03806002604060002001541691161415610a4b565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052603260045260246000fd5b50838314156105bc565b813581526020918201910161058d565b7f5e7ee9ca0000000000000000000000000000000000000000000000000000000060005260046000fd5b7fda1fce640000000000000000000000000000000000000000000000000000000060005260046000fd5b7f6ad2b13d0000000000000000000000000000000000000000000000000000000060005260046000fd5b34610201576020600319360112610201576001600160a01b03610bba611a71565b16600052600a602052602060ff604060002054166040519015158152f35b3461020157602060031936011261020157610bf1611a71565b6001600160a01b036000541633036101d75760206001600160a01b037f85d328c4fe6a55f36cc1f05cd3850d8fd90d6f63395ac80434c89852d11287219216807fffffffffffffffffffffffff00000000000000000000000000000000000000006006541617600655604051908152a1005b346102015760206003193601126102015760043560005260046020526020604060002054604051908152f35b34610201576020600319360112610201576001600160a01b03610cb0611a71565b16600052600b602052602060ff604060002054166040519015158152f35b3461020157602060031936011261020157610ce7611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006003541617600355600080f35b34610201576000600319360112610201576020600254604051908152f35b346102015760006003193601126102015760206001600160a01b0360035416604051908152f35b34610201576060600319360112610201576004356001600160a01b038116810361020157610da1611a9d565b90610daa611a87565b6001600160a01b036000541633036101d757602092610dc892611c2b565b604051908152f35b346102015760006003193601126102015760206001600160a01b0360075416604051908152f35b346102015760006003193601126102015760206001600160a01b0360015416604051908152f35b34610201576000600319360112610201576020600854604051908152f35b3461020157602060031936011261020157600435600052600960205260406000206001600160a01b038154166108ea6001600160a01b0360028160018601541694015416604051938493849160409194936001600160a01b03809281606087019816865216602085015216910152565b34610201576000600319360112610201576108ea6040805190610ecf8183611acf565b600582527f302e382e30000000000000000000000000000000000000000000000000000000602083015251918291602083526020830190611b86565b34610201576000600319360112610201576001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000163003610f765760206040517f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc8152f35b7fe07c8dba0000000000000000000000000000000000000000000000000000000060005260046000fd5b604060031936011261020157610fb4611a71565b60243567ffffffffffffffff811161020157610fd4903690600401611b45565b906001600160a01b036000541633036101d7576001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000168030149081156111b8575b50610f76576001600160a01b038116916040517f52d1902d000000000000000000000000000000000000000000000000000000008152602081600481875afa60009181611184575b5061109757837f0c7609370000000000000000000000000000000000000000000000000000000060005260045260246000fd5b807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc8592036111575750827f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc557fbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b600080a280518061111257005b6000926020849301905af4611125611bfb565b501561112d57005b7f736436ba0000000000000000000000000000000000000000000000000000000060005260046000fd5b7faa1d49a40000000000000000000000000000000000000000000000000000000060005260045260246000fd5b9091506020813d6020116111b0575b816111a060209383611acf565b8101031261020157519085611064565b3d9150611193565b90506001600160a01b037f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc541614158361101c565b346102015760206003193601126102015760606040805161120d81611ab3565b60008152600060208201520152600435600052600c60205260406000206040519061123782611ab3565b60ff81541615158252600260018201549160208401928352019160405192836020825491828152019160005260206000209060005b8181106112e65750505083611282910384611acf565b60408101928352604051928392602084526080840192511515602085015251604084015251906060808401528151809152602060a0840192019060005b8181106112cd575050500390f35b82518452859450602093840193909201916001016112bf565b825484526020909301926001928301920161126c565b3461020157602060031936011261020157611315611a71565b6001600160a01b036000541633036101d75760206001600160a01b037f0a28b87b5efd84a2f01fd6d4558ec7b84772aa493942f9871e11aa8b8d69d2f89216807fffffffffffffffffffffffff00000000000000000000000000000000000000006007541617600755604051908152a1005b3461020157604060031936011261020157600435602435906001600160a01b036001541633036116e6578060005260046020526040600020549182600052600c60205260406000209060ff825416156116bc5760028201938454936113eb85611bcf565b926113f96040519485611acf565b85845261140586611bcf565b94601f1960208601960136873761141b87611bcf565b956114296040519788611acf565b87875261143588611bcf565b90601f1960208901920136833760005b89811015611494576001906001600160a01b038260408e60009081528460208220015481526009602052208b61147f858584541692611be7565b5201541661148d828c611be7565b5201611445565b5091879187936001600160a01b03600654169360016002549401549560206115286001600160a01b0360035416604051908d848301528b6040830152604082526114df606083611acf565b6040519a8b997f3db59eeb000000000000000000000000000000000000000000000000000000008b5260048b015260248a0152604489015260c0606489015260c4880190611b86565b91600319878403016084880152519182815201929060005b81811061169a575050506020906003198584030160a4860152519182815201919060005b818110611678575050509181600081819503925af1908115610991576000916115bb575b507fa6882c0838740588f1e457c2f4b83b7d462211ac4cf4e7573e17e46c753bc93f9160409182519182526020820152a3005b903d8082843e6115cb8184611acf565b8201906040838303126109865782519260208101519067ffffffffffffffff8211611674570182601f820112156116705780519160208061160b85611bcf565b6116186040519182611acf565b858152019360051b8301019384116109865750602001905b828210611660575050507fa6882c0838740588f1e457c2f4b83b7d462211ac4cf4e7573e17e46c753bc93f611588565b8151815260209182019101611630565b5080fd5b8280fd5b82516001600160a01b0316845286945060209384019390920191600101611564565b82516001600160a01b0316855288965060209485019490920191600101611540565b7fb6f6dbe10000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4aafc2380000000000000000000000000000000000000000000000000000000060005260046000fd5b346102015760006003193601126102015760206001600160a01b0360005416604051908152f35b346102015760e060031936011261020157611750611a71565b611758611a9d565b6064356001600160a01b038116809103610201576084356001600160a01b0381168091036102015760a435916001600160a01b0383168093036102015760c4359467ffffffffffffffff861161020157366023870112156102015785600401359467ffffffffffffffff86116102015760248701966024369160608902010111610201577ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e5460ff8160401c168015611a5c575b611a32576001600160a01b0392680100000000000000017fffffffffffffffffffffffffffffffffffffffffffffff000000000000000000859316177ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e55167fffffffffffffffffffffffff00000000000000000000000000000000000000006000541617600055167fffffffffffffffffffffffff000000000000000000000000000000000000000060015416176001556044356002557fffffffffffffffffffffffff000000000000000000000000000000000000000060035416176003557fffffffffffffffffffffffff000000000000000000000000000000000000000060065416176006557fffffffffffffffffffffffff0000000000000000000000000000000000000000600754161760075560005b8181106119dc577fffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffff7ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e54167ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e557fc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2602060405160018152a1005b6119e7818385611bab565b35906001600160a01b038216820361020157611a2b600192611a156020611a0f85888a611bab565b01611bbb565b611a256040611a0f86898b611bab565b91611c2b565b5001611942565b7f0dc149f00000000000000000000000000000000000000000000000000000000060005260046000fd5b50600167ffffffffffffffff8216101561180c565b600435906001600160a01b038216820361020157565b604435906001600160a01b038216820361020157565b602435906001600160a01b038216820361020157565b6060810190811067ffffffffffffffff82111761092b57604052565b90601f601f19910116810190811067ffffffffffffffff82111761092b57604052565b67ffffffffffffffff811161092b57601f01601f191660200190565b929192611b1a82611af2565b91611b286040519384611acf565b829481845281830111610201578281602093846000960137010152565b9080601f8301121561020157816020611b6093359101611b0e565b90565b60005b838110611b765750506000910152565b8181015183820152602001611b66565b90601f19601f602093611ba481518092818752878088019101611b63565b0116010190565b9190811015610ad2576060020190565b356001600160a01b03811681036102015790565b67ffffffffffffffff811161092b5760051b60200190565b8051821015610ad25760209160051b010190565b3d15611c26573d90611c0c82611af2565b91611c1a6040519384611acf565b82523d6000602084013e565b606090565b92916001600160a01b0382169182158015611ece575b611ea45782600052600a60205260ff604060002054168015611e83575b611e595782600052600a602052604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff008254161790556001600160a01b0382169485600052600b602052604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00825416179055600854937fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8514611e2a577f1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f993611e2591600187016008556001600160a01b03600281899b8160405195611d4e87611ab3565b818a16875260208701908152604087019283528c600052600960205281806040600020985116167fffffffffffffffffffffffff00000000000000000000000000000000000000008854161787555116826001870191167fffffffffffffffffffffffff00000000000000000000000000000000000000008254161790555116920191167fffffffffffffffffffffffff0000000000000000000000000000000000000000825416179055604051938493849160409194936001600160a01b03809281606087019816865216602085015216910152565b0390a2565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052601160045260246000fd5b7f1a5113840000000000000000000000000000000000000000000000000000000060005260046000fd5b506001600160a01b038216600052600b60205260ff60406000205416611c5e565b7f9589a27d0000000000000000000000000000000000000000000000000000000060005260046000fd5b506001600160a01b03821615611c4156fea26469706673582212204761ee10bf32e63915c42b44bfe907c300f03d8a6e119382c4e525f18fb2f19964736f6c634300081e0033f0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e",
+  "deployedBytecode": "0x60806040526004361015610047575b361561001957600080fd5b6040513481527f5af8184bef8e4b45eb9f6ed7734d04da38ced226495548f46e0c8ff8d7d9a52460203392a2005b60003560e01c806309c39ee4146117375780630c340a2414611710578063311a6c5614611387578063415a5a92146112fc57806342b94f2d146111ed5780634f1ef28614610fa057806352d1902d14610f0b57806354fd4d5014610eac5780635b69a7d814610e3c578063613d8fcc14610e1e5780636cc6cde114610df7578063789b11d714610dd05780637c74cb3414610d755780638d7c7daa14610d4e5780639688240314610d305780639e72c15314610cce578063b8a8733c14610c8f578063ba4bc76314610c63578063bab6a4b214610bd8578063c95c095114610206578063cc11643814610b99578063d496af2414610363578063e4c0aaf414610301578063ee4937ba146102da578063f3fef3a314610232578063fc4ba3a2146102065763fc548f080361000e57346102015760206003193601126102015761018e611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006001541617600155600080f35b7fc38397750000000000000000000000000000000000000000000000000000000060005260046000fd5b600080fd5b346102015760206003193601126102015760043560005260056020526020604060002054604051908152f35b34610201576040600319360112610201576004356001600160a01b038116809103610201576024356001600160a01b036000541633036101d757600080808084865af161027d611bfb565b50156102b05760207f7084f5476618d8e60b11ef0d7d3f06914655adb8793e28ff7f018d4c76d505d591604051908152a2005b7f90b8ec180000000000000000000000000000000000000000000000000000000060005260046000fd5b346102015760006003193601126102015760206001600160a01b0360065416604051908152f35b346102015760206003193601126102015761031a611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006000541617600055600080f35b346102015760c06003193601126102015760243561037f611a87565b9060843567ffffffffffffffff811161020157366023820112156102015780600401359167ffffffffffffffff8311610201573660248460051b840101116102015760a4359267ffffffffffffffff8411610201573660238501121561020157836004013567ffffffffffffffff8111610201578401906024820194368611610201576001600160a01b03600754163303610b6f576002548403610b45576001600160a01b03600354166001600160a01b03881603610b1b5760208184031261020157602481013567ffffffffffffffff811161020157019161012090839003126102015760405191610120830183811067ffffffffffffffff82111761092b5760405260248101356001600160a01b0381168103610201578352602083019460448201358652604084019060648301358252608483013567ffffffffffffffff8111610201578860246104d592860101611b45565b9860608601998a52608086019860a48501358a5260a087019560c4860135875260e486013567ffffffffffffffff81116102015760249087010182601f82011215610201578281602061052a93359101611b0e565b9560c0890196875261010481013567ffffffffffffffff8111610201576024908201019280601f8501121561020157833561056481611bcf565b946105726040519687611acf565b81865260208087019260051b82010192831161020157602001905b828210610b0b57505050610124908360e08b015201359161010089019483865281519360643514801590610b01575b610a5f57908a949392916000600854905b858110610a2e5750505050505061068060b57fffffffffffffffffffffffffffffffffffffffff000000000000000000000000928d8a51908d51868a51925193604051988996602088019b7f63726561746544697370757465000000000000000000000000000000000000008d52602d89015260601b16604d87015260601b1660618501526075840152609583015261066f8151809260208686019101611b63565b81010301601f198101835282611acf565b51902080600052600c60205260406000209260ff845416610a04576106e96001600160a01b03600154169160208d51604051809481927ff7434ea90000000000000000000000000000000000000000000000000000000083528460048401526024830190611b86565b0381865afa918215610991576000926109d0575b5081471061099d579161075491602093519d51906040519e8f94859384927fc13517e10000000000000000000000000000000000000000000000000000000084526004840152604060248401526044830190611b86565b03925af1998a156109915760009a61095a575b508960005260046020528060406000205560005260056020528860406000205560017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00835416178255516001820155600260e0850151910181519167ffffffffffffffff831161092b5768010000000000000000831161092b578154838355808410610902575b5060200190600052602060002060005b8381106108ee57505050507f2ecee3c6efdf9fe2284aca27b27774f7fdd967ff823bb1b329090ff881d8c40c9392916108c0916001600160a01b038060015416948a867f8bd32f430ff060e6bd204709b3790c9807987263d3230c580dc80b5f89e271868c5187519061088a885160405193849384526020840152606060408401526060830190611b86565b0390a35116965197519151905191604051958695865260208601526040850152606084015260a0608084015260a0830190611b86565b0390a460405160206108d28183611acf565b600082526108ea604051928284938452830190611b86565b0390f35b6001906020845194019381840155016107fe565b8260005283602060002091820191015b81811061091f57506107ee565b60008155600101610912565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052604160045260246000fd5b90996020823d602011610989575b8161097560209383611acf565b81010312610986575051988a610767565b80fd5b3d9150610968565b6040513d6000823e3d90fd5b5047907f03eb8b540000000000000000000000000000000000000000000000000000000060005260045260245260446000fd5b90916020823d6020116109fc575b816109eb60209383611acf565b81010312610986575051908d6106fd565b3d91506109de565b7f9159da4d0000000000000000000000000000000000000000000000000000000060005260046000fd5b90839495969750610a4182829495611be7565b5110801590610a89575b610a5f57600101908c9695949392916105cd565b7f68eb89000000000000000000000000000000000000000000000000000000000060005260046000fd5b5084811015610ad257610aa360248260051b850101611bbb565b610aad8286611be7565b5160005260096020526001600160a01b03806002604060002001541691161415610a4b565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052603260045260246000fd5b50838314156105bc565b813581526020918201910161058d565b7f5e7ee9ca0000000000000000000000000000000000000000000000000000000060005260046000fd5b7fda1fce640000000000000000000000000000000000000000000000000000000060005260046000fd5b7f6ad2b13d0000000000000000000000000000000000000000000000000000000060005260046000fd5b34610201576020600319360112610201576001600160a01b03610bba611a71565b16600052600a602052602060ff604060002054166040519015158152f35b3461020157602060031936011261020157610bf1611a71565b6001600160a01b036000541633036101d75760206001600160a01b037f85d328c4fe6a55f36cc1f05cd3850d8fd90d6f63395ac80434c89852d11287219216807fffffffffffffffffffffffff00000000000000000000000000000000000000006006541617600655604051908152a1005b346102015760206003193601126102015760043560005260046020526020604060002054604051908152f35b34610201576020600319360112610201576001600160a01b03610cb0611a71565b16600052600b602052602060ff604060002054166040519015158152f35b3461020157602060031936011261020157610ce7611a71565b6001600160a01b036000541633036101d7576001600160a01b03167fffffffffffffffffffffffff00000000000000000000000000000000000000006003541617600355600080f35b34610201576000600319360112610201576020600254604051908152f35b346102015760006003193601126102015760206001600160a01b0360035416604051908152f35b34610201576060600319360112610201576004356001600160a01b038116810361020157610da1611a9d565b90610daa611a87565b6001600160a01b036000541633036101d757602092610dc892611c2b565b604051908152f35b346102015760006003193601126102015760206001600160a01b0360075416604051908152f35b346102015760006003193601126102015760206001600160a01b0360015416604051908152f35b34610201576000600319360112610201576020600854604051908152f35b3461020157602060031936011261020157600435600052600960205260406000206001600160a01b038154166108ea6001600160a01b0360028160018601541694015416604051938493849160409194936001600160a01b03809281606087019816865216602085015216910152565b34610201576000600319360112610201576108ea6040805190610ecf8183611acf565b600582527f302e382e30000000000000000000000000000000000000000000000000000000602083015251918291602083526020830190611b86565b34610201576000600319360112610201576001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000163003610f765760206040517f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc8152f35b7fe07c8dba0000000000000000000000000000000000000000000000000000000060005260046000fd5b604060031936011261020157610fb4611a71565b60243567ffffffffffffffff811161020157610fd4903690600401611b45565b906001600160a01b036000541633036101d7576001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000168030149081156111b8575b50610f76576001600160a01b038116916040517f52d1902d000000000000000000000000000000000000000000000000000000008152602081600481875afa60009181611184575b5061109757837f0c7609370000000000000000000000000000000000000000000000000000000060005260045260246000fd5b807f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc8592036111575750827f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc557fbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b600080a280518061111257005b6000926020849301905af4611125611bfb565b501561112d57005b7f736436ba0000000000000000000000000000000000000000000000000000000060005260046000fd5b7faa1d49a40000000000000000000000000000000000000000000000000000000060005260045260246000fd5b9091506020813d6020116111b0575b816111a060209383611acf565b8101031261020157519085611064565b3d9150611193565b90506001600160a01b037f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc541614158361101c565b346102015760206003193601126102015760606040805161120d81611ab3565b60008152600060208201520152600435600052600c60205260406000206040519061123782611ab3565b60ff81541615158252600260018201549160208401928352019160405192836020825491828152019160005260206000209060005b8181106112e65750505083611282910384611acf565b60408101928352604051928392602084526080840192511515602085015251604084015251906060808401528151809152602060a0840192019060005b8181106112cd575050500390f35b82518452859450602093840193909201916001016112bf565b825484526020909301926001928301920161126c565b3461020157602060031936011261020157611315611a71565b6001600160a01b036000541633036101d75760206001600160a01b037f0a28b87b5efd84a2f01fd6d4558ec7b84772aa493942f9871e11aa8b8d69d2f89216807fffffffffffffffffffffffff00000000000000000000000000000000000000006007541617600755604051908152a1005b3461020157604060031936011261020157600435602435906001600160a01b036001541633036116e6578060005260046020526040600020549182600052600c60205260406000209060ff825416156116bc5760028201938454936113eb85611bcf565b926113f96040519485611acf565b85845261140586611bcf565b94601f1960208601960136873761141b87611bcf565b956114296040519788611acf565b87875261143588611bcf565b90601f1960208901920136833760005b89811015611494576001906001600160a01b038260408e60009081528460208220015481526009602052208b61147f858584541692611be7565b5201541661148d828c611be7565b5201611445565b5091879187936001600160a01b03600654169360016002549401549560206115286001600160a01b0360035416604051908d848301528b6040830152604082526114df606083611acf565b6040519a8b997f3db59eeb000000000000000000000000000000000000000000000000000000008b5260048b015260248a0152604489015260c0606489015260c4880190611b86565b91600319878403016084880152519182815201929060005b81811061169a575050506020906003198584030160a4860152519182815201919060005b818110611678575050509181600081819503925af1908115610991576000916115bb575b507fa6882c0838740588f1e457c2f4b83b7d462211ac4cf4e7573e17e46c753bc93f9160409182519182526020820152a3005b903d8082843e6115cb8184611acf565b8201906040838303126109865782519260208101519067ffffffffffffffff8211611674570182601f820112156116705780519160208061160b85611bcf565b6116186040519182611acf565b858152019360051b8301019384116109865750602001905b828210611660575050507fa6882c0838740588f1e457c2f4b83b7d462211ac4cf4e7573e17e46c753bc93f611588565b8151815260209182019101611630565b5080fd5b8280fd5b82516001600160a01b0316845286945060209384019390920191600101611564565b82516001600160a01b0316855288965060209485019490920191600101611540565b7fb6f6dbe10000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4aafc2380000000000000000000000000000000000000000000000000000000060005260046000fd5b346102015760006003193601126102015760206001600160a01b0360005416604051908152f35b346102015760e060031936011261020157611750611a71565b611758611a9d565b6064356001600160a01b038116809103610201576084356001600160a01b0381168091036102015760a435916001600160a01b0383168093036102015760c4359467ffffffffffffffff861161020157366023870112156102015785600401359467ffffffffffffffff86116102015760248701966024369160608902010111610201577ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e5460ff8160401c168015611a5c575b611a32576001600160a01b0392680100000000000000017fffffffffffffffffffffffffffffffffffffffffffffff000000000000000000859316177ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e55167fffffffffffffffffffffffff00000000000000000000000000000000000000006000541617600055167fffffffffffffffffffffffff000000000000000000000000000000000000000060015416176001556044356002557fffffffffffffffffffffffff000000000000000000000000000000000000000060035416176003557fffffffffffffffffffffffff000000000000000000000000000000000000000060065416176006557fffffffffffffffffffffffff0000000000000000000000000000000000000000600754161760075560005b8181106119dc577fffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffff7ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e54167ff0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a0e557fc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2602060405160018152a1005b6119e7818385611bab565b35906001600160a01b038216820361020157611a2b600192611a156020611a0f85888a611bab565b01611bbb565b611a256040611a0f86898b611bab565b91611c2b565b5001611942565b7f0dc149f00000000000000000000000000000000000000000000000000000000060005260046000fd5b50600167ffffffffffffffff8216101561180c565b600435906001600160a01b038216820361020157565b604435906001600160a01b038216820361020157565b602435906001600160a01b038216820361020157565b6060810190811067ffffffffffffffff82111761092b57604052565b90601f601f19910116810190811067ffffffffffffffff82111761092b57604052565b67ffffffffffffffff811161092b57601f01601f191660200190565b929192611b1a82611af2565b91611b286040519384611acf565b829481845281830111610201578281602093846000960137010152565b9080601f8301121561020157816020611b6093359101611b0e565b90565b60005b838110611b765750506000910152565b8181015183820152602001611b66565b90601f19601f602093611ba481518092818752878088019101611b63565b0116010190565b9190811015610ad2576060020190565b356001600160a01b03811681036102015790565b67ffffffffffffffff811161092b5760051b60200190565b8051821015610ad25760209160051b010190565b3d15611c26573d90611c0c82611af2565b91611c1a6040519384611acf565b82523d6000602084013e565b606090565b92916001600160a01b0382169182158015611ece575b611ea45782600052600a60205260ff604060002054168015611e83575b611e595782600052600a602052604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff008254161790556001600160a01b0382169485600052600b602052604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00825416179055600854937fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8514611e2a577f1925c4de38bcf4d01afe65304bf5c98a4cd5ee69cffa1ed32af37fcd089ea2f993611e2591600187016008556001600160a01b03600281899b8160405195611d4e87611ab3565b818a16875260208701908152604087019283528c600052600960205281806040600020985116167fffffffffffffffffffffffff00000000000000000000000000000000000000008854161787555116826001870191167fffffffffffffffffffffffff00000000000000000000000000000000000000008254161790555116920191167fffffffffffffffffffffffff0000000000000000000000000000000000000000825416179055604051938493849160409194936001600160a01b03809281606087019816865216602085015216910152565b0390a2565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052601160045260246000fd5b7f1a5113840000000000000000000000000000000000000000000000000000000060005260046000fd5b506001600160a01b038216600052600b60205260ff60406000205416611c5e565b7f9589a27d0000000000000000000000000000000000000000000000000000000060005260046000fd5b506001600160a01b03821615611c4156fea26469706673582212204761ee10bf32e63915c42b44bfe907c300f03d8a6e119382c4e525f18fb2f19964736f6c634300081e0033",
+  "devdoc": {
+    "errors": {
+      "AlreadyInitialized()": [
+        {
+          "details": "The contract is already initialized."
+        }
+      ],
+      "InvalidImplementation(address)": [
+        {
+          "details": "The `implementation` is not UUPS-compliant"
+        }
+      ],
+      "NotInitializing()": [
+        {
+          "details": "The contract is not initializing."
+        }
+      ],
+      "UUPSUnauthorizedCallContext()": [
+        {
+          "details": "The call is from an unauthorized context."
+        }
+      ],
+      "UUPSUnsupportedProxiableUUID(bytes32)": [
+        {
+          "details": "The storage `slot` is unsupported as a UUID."
+        }
+      ]
+    },
+    "events": {
+      "CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256,uint256,string)": {
+        "details": "To be emitted when a dispute is received from the IForeignGateway.",
+        "params": {
+          "_arbitrable": "The address of the Arbitrable contract.",
+          "_arbitrableChainId": "The chain identifier where the Arbitrable contract is deployed.",
+          "_arbitrableDisputeID": "The identifier of the dispute in the Arbitrable contract.",
+          "_arbitrator": "The arbitrator of the contract.",
+          "_arbitratorDisputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_externalDisputeID": "An identifier created outside Kleros by the protocol requesting arbitration.",
+          "_templateId": "The identifier of the dispute template. Should not be used with _templateUri.",
+          "_templateUri": "IPFS path to the dispute template starting with '/ipfs/'. Should not be used with _templateId."
+        }
+      },
+      "DisputeRequest(address,uint256,uint256,uint256,string)": {
+        "details": "To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.",
+        "params": {
+          "_arbitrator": "The arbitrator of the contract.",
+          "_arbitratorDisputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_externalDisputeID": "An identifier created outside Kleros by the protocol requesting arbitration.",
+          "_templateId": "The identifier of the dispute template. Should not be used with _templateUri.",
+          "_templateUri": "The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId."
+        }
+      },
+      "Initialized(uint64)": {
+        "details": "Triggered when the contract has been initialized or reinitialized."
+      },
+      "Ruling(address,uint256,uint256)": {
+        "details": "To be raised when a ruling is given.",
+        "params": {
+          "_arbitrator": "The arbitrator giving the ruling.",
+          "_disputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_ruling": "The ruling which was given."
+        }
+      },
+      "RulingDispatched(uint256,bytes32,uint256,uint256)": {
+        "details": "To be emitted when a ruling is sent to the IForeignGateway through Yaho.",
+        "params": {
+          "_disputeHash": "The dispute hash shared by both gateways.",
+          "_disputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_messageId": "The Yaho message ID.",
+          "_ruling": "The ruling."
+        }
+      },
+      "Upgraded(address)": {
+        "details": "Emitted when the `implementation` has been successfully upgraded.",
+        "params": {
+          "newImplementation": "Address of the new implementation the proxy is now forwarding calls to."
+        }
+      }
+    },
+    "kind": "dev",
+    "methods": {
+      "addOracle(address,address,address)": {
+        "details": "Registers the home half of the next ForeignGateway oracle, so the IDs stay aligned.",
+        "params": {
+          "_inboundAdapter": "The dispute-leg adapter on this chain.",
+          "_outboundAdapter": "The ruling-leg adapter on the foreign chain.",
+          "_outboundReporter": "The ruling-leg reporter on this chain."
+        },
+        "returns": {
+          "oracleID": "The ID of the new oracle."
+        }
+      },
+      "changeArbitrator(address)": {
+        "details": "Changes the arbitrator.",
+        "params": {
+          "_arbitrator": "The address of the new arbitrator."
+        }
+      },
+      "changeForeignGateway(address)": {
+        "details": "Changes the foreign gateway.",
+        "params": {
+          "_foreignGateway": "The address of the new foreign gateway."
+        }
+      },
+      "changeGovernor(address)": {
+        "details": "Changes the governor.",
+        "params": {
+          "_governor": "The address of the new governor."
+        }
+      },
+      "changeYaho(address)": {
+        "details": "Changes the Yaho used to dispatch rulings to the foreign chain.",
+        "params": {
+          "_yaho": "The address of the new Yaho."
+        }
+      },
+      "changeYaru(address)": {
+        "details": "Changes the Yaru allowed to deliver disputes through `onMessage`.",
+        "params": {
+          "_yaru": "The address of the new Yaru."
+        }
+      },
+      "constructor": {
+        "custom:oz-upgrades-unsafe-allow": "constructor"
+      },
+      "disputeHashToHomeID(bytes32)": {
+        "details": "Looks up the local home disputeID for a disputeHash",
+        "params": {
+          "_disputeHash": "dispute hash"
+        },
+        "returns": {
+          "_0": "disputeID dispute identifier on the home chain"
+        }
+      },
+      "getReceivedDispute(bytes32)": {
+        "details": "Gets a received dispute and the oracles selected for it.",
+        "params": {
+          "_disputeHash": "The hash of the dispute."
+        },
+        "returns": {
+          "_0": "The received dispute."
+        }
+      },
+      "initialize(address,address,uint256,address,address,address,(address,address,address)[])": {
+        "details": "Initializes the gateway.",
+        "params": {
+          "_arbitrator": "The address of the arbitrator.",
+          "_foreignChainID": "The ID of the foreign chain.",
+          "_foreignGateway": "The address of the foreign gateway.",
+          "_governor": "The governor's address.",
+          "_oracles": "The oracles, registered as IDs 0..n-1. Must match the ForeignGateway's IDs.",
+          "_yaho": "The Yaho used to dispatch rulings to the foreign chain.",
+          "_yaru": "The Yaru allowed to deliver disputes."
+        }
+      },
+      "onMessage(uint256,uint256,address,uint256,address[],bytes)": {
+        "details": "Receives a dispute from the ForeignGateway, `_data = abi.encode(IForeignGateway.DisputeMessage)`, and creates it on the arbitrator, paying the arbitration cost from the gateway's balance. Yaru does not validate the adapter set of a message, so the message must have been verified by exactly the dispute-leg adapters of the oracles it selects, in order, with the threshold it carries.",
+        "params": {
+          "adapters": "- An array of `IAdapter` contracts.",
+          "data": "- The data contained in the message, in bytes.",
+          "messageId": "- The unique identifier of the message.",
+          "sender": "- The address of the sender of the message on the origin chain.",
+          "sourceChainId": "- The ID of the origin chain from which the message originates.",
+          "threshold": "- The minimum number of adapters required to have stored the same message."
+        },
+        "returns": {
+          "_0": "result bytes at the user's choice"
+        }
+      },
+      "proxiableUUID()": {
+        "details": "Implementation of the ERC1822 `proxiableUUID` function. This returns the storage slot used by the implementation. It is used to validate the implementation's compatibility when performing an upgrade. IMPORTANT: A proxy pointing at a proxiable contract should not be considered proxiable itself, because this risks bricking a proxy that upgrades to it, by delegating to itself until out of gas. Thus it is critical that this function revert if invoked through a proxy. This is guaranteed by the if statement."
+      },
+      "rule(uint256,uint256)": {
+        "details": "Sends the ruling to the ForeignGateway through Yaho, `abi.encode(disputeHash, ruling)`, over the oracles selected on the foreign chain, in the same order. Reporters pay the bridge fees from their own balances, a reporter revert reverts the arbitrator's ruling execution, which can be retried.",
+        "params": {
+          "_disputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_ruling": "Ruling given by the arbitrator. Note that 0 is reserved for \"Not able/wanting to make a decision\"."
+        }
+      },
+      "upgradeToAndCall(address,bytes)": {
+        "details": "Upgrade mechanism including access control and UUPS-compliance.Reverts if the execution is not performed via delegatecall or the execution context is not of a proxy with an ERC1967-compliant implementation pointing to self.",
+        "params": {
+          "data": "Data used in a delegate call to `newImplementation` if non-empty. This will typically be an encoded function call, and allows initializing the storage of the proxy like a Solidity constructor.",
+          "newImplementation": "Address of the new implementation contract."
+        }
+      },
+      "withdraw(address,uint256)": {
+        "details": "Withdraws native currency held by the gateway.",
+        "params": {
+          "_amount": "The amount to withdraw.",
+          "_to": "The recipient."
+        }
+      }
+    },
+    "stateVariables": {
+      "foreignChainID": {
+        "return": "The chain ID where the corresponding foreign gateway is deployed.",
+        "returns": {
+          "_0": "The chain ID where the corresponding foreign gateway is deployed."
+        }
+      },
+      "foreignGateway": {
+        "return": "The address of the corresponding foreign gateway.",
+        "returns": {
+          "_0": "The address of the corresponding foreign gateway."
+        }
+      },
+      "version": {
+        "details": "Returns the version of the implementation.",
+        "return": "Version string.",
+        "returns": {
+          "_0": "Version string."
+        }
+      }
+    },
+    "version": 1
+  },
+  "userdoc": {
+    "errors": {
+      "FailedDelegateCall()": [
+        {
+          "notice": "Failed Delegated call"
+        }
+      ]
+    },
+    "kind": "user",
+    "methods": {},
+    "notice": "Home Gateway Counterpart of `ForeignGateway`",
+    "version": 1
+  },
+  "storageLayout": {
+    "storage": [
+      {
+        "astId": 34185,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "governor",
+        "offset": 0,
+        "slot": "0",
+        "type": "t_address"
+      },
+      {
+        "astId": 34188,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "arbitrator",
+        "offset": 0,
+        "slot": "1",
+        "type": "t_contract(IArbitratorV2)26814"
+      },
+      {
+        "astId": 34191,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "foreignChainID",
+        "offset": 0,
+        "slot": "2",
+        "type": "t_uint256"
+      },
+      {
+        "astId": 34194,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "foreignGateway",
+        "offset": 0,
+        "slot": "3",
+        "type": "t_address"
+      },
+      {
+        "astId": 34198,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "disputeIDtoHash",
+        "offset": 0,
+        "slot": "4",
+        "type": "t_mapping(t_uint256,t_bytes32)"
+      },
+      {
+        "astId": 34202,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "disputeHashtoID",
+        "offset": 0,
+        "slot": "5",
+        "type": "t_mapping(t_bytes32,t_uint256)"
+      },
+      {
+        "astId": 34205,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "yaho",
+        "offset": 0,
+        "slot": "6",
+        "type": "t_contract(IYaho)926"
+      },
+      {
+        "astId": 34207,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "yaru",
+        "offset": 0,
+        "slot": "7",
+        "type": "t_address"
+      },
+      {
+        "astId": 34209,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "oracleCount",
+        "offset": 0,
+        "slot": "8",
+        "type": "t_uint256"
+      },
+      {
+        "astId": 34214,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "oracles",
+        "offset": 0,
+        "slot": "9",
+        "type": "t_mapping(t_uint256,t_struct(Oracle)34140_storage)"
+      },
+      {
+        "astId": 34219,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "isOutboundAdapter",
+        "offset": 0,
+        "slot": "10",
+        "type": "t_mapping(t_contract(IAdapter)626,t_bool)"
+      },
+      {
+        "astId": 34224,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "isInboundAdapter",
+        "offset": 0,
+        "slot": "11",
+        "type": "t_mapping(t_contract(IAdapter)626,t_bool)"
+      },
+      {
+        "astId": 34229,
+        "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+        "label": "receivedDisputes",
+        "offset": 0,
+        "slot": "12",
+        "type": "t_mapping(t_bytes32,t_struct(ReceivedDispute)34149_storage)"
+      }
+    ],
+    "types": {
+      "t_address": {
+        "encoding": "inplace",
+        "label": "address",
+        "numberOfBytes": "20"
+      },
+      "t_array(t_uint256)dyn_storage": {
+        "base": "t_uint256",
+        "encoding": "dynamic_array",
+        "label": "uint256[]",
+        "numberOfBytes": "32"
+      },
+      "t_bool": {
+        "encoding": "inplace",
+        "label": "bool",
+        "numberOfBytes": "1"
+      },
+      "t_bytes32": {
+        "encoding": "inplace",
+        "label": "bytes32",
+        "numberOfBytes": "32"
+      },
+      "t_contract(IAdapter)626": {
+        "encoding": "inplace",
+        "label": "contract IAdapter",
+        "numberOfBytes": "20"
+      },
+      "t_contract(IArbitratorV2)26814": {
+        "encoding": "inplace",
+        "label": "contract IArbitratorV2",
+        "numberOfBytes": "20"
+      },
+      "t_contract(IReporter)776": {
+        "encoding": "inplace",
+        "label": "contract IReporter",
+        "numberOfBytes": "20"
+      },
+      "t_contract(IYaho)926": {
+        "encoding": "inplace",
+        "label": "contract IYaho",
+        "numberOfBytes": "20"
+      },
+      "t_mapping(t_bytes32,t_struct(ReceivedDispute)34149_storage)": {
+        "encoding": "mapping",
+        "key": "t_bytes32",
+        "label": "mapping(bytes32 => struct HomeGateway.ReceivedDispute)",
+        "numberOfBytes": "32",
+        "value": "t_struct(ReceivedDispute)34149_storage"
+      },
+      "t_mapping(t_bytes32,t_uint256)": {
+        "encoding": "mapping",
+        "key": "t_bytes32",
+        "label": "mapping(bytes32 => uint256)",
+        "numberOfBytes": "32",
+        "value": "t_uint256"
+      },
+      "t_mapping(t_contract(IAdapter)626,t_bool)": {
+        "encoding": "mapping",
+        "key": "t_contract(IAdapter)626",
+        "label": "mapping(contract IAdapter => bool)",
+        "numberOfBytes": "32",
+        "value": "t_bool"
+      },
+      "t_mapping(t_uint256,t_bytes32)": {
+        "encoding": "mapping",
+        "key": "t_uint256",
+        "label": "mapping(uint256 => bytes32)",
+        "numberOfBytes": "32",
+        "value": "t_bytes32"
+      },
+      "t_mapping(t_uint256,t_struct(Oracle)34140_storage)": {
+        "encoding": "mapping",
+        "key": "t_uint256",
+        "label": "mapping(uint256 => struct HomeGateway.Oracle)",
+        "numberOfBytes": "32",
+        "value": "t_struct(Oracle)34140_storage"
+      },
+      "t_struct(Oracle)34140_storage": {
+        "encoding": "inplace",
+        "label": "struct HomeGateway.Oracle",
+        "members": [
+          {
+            "astId": 34133,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "outboundReporter",
+            "offset": 0,
+            "slot": "0",
+            "type": "t_contract(IReporter)776"
+          },
+          {
+            "astId": 34136,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "outboundAdapter",
+            "offset": 0,
+            "slot": "1",
+            "type": "t_contract(IAdapter)626"
+          },
+          {
+            "astId": 34139,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "inboundAdapter",
+            "offset": 0,
+            "slot": "2",
+            "type": "t_contract(IAdapter)626"
+          }
+        ],
+        "numberOfBytes": "96"
+      },
+      "t_struct(ReceivedDispute)34149_storage": {
+        "encoding": "inplace",
+        "label": "struct HomeGateway.ReceivedDispute",
+        "members": [
+          {
+            "astId": 34143,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "received",
+            "offset": 0,
+            "slot": "0",
+            "type": "t_bool"
+          },
+          {
+            "astId": 34145,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "threshold",
+            "offset": 0,
+            "slot": "1",
+            "type": "t_uint256"
+          },
+          {
+            "astId": 34148,
+            "contract": "src/gateway/HomeGateway.sol:HomeGateway",
+            "label": "oracleIDs",
+            "offset": 0,
+            "slot": "2",
+            "type": "t_array(t_uint256)dyn_storage"
+          }
+        ],
+        "numberOfBytes": "96"
+      },
+      "t_uint256": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      }
+    }
+  }
+}

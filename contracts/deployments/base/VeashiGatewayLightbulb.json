@@ -1,0 +1,653 @@
+{
+  "address": "0x69C4540D197D79Eb5c6Bf5531c3c4cB10C1a0F0a",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "contract IForeignGateway",
+          "name": "_gateway",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes",
+          "name": "_arbitratorExtraData",
+          "type": "bytes"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_templateId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "string",
+          "name": "_templateUri",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "AllowanceIncreaseFailed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyRuled",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "GatewayOnly",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InsufficientPayment",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "RefundFailed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "TransferFailed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UnknownDispute",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_arbitratorDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_externalDisputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_templateId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "string",
+          "name": "_templateUri",
+          "type": "string"
+        }
+      ],
+      "name": "DisputeRequest",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_owner",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "LightbulbRequested",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "_owner",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "_isOn",
+          "type": "bool"
+        }
+      ],
+      "name": "LightbulbSwitched",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "contract IArbitratorV2",
+          "name": "_arbitrator",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        }
+      ],
+      "name": "Ruling",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "NUMBER_OF_CHOICES",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "RULING_OFF",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "RULING_ON",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "arbitratorExtraData",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "gateway",
+      "outputs": [
+        {
+          "internalType": "contract IForeignGateway",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "owner",
+          "type": "address"
+        }
+      ],
+      "name": "lightbulbIsOn",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        }
+      ],
+      "name": "requestSwitch",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "requestSwitch",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "payable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "_oracleIDs",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_threshold",
+          "type": "uint256"
+        },
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "requestSwitchWithToken",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "contract IERC20",
+          "name": "_feeToken",
+          "type": "address"
+        }
+      ],
+      "name": "requestSwitchWithToken",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "disputeID",
+          "type": "uint256"
+        }
+      ],
+      "name": "requests",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "owner",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "ruled",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint256",
+          "name": "ruling",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_disputeID",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_ruling",
+          "type": "uint256"
+        }
+      ],
+      "name": "rule",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "templateId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "templateUri",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "transactionHash": "0x2d6220c7ef1a5146518a6c0181440444dae88f61549e0ada8d77b6222be593ec",
+  "receipt": {
+    "to": null,
+    "from": "0xd602D57cE21Ea992FaA21a375196Ca871dA1eD0C",
+    "contractAddress": "0x69C4540D197D79Eb5c6Bf5531c3c4cB10C1a0F0a",
+    "transactionIndex": 52,
+    "gasUsed": "1305883",
+    "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "blockHash": "0xec41d1687a16c7abdd8309fe6ebbfa9f630a63c5a47567d1ac02aec82e13ea4b",
+    "transactionHash": "0x2d6220c7ef1a5146518a6c0181440444dae88f61549e0ada8d77b6222be593ec",
+    "logs": [],
+    "blockNumber": 52581963,
+    "cumulativeGasUsed": "8536273",
+    "status": 1,
+    "byzantium": true
+  },
+  "args": [
+    "0x779b9685f00d50B7daa2eA2A0c3AA78Be14a4C7a",
+    "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003",
+    "0",
+    ""
+  ],
+  "numDeployments": 1,
+  "solcInputHash": "40826e6e0b41144708a4552913cbb029",
+  "metadata": "{\"compiler\":{\"version\":\"0.8.30+commit.73712a01\"},\"language\":\"Solidity\",\"output\":{\"abi\":[{\"inputs\":[{\"internalType\":\"contract IForeignGateway\",\"name\":\"_gateway\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"_arbitratorExtraData\",\"type\":\"bytes\"},{\"internalType\":\"uint256\",\"name\":\"_templateId\",\"type\":\"uint256\"},{\"internalType\":\"string\",\"name\":\"_templateUri\",\"type\":\"string\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"inputs\":[],\"name\":\"AllowanceIncreaseFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"AlreadyRuled\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"GatewayOnly\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InsufficientPayment\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"RefundFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"TransferFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"UnknownDispute\",\"type\":\"error\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_arbitratorDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_externalDisputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_templateId\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"_templateUri\",\"type\":\"string\"}],\"name\":\"DisputeRequest\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"_owner\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256[]\",\"name\":\"_oracleIDs\",\"type\":\"uint256[]\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_threshold\",\"type\":\"uint256\"}],\"name\":\"LightbulbRequested\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"_owner\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"bool\",\"name\":\"_isOn\",\"type\":\"bool\"}],\"name\":\"LightbulbSwitched\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"contract IArbitratorV2\",\"name\":\"_arbitrator\",\"type\":\"address\"},{\"indexed\":true,\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"indexed\":false,\"internalType\":\"uint256\",\"name\":\"_ruling\",\"type\":\"uint256\"}],\"name\":\"Ruling\",\"type\":\"event\"},{\"inputs\":[],\"name\":\"NUMBER_OF_CHOICES\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"RULING_OFF\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"RULING_ON\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"arbitratorExtraData\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"gateway\",\"outputs\":[{\"internalType\":\"contract IForeignGateway\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"owner\",\"type\":\"address\"}],\"name\":\"lightbulbIsOn\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256[]\",\"name\":\"_oracleIDs\",\"type\":\"uint256[]\"},{\"internalType\":\"uint256\",\"name\":\"_threshold\",\"type\":\"uint256\"}],\"name\":\"requestSwitch\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"stateMutability\":\"payable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"requestSwitch\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"stateMutability\":\"payable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256[]\",\"name\":\"_oracleIDs\",\"type\":\"uint256[]\"},{\"internalType\":\"uint256\",\"name\":\"_threshold\",\"type\":\"uint256\"},{\"internalType\":\"contract IERC20\",\"name\":\"_feeToken\",\"type\":\"address\"}],\"name\":\"requestSwitchWithToken\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"contract IERC20\",\"name\":\"_feeToken\",\"type\":\"address\"}],\"name\":\"requestSwitchWithToken\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"disputeID\",\"type\":\"uint256\"}],\"name\":\"requests\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"owner\",\"type\":\"address\"},{\"internalType\":\"bool\",\"name\":\"ruled\",\"type\":\"bool\"},{\"internalType\":\"uint256\",\"name\":\"ruling\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_disputeID\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_ruling\",\"type\":\"uint256\"}],\"name\":\"rule\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"templateId\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"templateUri\",\"outputs\":[{\"internalType\":\"string\",\"name\":\"\",\"type\":\"string\"}],\"stateMutability\":\"view\",\"type\":\"function\"}],\"devdoc\":{\"details\":\"Test arbitrable for the full cross-chain flow through the gateways. Asking to switch a lightbulb opens a dispute through the ForeignGateway and relays it to the home chain in the same transaction. The ruling given on the home chain comes back through the HomeGateway and switches the bulb on (ruling 1) or off (ruling 2). On a testnet, pair it with a KlerosCoreRuler in manual mode as the HomeGateway's arbitrator.\",\"events\":{\"DisputeRequest(address,uint256,uint256,uint256,string)\":{\"details\":\"To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.\",\"params\":{\"_arbitrator\":\"The arbitrator of the contract.\",\"_arbitratorDisputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_externalDisputeID\":\"An identifier created outside Kleros by the protocol requesting arbitration.\",\"_templateId\":\"The identifier of the dispute template. Should not be used with _templateUri.\",\"_templateUri\":\"The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId.\"}},\"Ruling(address,uint256,uint256)\":{\"details\":\"To be raised when a ruling is given.\",\"params\":{\"_arbitrator\":\"The arbitrator giving the ruling.\",\"_disputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_ruling\":\"The ruling which was given.\"}}},\"kind\":\"dev\",\"methods\":{\"constructor\":{\"params\":{\"_arbitratorExtraData\":\"The extra data passed to the gateway.\",\"_gateway\":\"The ForeignGateway.\",\"_templateId\":\"The dispute template ID emitted with each dispute.\",\"_templateUri\":\"The dispute template URI emitted with each dispute.\"}},\"requestSwitch()\":{\"details\":\"Opens a dispute about the caller's lightbulb with the gateway's default oracles and relays it. Send at least `gateway.arbitrationCost(arbitratorExtraData)`; the excess is refunded.\",\"returns\":{\"disputeID\":\"The dispute ID on the ForeignGateway.\"}},\"requestSwitch(uint256[],uint256)\":{\"details\":\"Opens a dispute about the caller's lightbulb over the given oracles and relays it. Send at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs)`; the excess is refunded.\",\"params\":{\"_oracleIDs\":\"The oracles to use on both legs.\",\"_threshold\":\"The number of oracles that must agree.\"},\"returns\":{\"disputeID\":\"The dispute ID on the ForeignGateway.\"}},\"requestSwitchWithToken(address)\":{\"details\":\"Same as `requestSwitch()` but pays in an ERC20 accepted by the gateway, with the default oracles. Approve at least `gateway.arbitrationCost(arbitratorExtraData, _feeToken)` to this contract; exactly the cost is pulled.\",\"params\":{\"_feeToken\":\"The ERC20 used to pay the fees.\"},\"returns\":{\"disputeID\":\"The dispute ID on the ForeignGateway.\"}},\"requestSwitchWithToken(uint256[],uint256,address)\":{\"details\":\"Same as `requestSwitch(_oracleIDs, _threshold)` but pays in an ERC20 accepted by the gateway. Approve at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs, _feeToken)` to this contract; exactly the cost is pulled.\",\"params\":{\"_feeToken\":\"The ERC20 used to pay the fees.\",\"_oracleIDs\":\"The oracles to use on both legs.\",\"_threshold\":\"The number of oracles that must agree.\"},\"returns\":{\"disputeID\":\"The dispute ID on the ForeignGateway.\"}},\"rule(uint256,uint256)\":{\"details\":\"Give a ruling for a dispute.      Must be called by the arbitrator.      The purpose of this function is to ensure that the address calling it has the right to rule on the contract.\",\"params\":{\"_disputeID\":\"The identifier of the dispute in the Arbitrator contract.\",\"_ruling\":\"Ruling given by the arbitrator. Note that 0 is reserved for \\\"Not able/wanting to make a decision\\\".\"}}},\"title\":\"GatewayLightbulb\",\"version\":1},\"userdoc\":{\"kind\":\"user\",\"methods\":{},\"version\":1}},\"settings\":{\"compilationTarget\":{\"src/gateway/mock/GatewayLightbulb.sol\":\"GatewayLightbulb\"},\"evmVersion\":\"paris\",\"libraries\":{},\"metadata\":{\"bytecodeHash\":\"ipfs\",\"useLiteralContent\":true},\"optimizer\":{\"enabled\":true,\"runs\":10000},\"remappings\":[],\"viaIR\":true},\"sources\":{\"@openzeppelin/contracts/token/ERC20/IERC20.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n// OpenZeppelin Contracts (last updated v5.4.0) (token/ERC20/IERC20.sol)\\n\\npragma solidity >=0.4.16;\\n\\n/**\\n * @dev Interface of the ERC-20 standard as defined in the ERC.\\n */\\ninterface IERC20 {\\n    /**\\n     * @dev Emitted when `value` tokens are moved from one account (`from`) to\\n     * another (`to`).\\n     *\\n     * Note that `value` may be zero.\\n     */\\n    event Transfer(address indexed from, address indexed to, uint256 value);\\n\\n    /**\\n     * @dev Emitted when the allowance of a `spender` for an `owner` is set by\\n     * a call to {approve}. `value` is the new allowance.\\n     */\\n    event Approval(address indexed owner, address indexed spender, uint256 value);\\n\\n    /**\\n     * @dev Returns the value of tokens in existence.\\n     */\\n    function totalSupply() external view returns (uint256);\\n\\n    /**\\n     * @dev Returns the value of tokens owned by `account`.\\n     */\\n    function balanceOf(address account) external view returns (uint256);\\n\\n    /**\\n     * @dev Moves a `value` amount of tokens from the caller's account to `to`.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * Emits a {Transfer} event.\\n     */\\n    function transfer(address to, uint256 value) external returns (bool);\\n\\n    /**\\n     * @dev Returns the remaining number of tokens that `spender` will be\\n     * allowed to spend on behalf of `owner` through {transferFrom}. This is\\n     * zero by default.\\n     *\\n     * This value changes when {approve} or {transferFrom} are called.\\n     */\\n    function allowance(address owner, address spender) external view returns (uint256);\\n\\n    /**\\n     * @dev Sets a `value` amount of tokens as the allowance of `spender` over the\\n     * caller's tokens.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * IMPORTANT: Beware that changing an allowance with this method brings the risk\\n     * that someone may use both the old and the new allowance by unfortunate\\n     * transaction ordering. One possible solution to mitigate this race\\n     * condition is to first reduce the spender's allowance to 0 and set the\\n     * desired value afterwards:\\n     * https://github.com/ethereum/EIPs/issues/20#issuecomment-263524729\\n     *\\n     * Emits an {Approval} event.\\n     */\\n    function approve(address spender, uint256 value) external returns (bool);\\n\\n    /**\\n     * @dev Moves a `value` amount of tokens from `from` to `to` using the\\n     * allowance mechanism. `value` is then deducted from the caller's\\n     * allowance.\\n     *\\n     * Returns a boolean value indicating whether the operation succeeded.\\n     *\\n     * Emits a {Transfer} event.\\n     */\\n    function transferFrom(address from, address to, uint256 value) external returns (bool);\\n}\\n\",\"keccak256\":\"0x74ed01eb66b923d0d0cfe3be84604ac04b76482a55f9dd655e1ef4d367f95bc2\",\"license\":\"MIT\"},\"src/arbitration/interfaces/IArbitrableV2.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"./IArbitratorV2.sol\\\";\\n\\n/// @title IArbitrableV2\\n/// @notice Arbitrable interface.\\n/// @dev When developing arbitrable contracts, we need to:\\n/// - Define the action taken when a ruling is received by the contract.\\n/// - Allow dispute creation. For this a function must call arbitrator.createDispute{value: _fee}(_choices,_extraData);\\ninterface IArbitrableV2 {\\n    /// @dev To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.\\n    /// @param _arbitrator The arbitrator of the contract.\\n    /// @param _arbitratorDisputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _externalDisputeID An identifier created outside Kleros by the protocol requesting arbitration.\\n    /// @param _templateId The identifier of the dispute template. Should not be used with _templateUri.\\n    /// @param _templateUri The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId.\\n    event DisputeRequest(\\n        IArbitratorV2 indexed _arbitrator,\\n        uint256 indexed _arbitratorDisputeID,\\n        uint256 _externalDisputeID,\\n        uint256 _templateId,\\n        string _templateUri\\n    );\\n\\n    /// @dev To be raised when a ruling is given.\\n    /// @param _arbitrator The arbitrator giving the ruling.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling The ruling which was given.\\n    event Ruling(IArbitratorV2 indexed _arbitrator, uint256 indexed _disputeID, uint256 _ruling);\\n\\n    /// @dev Give a ruling for a dispute.\\n    ///      Must be called by the arbitrator.\\n    ///      The purpose of this function is to ensure that the address calling it has the right to rule on the contract.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling Ruling given by the arbitrator.\\n    /// Note that 0 is reserved for \\\"Not able/wanting to make a decision\\\".\\n    function rule(uint256 _disputeID, uint256 _ruling) external;\\n}\\n\",\"keccak256\":\"0x646c56cce393c8bdc6808ef23e77d6db1be08d1571f5e0ddac1bc1f0afe04791\",\"license\":\"MIT\"},\"src/arbitration/interfaces/IArbitratorV2.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"@openzeppelin/contracts/token/ERC20/IERC20.sol\\\";\\nimport \\\"./IArbitrableV2.sol\\\";\\n\\n/// @title Arbitrator\\n/// Arbitrator interface that implements the new arbitration standard.\\n/// Unlike the ERC-792 this standard is not concerned with appeals, so each arbitrator can implement an appeal system that suits it the most.\\n/// When developing arbitrator contracts we need to:\\n/// - Define the functions for dispute creation (createDispute). Don't forget to store the arbitrated contract and the disputeID (which should be unique, may nbDisputes).\\n/// - Define the functions for cost display (arbitrationCost).\\n/// - Allow giving rulings. For this a function must call arbitrable.rule(disputeID, ruling).\\ninterface IArbitratorV2 {\\n    /// @dev To be emitted when a dispute is created.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _arbitrable The contract which created the dispute.\\n    event DisputeCreation(uint256 indexed _disputeID, IArbitrableV2 indexed _arbitrable);\\n\\n    /// @dev To be raised when a ruling is given.\\n    /// @param _arbitrable The arbitrable receiving the ruling.\\n    /// @param _disputeID The identifier of the dispute in the Arbitrator contract.\\n    /// @param _ruling The ruling which was given.\\n    event Ruling(IArbitrableV2 indexed _arbitrable, uint256 indexed _disputeID, uint256 _ruling);\\n\\n    /// @dev To be emitted when an ERC20 token is added or removed as a method to pay fees.\\n    /// @param _token The ERC20 token.\\n    /// @param _accepted Whether the token is accepted or not.\\n    event AcceptedFeeToken(IERC20 indexed _token, bool indexed _accepted);\\n\\n    /// @dev To be emitted when the fee for a particular ERC20 token is updated.\\n    /// @param _feeToken The ERC20 token.\\n    /// @param _rateInEth The new rate of the fee token in ETH.\\n    /// @param _rateDecimals The new decimals of the fee token rate.\\n    event NewCurrencyRate(IERC20 indexed _feeToken, uint64 _rateInEth, uint8 _rateDecimals);\\n\\n    /// @dev Create a dispute and pay for the fees in the native currency, typically ETH.\\n    ///      Must be called by the arbitrable contract.\\n    ///      Must pay at least arbitrationCost(_extraData).\\n    /// @param _numberOfChoices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _numberOfChoices,\\n        bytes calldata _extraData\\n    ) external payable returns (uint256 disputeID);\\n\\n    /// @dev Create a dispute and pay for the fees in a supported ERC20 token.\\n    ///      Must be called by the arbitrable contract.\\n    ///      Must pay at least arbitrationCost(_extraData).\\n    /// @param _numberOfChoices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @param _feeAmount Amount of the ERC20 token used to pay fees.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _numberOfChoices,\\n        bytes calldata _extraData,\\n        IERC20 _feeToken,\\n        uint256 _feeAmount\\n    ) external returns (uint256 disputeID);\\n\\n    /// @dev Compute the cost of arbitration denominated in the native currency, typically ETH.\\n    ///      It is recommended not to increase it often, as it can be highly time and gas consuming for the arbitrated contracts to cope with fee augmentation.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @return cost The arbitration cost in ETH.\\n    function arbitrationCost(bytes calldata _extraData) external view returns (uint256 cost);\\n\\n    /// @dev Compute the cost of arbitration denominated in `_feeToken`.\\n    ///      It is recommended not to increase it often, as it can be highly time and gas consuming for the arbitrated contracts to cope with fee augmentation.\\n    /// @param _extraData Additional info about the dispute. We use it to pass the ID of the dispute's court (first 32 bytes), the minimum number of jurors required (next 32 bytes) and the ID of the specific dispute kit (last 32 bytes).\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @return cost The arbitration cost in `_feeToken`.\\n    function arbitrationCost(bytes calldata _extraData, IERC20 _feeToken) external view returns (uint256 cost);\\n\\n    /// @dev Gets the current ruling of a specified dispute.\\n    /// @param _disputeID The ID of the dispute.\\n    /// @return ruling The current ruling.\\n    /// @return tied Whether it's a tie or not.\\n    /// @return overridden Whether the ruling was overridden by appeal funding or not.\\n    function currentRuling(uint256 _disputeID) external view returns (uint256 ruling, bool tied, bool overridden);\\n}\\n\",\"keccak256\":\"0x9a6b38921fa1dc53cce36292944ce823213a8e21db8b7a4f1c1ad79b78679546\",\"license\":\"MIT\"},\"src/gateway/interfaces/IForeignGateway.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity >=0.8.0 <0.9.0;\\n\\nimport \\\"../../arbitration/interfaces/IArbitratorV2.sol\\\";\\n\\ninterface IForeignGateway is IArbitratorV2 {\\n    /// @dev Payload of the dispute message sent to the HomeGateway through Yaho, as `abi.encode(DisputeMessage)`.\\n    /// The HomeGateway recomputes the dispute hash from the first four fields, plus the source chain ID and sender\\n    /// (the ForeignGateway) delivered by Yaru.\\n    struct DisputeMessage {\\n        address foreignArbitrable;\\n        uint256 foreignDisputeID;\\n        uint256 choices;\\n        bytes extraData;\\n        uint256 externalDisputeID; // From the arbitrable's `DisputeRequest`.\\n        uint256 templateId; // From the arbitrable's `DisputeRequest`.\\n        string templateUri; // From the arbitrable's `DisputeRequest`.\\n        uint256[] oracleIDs; // Oracles the HomeGateway must use for the ruling leg.\\n        uint256 threshold; // Threshold the HomeGateway must use for the ruling leg.\\n    }\\n\\n    /// @dev To be emitted when a dispute is sent to the IHomeGateway.\\n    /// @param _foreignArbitrable The address of the Arbitrable contract.\\n    /// @param _foreignDisputeID The identifier of the dispute in the Arbitrable contract.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Any extra data to attach.\\n    event CrossChainDisputeOutgoing(\\n        address indexed _foreignArbitrable,\\n        uint256 indexed _foreignDisputeID,\\n        uint256 _choices,\\n        bytes _extraData\\n    );\\n\\n    /// @dev Creates a dispute that uses the given oracles on both legs instead of the default selection.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of whitelisted, enabled oracles, without duplicates.\\n    /// @param _threshold The number of oracles that must agree. 1 <= _threshold <= _oracleIDs.length.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold\\n    ) external payable returns (uint256 disputeID);\\n\\n    /// @dev Creates a dispute paid in an accepted ERC20 that uses the given oracles on both legs.\\n    /// The caller must have approved `_feeAmount` of `_feeToken` to the gateway.\\n    /// @param _choices The number of choices the arbitrator can choose from in this dispute.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of whitelisted, enabled oracles, without duplicates.\\n    /// @param _threshold The number of oracles that must agree. 1 <= _threshold <= _oracleIDs.length.\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @param _feeAmount Amount of the ERC20 token used to pay fees.\\n    /// @return disputeID The identifier of the dispute created.\\n    function createDispute(\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold,\\n        IERC20 _feeToken,\\n        uint256 _feeAmount\\n    ) external returns (uint256 disputeID);\\n\\n    /// @dev Computes the cost in `_feeToken` of a dispute that uses the given oracles.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @param _feeToken The ERC20 token used to pay fees.\\n    /// @return cost The arbitration cost in `_feeToken`.\\n    function arbitrationCost(\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs,\\n        IERC20 _feeToken\\n    ) external view returns (uint256 cost);\\n\\n    /// @dev Computes the cost of a dispute that uses the given oracles: juror fees plus their bridging cost.\\n    /// @param _extraData Additional info about the dispute.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @return cost The arbitration cost in native currency.\\n    function arbitrationCost(\\n        bytes calldata _extraData,\\n        uint256[] calldata _oracleIDs\\n    ) external view returns (uint256 cost);\\n\\n    /// @dev Computes the bridging cost of a selection: the sum of each oracle's round-trip cost.\\n    /// @param _oracleIDs The IDs of the oracles.\\n    /// @return cost The bridging cost in native currency.\\n    function bridgingCost(uint256[] memory _oracleIDs) external view returns (uint256 cost);\\n\\n    /// @dev Sends a created dispute to the home chain through Yaho, over the oracles selected at creation.\\n    /// Only the dispute's arbitrable can relay it: the dispute hash is recomputed with `msg.sender` as the arbitrable.\\n    /// A dispute can be relayed once.\\n    /// @param _foreignDisputeID The local dispute ID returned by `createDispute`.\\n    /// @param _choices The number of choices passed to `createDispute`.\\n    /// @param _extraData The extra data passed to `createDispute`.\\n    /// @param _externalDisputeID The external dispute ID of the arbitrable's `DisputeRequest`.\\n    /// @param _templateId The template ID of the arbitrable's `DisputeRequest`.\\n    /// @param _templateUri The template URI of the arbitrable's `DisputeRequest`.\\n    /// @return messageId The Yaho message ID.\\n    function relayDispute(\\n        uint256 _foreignDisputeID,\\n        uint256 _choices,\\n        bytes calldata _extraData,\\n        uint256 _externalDisputeID,\\n        uint256 _templateId,\\n        string calldata _templateUri\\n    ) external returns (uint256 messageId);\\n\\n    /// @dev Looks up the local foreign disputeID for a disputeHash\\n    /// @param _disputeHash dispute hash\\n    function disputeHashToForeignID(bytes32 _disputeHash) external view returns (uint256);\\n\\n    /// @return The chain ID where the corresponding home gateway is deployed.\\n    function homeChainID() external view returns (uint256);\\n\\n    /// @return The address of the corresponding home gateway.\\n    function homeGateway() external view returns (address);\\n}\\n\",\"keccak256\":\"0xd05355e301e0119199a7375bef674d40c6621b1303e276af501123e93942ea0f\",\"license\":\"MIT\"},\"src/gateway/mock/GatewayLightbulb.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n\\npragma solidity ^0.8.24;\\n\\nimport {IArbitrableV2, IArbitratorV2} from \\\"../../arbitration/interfaces/IArbitrableV2.sol\\\";\\nimport {IForeignGateway} from \\\"../interfaces/IForeignGateway.sol\\\";\\nimport {SafeERC20, IERC20} from \\\"../../libraries/SafeERC20.sol\\\";\\n\\n/// @title GatewayLightbulb\\n/// @dev Test arbitrable for the full cross-chain flow through the gateways. Asking to switch a lightbulb opens a\\n/// dispute through the ForeignGateway and relays it to the home chain in the same transaction. The ruling given\\n/// on the home chain comes back through the HomeGateway and switches the bulb on (ruling 1) or off (ruling 2).\\n/// On a testnet, pair it with a KlerosCoreRuler in manual mode as the HomeGateway's arbitrator.\\ncontract GatewayLightbulb is IArbitrableV2 {\\n    using SafeERC20 for IERC20;\\n\\n    // ************************************* //\\n    // *         Enums / Structs           * //\\n    // ************************************* //\\n\\n    struct Request {\\n        address owner; // Whose lightbulb the dispute is about.\\n        bool ruled;\\n        uint256 ruling;\\n    }\\n\\n    // ************************************* //\\n    // *              Events               * //\\n    // ************************************* //\\n\\n    event LightbulbRequested(\\n        address indexed _owner,\\n        uint256 indexed _disputeID,\\n        uint256[] _oracleIDs,\\n        uint256 _threshold\\n    );\\n    event LightbulbSwitched(address indexed _owner, uint256 indexed _disputeID, bool _isOn);\\n\\n    // ************************************* //\\n    // *             Storage               * //\\n    // ************************************* //\\n\\n    uint256 public constant NUMBER_OF_CHOICES = 2;\\n    uint256 public constant RULING_ON = 1;\\n    uint256 public constant RULING_OFF = 2;\\n\\n    IForeignGateway public immutable gateway;\\n    bytes public arbitratorExtraData; // Court ID and number of jurors on the home chain.\\n    uint256 public templateId;\\n    string public templateUri;\\n    mapping(uint256 disputeID => Request) public requests;\\n    mapping(address owner => bool) public lightbulbIsOn;\\n\\n    // ************************************* //\\n    // *            Constructor            * //\\n    // ************************************* //\\n\\n    /// @param _gateway The ForeignGateway.\\n    /// @param _arbitratorExtraData The extra data passed to the gateway.\\n    /// @param _templateId The dispute template ID emitted with each dispute.\\n    /// @param _templateUri The dispute template URI emitted with each dispute.\\n    constructor(\\n        IForeignGateway _gateway,\\n        bytes memory _arbitratorExtraData,\\n        uint256 _templateId,\\n        string memory _templateUri\\n    ) {\\n        gateway = _gateway;\\n        arbitratorExtraData = _arbitratorExtraData;\\n        templateId = _templateId;\\n        templateUri = _templateUri;\\n    }\\n\\n    // ************************************* //\\n    // *         State Modifiers           * //\\n    // ************************************* //\\n\\n    /// @dev Opens a dispute about the caller's lightbulb with the gateway's default oracles and relays it.\\n    /// Send at least `gateway.arbitrationCost(arbitratorExtraData)`; the excess is refunded.\\n    /// @return disputeID The dispute ID on the ForeignGateway.\\n    function requestSwitch() external payable returns (uint256 disputeID) {\\n        bytes memory extraData = arbitratorExtraData;\\n        uint256 cost = gateway.arbitrationCost(extraData);\\n        if (msg.value < cost) revert InsufficientPayment();\\n        disputeID = gateway.createDispute{value: cost}(NUMBER_OF_CHOICES, extraData);\\n        _relay(disputeID, extraData);\\n        _refundExcess(cost);\\n        emit LightbulbRequested(msg.sender, disputeID, new uint256[](0), 0);\\n    }\\n\\n    /// @dev Opens a dispute about the caller's lightbulb over the given oracles and relays it.\\n    /// Send at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs)`; the excess is refunded.\\n    /// @param _oracleIDs The oracles to use on both legs.\\n    /// @param _threshold The number of oracles that must agree.\\n    /// @return disputeID The dispute ID on the ForeignGateway.\\n    function requestSwitch(\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold\\n    ) external payable returns (uint256 disputeID) {\\n        bytes memory extraData = arbitratorExtraData;\\n        uint256 cost = gateway.arbitrationCost(extraData, _oracleIDs);\\n        if (msg.value < cost) revert InsufficientPayment();\\n        disputeID = gateway.createDispute{value: cost}(NUMBER_OF_CHOICES, extraData, _oracleIDs, _threshold);\\n        _relay(disputeID, extraData);\\n        _refundExcess(cost);\\n        emit LightbulbRequested(msg.sender, disputeID, _oracleIDs, _threshold);\\n    }\\n\\n    /// @dev Same as `requestSwitch()` but pays in an ERC20 accepted by the gateway, with the default oracles.\\n    /// Approve at least `gateway.arbitrationCost(arbitratorExtraData, _feeToken)` to this contract; exactly the\\n    /// cost is pulled.\\n    /// @param _feeToken The ERC20 used to pay the fees.\\n    /// @return disputeID The dispute ID on the ForeignGateway.\\n    function requestSwitchWithToken(IERC20 _feeToken) external returns (uint256 disputeID) {\\n        bytes memory extraData = arbitratorExtraData;\\n        uint256 cost = gateway.arbitrationCost(extraData, _feeToken);\\n        _collectToken(_feeToken, cost);\\n        disputeID = gateway.createDispute(NUMBER_OF_CHOICES, extraData, _feeToken, cost);\\n        _relay(disputeID, extraData);\\n        emit LightbulbRequested(msg.sender, disputeID, new uint256[](0), 0);\\n    }\\n\\n    /// @dev Same as `requestSwitch(_oracleIDs, _threshold)` but pays in an ERC20 accepted by the gateway.\\n    /// Approve at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs, _feeToken)` to this contract;\\n    /// exactly the cost is pulled.\\n    /// @param _oracleIDs The oracles to use on both legs.\\n    /// @param _threshold The number of oracles that must agree.\\n    /// @param _feeToken The ERC20 used to pay the fees.\\n    /// @return disputeID The dispute ID on the ForeignGateway.\\n    function requestSwitchWithToken(\\n        uint256[] calldata _oracleIDs,\\n        uint256 _threshold,\\n        IERC20 _feeToken\\n    ) external returns (uint256 disputeID) {\\n        bytes memory extraData = arbitratorExtraData;\\n        uint256 cost = gateway.arbitrationCost(extraData, _oracleIDs, _feeToken);\\n        _collectToken(_feeToken, cost);\\n        disputeID = gateway.createDispute(NUMBER_OF_CHOICES, extraData, _oracleIDs, _threshold, _feeToken, cost);\\n        _relay(disputeID, extraData);\\n        emit LightbulbRequested(msg.sender, disputeID, _oracleIDs, _threshold);\\n    }\\n\\n    /// @inheritdoc IArbitrableV2\\n    function rule(uint256 _disputeID, uint256 _ruling) external override {\\n        if (msg.sender != address(gateway)) revert GatewayOnly();\\n        Request storage request = requests[_disputeID];\\n        if (request.owner == address(0)) revert UnknownDispute();\\n        if (request.ruled) revert AlreadyRuled();\\n\\n        request.ruled = true;\\n        request.ruling = _ruling;\\n        if (_ruling == RULING_ON) lightbulbIsOn[request.owner] = true;\\n        else if (_ruling == RULING_OFF) lightbulbIsOn[request.owner] = false;\\n\\n        emit Ruling(IArbitratorV2(address(gateway)), _disputeID, _ruling);\\n        emit LightbulbSwitched(request.owner, _disputeID, lightbulbIsOn[request.owner]);\\n    }\\n\\n    // ************************************* //\\n    // *            Internal               * //\\n    // ************************************* //\\n\\n    /// @dev Records the request, emits `DisputeRequest` and relays the dispute to the home chain.\\n    /// @param _disputeID The dispute ID on the ForeignGateway.\\n    /// @param _extraData The extra data the dispute was created with.\\n    function _relay(uint256 _disputeID, bytes memory _extraData) internal {\\n        requests[_disputeID].owner = msg.sender;\\n\\n        // The external dispute ID is the gateway dispute ID: this contract only uses one gateway.\\n        emit DisputeRequest(IArbitratorV2(address(gateway)), _disputeID, _disputeID, templateId, templateUri);\\n        gateway.relayDispute(_disputeID, NUMBER_OF_CHOICES, _extraData, _disputeID, templateId, templateUri);\\n    }\\n\\n    /// @dev Refunds the native currency sent above the arbitration cost.\\n    /// @param _cost The amount paid to the gateway.\\n    function _refundExcess(uint256 _cost) internal {\\n        if (msg.value > _cost) {\\n            (bool success, ) = msg.sender.call{value: msg.value - _cost}(\\\"\\\");\\n            if (!success) revert RefundFailed();\\n        }\\n    }\\n\\n    /// @dev Pulls the arbitration cost in `_feeToken` from the caller and lets the gateway take it.\\n    /// @param _feeToken The ERC20 used to pay the fees.\\n    /// @param _cost The arbitration cost in `_feeToken`.\\n    function _collectToken(IERC20 _feeToken, uint256 _cost) internal {\\n        if (!_feeToken.safeTransferFrom(msg.sender, address(this), _cost)) revert TransferFailed();\\n        if (!_feeToken.increaseAllowance(address(gateway), _cost)) revert AllowanceIncreaseFailed();\\n    }\\n\\n    // ************************************* //\\n    // *              Errors               * //\\n    // ************************************* //\\n\\n    error GatewayOnly();\\n    error UnknownDispute();\\n    error AlreadyRuled();\\n    error InsufficientPayment();\\n    error RefundFailed();\\n    error TransferFailed();\\n    error AllowanceIncreaseFailed();\\n}\\n\",\"keccak256\":\"0x9ea1b47f7358ebf52807267ab4a30c5805b03be6625dabcc6fab51313724b39b\",\"license\":\"MIT\"},\"src/libraries/SafeERC20.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\n// Adapted from https://github.com/OpenZeppelin/openzeppelin-contracts/blob/a7a94c77463acea95d979aae1580fb0ddc3b6a1e/contracts/token/ERC20/utils/SafeERC20.sol\\n\\npragma solidity ^0.8.24;\\n\\nimport \\\"@openzeppelin/contracts/token/ERC20/IERC20.sol\\\";\\n\\n/// @title SafeERC20\\n/// @dev Wrappers around ERC20 operations that throw on failure (when the token\\n/// contract returns false). Tokens that return no value (and instead revert or\\n/// throw on failure) are also supported, non-reverting calls are assumed to be\\n/// successful.\\n/// To use this library you can add a `using SafeERC20 for IERC20;` statement to your contract,\\n/// which allows you to call the safe operations as `token.safeTransfer(...)`, etc.\\nlibrary SafeERC20 {\\n    /// @dev Increases the allowance granted to `spender` by the caller.\\n    /// @param _token Token to transfer.\\n    /// @param _spender The address which will spend the funds.\\n    /// @param _addedValue The amount of tokens to increase the allowance by.\\n    function increaseAllowance(IERC20 _token, address _spender, uint256 _addedValue) internal returns (bool) {\\n        _token.approve(_spender, _token.allowance(address(this), _spender) + _addedValue);\\n        return true;\\n    }\\n\\n    /// @dev Calls transfer() without reverting.\\n    /// @param _token Token to transfer.\\n    /// @param _to Recipient address.\\n    /// @param _value Amount transferred.\\n    /// @return Whether transfer succeeded or not.\\n    function safeTransfer(IERC20 _token, address _to, uint256 _value) internal returns (bool) {\\n        (bool success, bytes memory data) = address(_token).call(abi.encodeCall(IERC20.transfer, (_to, _value)));\\n        return (success && (data.length == 0 || abi.decode(data, (bool))));\\n    }\\n\\n    /// @dev Calls transferFrom() without reverting.\\n    /// @param _token Token to transfer.\\n    /// @param _from Sender address.\\n    /// @param _to Recipient address.\\n    /// @param _value Amount transferred.\\n    /// @return Whether transfer succeeded or not.\\n    function safeTransferFrom(IERC20 _token, address _from, address _to, uint256 _value) internal returns (bool) {\\n        (bool success, bytes memory data) = address(_token).call(\\n            abi.encodeCall(IERC20.transferFrom, (_from, _to, _value))\\n        );\\n        return (success && (data.length == 0 || abi.decode(data, (bool))));\\n    }\\n}\\n\",\"keccak256\":\"0x285ebcc4de7d7266ebfa1357f579e4df064801e040efc79dcf12b0555d16c652\",\"license\":\"MIT\"}},\"version\":1}",
+  "bytecode": "0x60a06040523461033957611943803803806100198161033e565b928339810190608081830312610339578051906001600160a01b03821682036103395760208101516001600160401b03811161033957810183601f82011215610339578381602061006c93519101610363565b9260408201519160608101519060018060401b03821161033957019080601f830112156103395781516100a192602001610363565b60809290925282516001600160401b03811161026f576100c26000546103bd565b601f81116102eb575b506020601f82116001146102855781906100fe9394956000926101a6575b50508160011b916000199060031b1c19161790565b6000555b60015580516001600160401b03811161026f576101206002546103bd565b601f8111610215575b50602091601f82116001146101b15761015992600091836101a65750508160011b916000199060031b1c19161790565b6002555b604051611534908161040f82396080518181816101090152818161047d0152818161069e015281816108fc01528181610acb01528181610ca1015281816110e201526113700152f35b0151905038806100e9565b601f198216926002600052806000209160005b8581106101fd575083600195106101e4575b505050811b0160025561015d565b015160001960f88460031b161c191690553880806101d6565b919260206001819286850151815501940192016101c4565b600260005261025f907f405787fa12a823e0f2b7631cc41b3ba8828b3321ca811111fa75cd3aa3bb5ace601f840160051c81019160208510610265575b601f0160051c01906103f7565b38610129565b9091508190610252565b634e487b7160e01b600052604160045260246000fd5b601f1982169060008052806000209160005b8181106102d3575095836001959697106102ba575b505050811b01600055610102565b015160001960f88460031b161c191690553880806102ac565b9192602060018192868b015181550194019201610297565b60008052610333907f290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e563601f840160051c8101916020851061026557601f0160051c01906103f7565b386100cb565b600080fd5b6040519190601f01601f191682016001600160401b0381118382101761026f57604052565b9192916001600160401b03821161026f57610387601f8301601f191660200161033e565b93828552828201116103395760005b8281106103aa575050602060009184010152565b8060209183015182828801015201610396565b90600182811c921680156103ed575b60208310146103d757565b634e487b7160e01b600052602260045260246000fd5b91607f16916103cc565b818110610402575050565b600081556001016103f756fe6080604052600436101561001257600080fd5b60003560e01c80630c7ac7b614610cc5578063116191b614610c745780632220c2d614610a7b5780632c4c2de1146108d1578063311a6c56146106705780633c727b8f146103385780635b4b7e1d146104055780636c39533f146103b65780637aa77f291461039857806381d12c581461033d5780638d488111146103385780639abe42ae146102f5578063bb16e075146102d95763dd120ada146100b657600080fd5b346102d45760206003193601126102d45760043573ffffffffffffffffffffffffffffffffffffffff8116908181036102d4576100f1610da4565b9073ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fd98493f600000000000000000000000000000000000000000000000000000000825260406004830152602082806101696044820188610e79565b8860248301520381865afa9182156102935760009261029f575b509181610195600096936020956112d9565b6040519586809481937ff6506db400000000000000000000000000000000000000000000000000000000835260026004840152608060248401526101dc608484018a610e79565b916044840152606483015203925af19182156102935760009261025a575b506102059082611092565b602090806040516102168482610d34565b6000815260003681377f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce726040518061024f33948261104d565b0390a3604051908152f35b90916020823d60201161028b575b8161027560209383610d34565b81010312610288575051906102056101fa565b80fd5b3d9150610268565b6040513d6000823e3d90fd5b90916020823d6020116102cc575b816102ba60209383610d34565b81010312610288575051906020610183565b3d91506102ad565b600080fd5b346102d45760006003193601126102d457602060405160018152f35b346102d45760006003193601126102d4576103346040516103208161031981610f25565b0382610d34565b604051918291602083526020830190610e79565b0390f35b610f09565b346102d45760206003193601126102d4576004356000526003602052606060406000206001815491015460ff6040519273ffffffffffffffffffffffffffffffffffffffff8116845260a01c16151560208301526040820152f35b346102d45760006003193601126102d4576020600154604051908152f35b346102d45760206003193601126102d45760043573ffffffffffffffffffffffffffffffffffffffff81168091036102d4576000526004602052602060ff604060002054166040519015158152f35b346102d45760606003193601126102d45760043567ffffffffffffffff81116102d457610436903690600401610ed8565b906024356044359273ffffffffffffffffffffffffffffffffffffffff8416938481036102d457610465610da4565b9073ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fddebbce500000000000000000000000000000000000000000000000000000000825260606004830152602082806104f36104e06064830189610e79565b600319838203016024840152898c610ff3565b8b60448301520381865afa9182156102935760009261063b575b50918161052060009899936020956112d9565b6040519788809481937fec075e0c0000000000000000000000000000000000000000000000000000000083526002600484015260c0602484015261057e8d8b61056c60c487018d610e79565b91600319878403016044880152610ff3565b918b6064850152608484015260a483015203925af1938415610293576000946105e5575b508392602095926105d47f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce729386611092565b61024f604051928392339684611030565b9094936020823d602011610633575b8161060160209383610d34565b8101031261028857505192937f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce726105a2565b3d91506105f4565b90916020823d602011610668575b8161065660209383610d34565b8101031261028857505190602061050d565b3d9150610649565b346102d45760406003193601126102d45760043560243573ffffffffffffffffffffffffffffffffffffffff7f000000000000000000000000000000000000000000000000000000000000000016908133036108a75782600052600360205260406000209081549273ffffffffffffffffffffffffffffffffffffffff8416801561087d5760ff8560a01c1661085357602086937f394027a5fa6e098a1191094d1719d6929b9abc535fcc0c8f448d6a4e7562227692740100000000000000000000000000000000000000007fffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffff73ffffffffffffffffffffffffffffffffffffffff99161787558160018801556001821460001461080c57508686541660005260048252604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff008254161790555b604051908152a354168060005260046020527f3c5401bf93a1c7118553f594bf51d334339f886659cd542be5da5970c5aa76e2602060ff604060002054166040519015158152a3005b6002821461081b575b506107c3565b6000526004825260406000207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00815416905588610815565b7f6097d0b60000000000000000000000000000000000000000000000000000000060005260046000fd5b7f36303bc90000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4f913eb60000000000000000000000000000000000000000000000000000000060005260046000fd5b60006003193601126102d4576108e5610da4565b73ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907ff7434ea9000000000000000000000000000000000000000000000000000000008252602060048301526020828061095c6024820185610e79565b0381865afa91821561029357600092610a47575b50813410610a1d57602060405180947fc13517e100000000000000000000000000000000000000000000000000000000825260026004830152604060248301528185816109c06044820188610e79565b03925af1928315610293576000936109e7575b50906109e26102059284611092565b611254565b90926020823d602011610a15575b81610a0260209383610d34565b81010312610288575051916109e26109d3565b3d91506109f5565b7fcd1c88670000000000000000000000000000000000000000000000000000000060005260046000fd5b90916020823d602011610a73575b81610a6260209383610d34565b810103126102885750519083610970565b3d9150610a55565b60406003193601126102d45760043567ffffffffffffffff81116102d457610aa7903690600401610ed8565b90602435610ab3610da4565b9273ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001693604051907f1db64c8c0000000000000000000000000000000000000000000000000000000082526040600483015260208280610b41610b2e6044830186610e79565b600319838203016024840152878a610ff3565b0381895afa91821561029357600092610c40575b50813410610a1d57602060405180977faf6c0fff0000000000000000000000000000000000000000000000000000000082526002600483015260806024830152818581610bbb610ba86084830189610e79565b6003198382030160448401528a8d610ff3565b8a606483015203925af195861561029357600096610c0a575b60208780887f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce7289896105d48a6109e28b88611092565b90956020823d602011610c38575b81610c2560209383610d34565b81010312610288575051946109e2610bd4565b3d9150610c18565b90916020823d602011610c6c575b81610c5b60209383610d34565b810103126102885750519086610b55565b3d9150610c4e565b346102d45760006003193601126102d457602060405173ffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000168152f35b346102d45760006003193601126102d457610334610320610da4565b90600182811c92168015610d2a575b6020831014610cfb57565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052602260045260246000fd5b91607f1691610cf0565b90601f7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0910116810190811067ffffffffffffffff821117610d7557604052565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052604160045260246000fd5b6040519060008260005491610db883610ce1565b8083529260018116908115610e3c5750600114610dde575b610ddc92500383610d34565b565b50600080805290917f290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e5635b818310610e20575050906020610ddc92820101610dd0565b6020919350806001915483858901015201910190918492610e08565b60209250610ddc9491507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff001682840152151560051b820101610dd0565b919082519283825260005b848110610ec35750507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0601f8460006020809697860101520116010190565b80602080928401015182828601015201610e84565b9181601f840112156102d45782359167ffffffffffffffff83116102d4576020808501948460051b0101116102d457565b346102d45760006003193601126102d457602060405160028152f35b60025460009291610f3582610ce1565b8082529160018116908115610faa5750600114610f50575050565b600260009081529293509091907f405787fa12a823e0f2b7631cc41b3ba8828b3321ca811111fa75cd3aa3bb5ace5b838310610f90575060209250010190565b600181602092949394548385870101520191019190610f7f565b60209495507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0091509291921683830152151560051b010190565b908160209103126102d4575190565b90918281527f07ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff83116102d45760209260051b809284830137010190565b93929160209161104891604087526040870191610ff3565b930152565b91906040830160408452815180915260206060850192019060005b81811061107c575050506020600091930152565b8251845260209384019390920191600101611068565b9060209082600052600382526040600020337fffffffffffffffffffffffff000000000000000000000000000000000000000082541617905573ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001661119e60006001549386847f8bd32f430ff060e6bd204709b3790c9807987263d3230c580dc80b5f89e27186604051838152888a820152606060408201528061114d60608201610f25565b0390a36111ba604051978896879586947f382d64f20000000000000000000000000000000000000000000000000000000086528360048701526002602487015260c0604487015260c4860190610e79565b91606485015260848401526003198382030160a4840152610f25565b03925af18015610293576111cb5750565b6111ec9060203d6020116111ef575b6111e48183610d34565b810190610fe4565b50565b503d6111da565b3d1561124f573d9067ffffffffffffffff8211610d75576040519161124360207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0601f8401160184610d34565b82523d6000602084013e565b606090565b80341161125e5750565b34033481116112aa57600080808093335af16112786111f6565b501561128057565b7ff0c49d440000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4e487b7100000000000000000000000000000000000000000000000000000000600052601160045260246000fd5b73ffffffffffffffffffffffffffffffffffffffff169060008060405160208101907f23b872dd0000000000000000000000000000000000000000000000000000000082523360248201523060448201528460648201526064815261133f608482610d34565b519082865af161134d6111f6565b816114b7575b501561148d5773ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fdd62ed3e000000000000000000000000000000000000000000000000000000008252306004830152826024830152602082604481875afa91821561029357600092611459575b5081018091116112aa576044602092600060405195869485937f095ea7b3000000000000000000000000000000000000000000000000000000008552600485015260248401525af18015610293576114315750565b6111ec9060203d602011611452575b61144a8183610d34565b8101906114e6565b503d611440565b90916020823d602011611485575b8161147460209383610d34565b8101031261028857505190386113dc565b3d9150611467565b7f90b8ec180000000000000000000000000000000000000000000000000000000060005260046000fd5b80518015925082156114cc575b505038611353565b6114df92506020809183010191016114e6565b38806114c4565b908160209103126102d4575180151581036102d4579056fea2646970667358221220efc25a27e25a13c2467d5086680086b854ba3ce650f4b866361f6fe648a9b0f264736f6c634300081e0033",
+  "deployedBytecode": "0x6080604052600436101561001257600080fd5b60003560e01c80630c7ac7b614610cc5578063116191b614610c745780632220c2d614610a7b5780632c4c2de1146108d1578063311a6c56146106705780633c727b8f146103385780635b4b7e1d146104055780636c39533f146103b65780637aa77f291461039857806381d12c581461033d5780638d488111146103385780639abe42ae146102f5578063bb16e075146102d95763dd120ada146100b657600080fd5b346102d45760206003193601126102d45760043573ffffffffffffffffffffffffffffffffffffffff8116908181036102d4576100f1610da4565b9073ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fd98493f600000000000000000000000000000000000000000000000000000000825260406004830152602082806101696044820188610e79565b8860248301520381865afa9182156102935760009261029f575b509181610195600096936020956112d9565b6040519586809481937ff6506db400000000000000000000000000000000000000000000000000000000835260026004840152608060248401526101dc608484018a610e79565b916044840152606483015203925af19182156102935760009261025a575b506102059082611092565b602090806040516102168482610d34565b6000815260003681377f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce726040518061024f33948261104d565b0390a3604051908152f35b90916020823d60201161028b575b8161027560209383610d34565b81010312610288575051906102056101fa565b80fd5b3d9150610268565b6040513d6000823e3d90fd5b90916020823d6020116102cc575b816102ba60209383610d34565b81010312610288575051906020610183565b3d91506102ad565b600080fd5b346102d45760006003193601126102d457602060405160018152f35b346102d45760006003193601126102d4576103346040516103208161031981610f25565b0382610d34565b604051918291602083526020830190610e79565b0390f35b610f09565b346102d45760206003193601126102d4576004356000526003602052606060406000206001815491015460ff6040519273ffffffffffffffffffffffffffffffffffffffff8116845260a01c16151560208301526040820152f35b346102d45760006003193601126102d4576020600154604051908152f35b346102d45760206003193601126102d45760043573ffffffffffffffffffffffffffffffffffffffff81168091036102d4576000526004602052602060ff604060002054166040519015158152f35b346102d45760606003193601126102d45760043567ffffffffffffffff81116102d457610436903690600401610ed8565b906024356044359273ffffffffffffffffffffffffffffffffffffffff8416938481036102d457610465610da4565b9073ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fddebbce500000000000000000000000000000000000000000000000000000000825260606004830152602082806104f36104e06064830189610e79565b600319838203016024840152898c610ff3565b8b60448301520381865afa9182156102935760009261063b575b50918161052060009899936020956112d9565b6040519788809481937fec075e0c0000000000000000000000000000000000000000000000000000000083526002600484015260c0602484015261057e8d8b61056c60c487018d610e79565b91600319878403016044880152610ff3565b918b6064850152608484015260a483015203925af1938415610293576000946105e5575b508392602095926105d47f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce729386611092565b61024f604051928392339684611030565b9094936020823d602011610633575b8161060160209383610d34565b8101031261028857505192937f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce726105a2565b3d91506105f4565b90916020823d602011610668575b8161065660209383610d34565b8101031261028857505190602061050d565b3d9150610649565b346102d45760406003193601126102d45760043560243573ffffffffffffffffffffffffffffffffffffffff7f000000000000000000000000000000000000000000000000000000000000000016908133036108a75782600052600360205260406000209081549273ffffffffffffffffffffffffffffffffffffffff8416801561087d5760ff8560a01c1661085357602086937f394027a5fa6e098a1191094d1719d6929b9abc535fcc0c8f448d6a4e7562227692740100000000000000000000000000000000000000007fffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffff73ffffffffffffffffffffffffffffffffffffffff99161787558160018801556001821460001461080c57508686541660005260048252604060002060017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff008254161790555b604051908152a354168060005260046020527f3c5401bf93a1c7118553f594bf51d334339f886659cd542be5da5970c5aa76e2602060ff604060002054166040519015158152a3005b6002821461081b575b506107c3565b6000526004825260406000207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00815416905588610815565b7f6097d0b60000000000000000000000000000000000000000000000000000000060005260046000fd5b7f36303bc90000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4f913eb60000000000000000000000000000000000000000000000000000000060005260046000fd5b60006003193601126102d4576108e5610da4565b73ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907ff7434ea9000000000000000000000000000000000000000000000000000000008252602060048301526020828061095c6024820185610e79565b0381865afa91821561029357600092610a47575b50813410610a1d57602060405180947fc13517e100000000000000000000000000000000000000000000000000000000825260026004830152604060248301528185816109c06044820188610e79565b03925af1928315610293576000936109e7575b50906109e26102059284611092565b611254565b90926020823d602011610a15575b81610a0260209383610d34565b81010312610288575051916109e26109d3565b3d91506109f5565b7fcd1c88670000000000000000000000000000000000000000000000000000000060005260046000fd5b90916020823d602011610a73575b81610a6260209383610d34565b810103126102885750519083610970565b3d9150610a55565b60406003193601126102d45760043567ffffffffffffffff81116102d457610aa7903690600401610ed8565b90602435610ab3610da4565b9273ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001693604051907f1db64c8c0000000000000000000000000000000000000000000000000000000082526040600483015260208280610b41610b2e6044830186610e79565b600319838203016024840152878a610ff3565b0381895afa91821561029357600092610c40575b50813410610a1d57602060405180977faf6c0fff0000000000000000000000000000000000000000000000000000000082526002600483015260806024830152818581610bbb610ba86084830189610e79565b6003198382030160448401528a8d610ff3565b8a606483015203925af195861561029357600096610c0a575b60208780887f48337d8fcc5e28498280d6bb4b9d3fb6f5cda48f9e6e7c7155913377a249ce7289896105d48a6109e28b88611092565b90956020823d602011610c38575b81610c2560209383610d34565b81010312610288575051946109e2610bd4565b3d9150610c18565b90916020823d602011610c6c575b81610c5b60209383610d34565b810103126102885750519086610b55565b3d9150610c4e565b346102d45760006003193601126102d457602060405173ffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000168152f35b346102d45760006003193601126102d457610334610320610da4565b90600182811c92168015610d2a575b6020831014610cfb57565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052602260045260246000fd5b91607f1691610cf0565b90601f7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0910116810190811067ffffffffffffffff821117610d7557604052565b7f4e487b7100000000000000000000000000000000000000000000000000000000600052604160045260246000fd5b6040519060008260005491610db883610ce1565b8083529260018116908115610e3c5750600114610dde575b610ddc92500383610d34565b565b50600080805290917f290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e5635b818310610e20575050906020610ddc92820101610dd0565b6020919350806001915483858901015201910190918492610e08565b60209250610ddc9491507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff001682840152151560051b820101610dd0565b919082519283825260005b848110610ec35750507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0601f8460006020809697860101520116010190565b80602080928401015182828601015201610e84565b9181601f840112156102d45782359167ffffffffffffffff83116102d4576020808501948460051b0101116102d457565b346102d45760006003193601126102d457602060405160028152f35b60025460009291610f3582610ce1565b8082529160018116908115610faa5750600114610f50575050565b600260009081529293509091907f405787fa12a823e0f2b7631cc41b3ba8828b3321ca811111fa75cd3aa3bb5ace5b838310610f90575060209250010190565b600181602092949394548385870101520191019190610f7f565b60209495507fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0091509291921683830152151560051b010190565b908160209103126102d4575190565b90918281527f07ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff83116102d45760209260051b809284830137010190565b93929160209161104891604087526040870191610ff3565b930152565b91906040830160408452815180915260206060850192019060005b81811061107c575050506020600091930152565b8251845260209384019390920191600101611068565b9060209082600052600382526040600020337fffffffffffffffffffffffff000000000000000000000000000000000000000082541617905573ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001661119e60006001549386847f8bd32f430ff060e6bd204709b3790c9807987263d3230c580dc80b5f89e27186604051838152888a820152606060408201528061114d60608201610f25565b0390a36111ba604051978896879586947f382d64f20000000000000000000000000000000000000000000000000000000086528360048701526002602487015260c0604487015260c4860190610e79565b91606485015260848401526003198382030160a4840152610f25565b03925af18015610293576111cb5750565b6111ec9060203d6020116111ef575b6111e48183610d34565b810190610fe4565b50565b503d6111da565b3d1561124f573d9067ffffffffffffffff8211610d75576040519161124360207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0601f8401160184610d34565b82523d6000602084013e565b606090565b80341161125e5750565b34033481116112aa57600080808093335af16112786111f6565b501561128057565b7ff0c49d440000000000000000000000000000000000000000000000000000000060005260046000fd5b7f4e487b7100000000000000000000000000000000000000000000000000000000600052601160045260246000fd5b73ffffffffffffffffffffffffffffffffffffffff169060008060405160208101907f23b872dd0000000000000000000000000000000000000000000000000000000082523360248201523060448201528460648201526064815261133f608482610d34565b519082865af161134d6111f6565b816114b7575b501561148d5773ffffffffffffffffffffffffffffffffffffffff7f00000000000000000000000000000000000000000000000000000000000000001690604051907fdd62ed3e000000000000000000000000000000000000000000000000000000008252306004830152826024830152602082604481875afa91821561029357600092611459575b5081018091116112aa576044602092600060405195869485937f095ea7b3000000000000000000000000000000000000000000000000000000008552600485015260248401525af18015610293576114315750565b6111ec9060203d602011611452575b61144a8183610d34565b8101906114e6565b503d611440565b90916020823d602011611485575b8161147460209383610d34565b8101031261028857505190386113dc565b3d9150611467565b7f90b8ec180000000000000000000000000000000000000000000000000000000060005260046000fd5b80518015925082156114cc575b505038611353565b6114df92506020809183010191016114e6565b38806114c4565b908160209103126102d4575180151581036102d4579056fea2646970667358221220efc25a27e25a13c2467d5086680086b854ba3ce650f4b866361f6fe648a9b0f264736f6c634300081e0033",
+  "devdoc": {
+    "details": "Test arbitrable for the full cross-chain flow through the gateways. Asking to switch a lightbulb opens a dispute through the ForeignGateway and relays it to the home chain in the same transaction. The ruling given on the home chain comes back through the HomeGateway and switches the bulb on (ruling 1) or off (ruling 2). On a testnet, pair it with a KlerosCoreRuler in manual mode as the HomeGateway's arbitrator.",
+    "events": {
+      "DisputeRequest(address,uint256,uint256,uint256,string)": {
+        "details": "To be emitted when a dispute is created to link the correct meta-evidence to the disputeID.",
+        "params": {
+          "_arbitrator": "The arbitrator of the contract.",
+          "_arbitratorDisputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_externalDisputeID": "An identifier created outside Kleros by the protocol requesting arbitration.",
+          "_templateId": "The identifier of the dispute template. Should not be used with _templateUri.",
+          "_templateUri": "The URI to the dispute template. For example on IPFS: starting with '/ipfs/'. Should not be used with _templateId."
+        }
+      },
+      "Ruling(address,uint256,uint256)": {
+        "details": "To be raised when a ruling is given.",
+        "params": {
+          "_arbitrator": "The arbitrator giving the ruling.",
+          "_disputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_ruling": "The ruling which was given."
+        }
+      }
+    },
+    "kind": "dev",
+    "methods": {
+      "constructor": {
+        "params": {
+          "_arbitratorExtraData": "The extra data passed to the gateway.",
+          "_gateway": "The ForeignGateway.",
+          "_templateId": "The dispute template ID emitted with each dispute.",
+          "_templateUri": "The dispute template URI emitted with each dispute."
+        }
+      },
+      "requestSwitch()": {
+        "details": "Opens a dispute about the caller's lightbulb with the gateway's default oracles and relays it. Send at least `gateway.arbitrationCost(arbitratorExtraData)`; the excess is refunded.",
+        "returns": {
+          "disputeID": "The dispute ID on the ForeignGateway."
+        }
+      },
+      "requestSwitch(uint256[],uint256)": {
+        "details": "Opens a dispute about the caller's lightbulb over the given oracles and relays it. Send at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs)`; the excess is refunded.",
+        "params": {
+          "_oracleIDs": "The oracles to use on both legs.",
+          "_threshold": "The number of oracles that must agree."
+        },
+        "returns": {
+          "disputeID": "The dispute ID on the ForeignGateway."
+        }
+      },
+      "requestSwitchWithToken(address)": {
+        "details": "Same as `requestSwitch()` but pays in an ERC20 accepted by the gateway, with the default oracles. Approve at least `gateway.arbitrationCost(arbitratorExtraData, _feeToken)` to this contract; exactly the cost is pulled.",
+        "params": {
+          "_feeToken": "The ERC20 used to pay the fees."
+        },
+        "returns": {
+          "disputeID": "The dispute ID on the ForeignGateway."
+        }
+      },
+      "requestSwitchWithToken(uint256[],uint256,address)": {
+        "details": "Same as `requestSwitch(_oracleIDs, _threshold)` but pays in an ERC20 accepted by the gateway. Approve at least `gateway.arbitrationCost(arbitratorExtraData, _oracleIDs, _feeToken)` to this contract; exactly the cost is pulled.",
+        "params": {
+          "_feeToken": "The ERC20 used to pay the fees.",
+          "_oracleIDs": "The oracles to use on both legs.",
+          "_threshold": "The number of oracles that must agree."
+        },
+        "returns": {
+          "disputeID": "The dispute ID on the ForeignGateway."
+        }
+      },
+      "rule(uint256,uint256)": {
+        "details": "Give a ruling for a dispute.      Must be called by the arbitrator.      The purpose of this function is to ensure that the address calling it has the right to rule on the contract.",
+        "params": {
+          "_disputeID": "The identifier of the dispute in the Arbitrator contract.",
+          "_ruling": "Ruling given by the arbitrator. Note that 0 is reserved for \"Not able/wanting to make a decision\"."
+        }
+      }
+    },
+    "title": "GatewayLightbulb",
+    "version": 1
+  },
+  "userdoc": {
+    "kind": "user",
+    "methods": {},
+    "version": 1
+  },
+  "storageLayout": {
+    "storage": [
+      {
+        "astId": 35275,
+        "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+        "label": "arbitratorExtraData",
+        "offset": 0,
+        "slot": "0",
+        "type": "t_bytes_storage"
+      },
+      {
+        "astId": 35277,
+        "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+        "label": "templateId",
+        "offset": 0,
+        "slot": "1",
+        "type": "t_uint256"
+      },
+      {
+        "astId": 35279,
+        "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+        "label": "templateUri",
+        "offset": 0,
+        "slot": "2",
+        "type": "t_string_storage"
+      },
+      {
+        "astId": 35284,
+        "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+        "label": "requests",
+        "offset": 0,
+        "slot": "3",
+        "type": "t_mapping(t_uint256,t_struct(Request)35242_storage)"
+      },
+      {
+        "astId": 35288,
+        "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+        "label": "lightbulbIsOn",
+        "offset": 0,
+        "slot": "4",
+        "type": "t_mapping(t_address,t_bool)"
+      }
+    ],
+    "types": {
+      "t_address": {
+        "encoding": "inplace",
+        "label": "address",
+        "numberOfBytes": "20"
+      },
+      "t_bool": {
+        "encoding": "inplace",
+        "label": "bool",
+        "numberOfBytes": "1"
+      },
+      "t_bytes_storage": {
+        "encoding": "bytes",
+        "label": "bytes",
+        "numberOfBytes": "32"
+      },
+      "t_mapping(t_address,t_bool)": {
+        "encoding": "mapping",
+        "key": "t_address",
+        "label": "mapping(address => bool)",
+        "numberOfBytes": "32",
+        "value": "t_bool"
+      },
+      "t_mapping(t_uint256,t_struct(Request)35242_storage)": {
+        "encoding": "mapping",
+        "key": "t_uint256",
+        "label": "mapping(uint256 => struct GatewayLightbulb.Request)",
+        "numberOfBytes": "32",
+        "value": "t_struct(Request)35242_storage"
+      },
+      "t_string_storage": {
+        "encoding": "bytes",
+        "label": "string",
+        "numberOfBytes": "32"
+      },
+      "t_struct(Request)35242_storage": {
+        "encoding": "inplace",
+        "label": "struct GatewayLightbulb.Request",
+        "members": [
+          {
+            "astId": 35237,
+            "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+            "label": "owner",
+            "offset": 0,
+            "slot": "0",
+            "type": "t_address"
+          },
+          {
+            "astId": 35239,
+            "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+            "label": "ruled",
+            "offset": 20,
+            "slot": "0",
+            "type": "t_bool"
+          },
+          {
+            "astId": 35241,
+            "contract": "src/gateway/mock/GatewayLightbulb.sol:GatewayLightbulb",
+            "label": "ruling",
+            "offset": 0,
+            "slot": "1",
+            "type": "t_uint256"
+          }
+        ],
+        "numberOfBytes": "64"
+      },
+      "t_uint256": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      }
+    }
+  }
+}
