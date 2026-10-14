@@ -35,10 +35,11 @@ function exampleOracle(ageSeconds: bigint, config = example()) {
         )
     );
   }
+  // Answers every requested id, as CoinGecko does for `ids=ethereum,usd-coin`.
   const fetch: typeof globalThis.fetch = async (input) => {
-    const ids = new URL(String(input)).searchParams.get("ids");
-    const usd = ids === "usd-coin" ? 1 : 3000;
-    return new Response(JSON.stringify({ [ids!]: { usd, last_updated_at: Number(NOW_S) - 60 } }));
+    const ids = (new URL(String(input)).searchParams.get("ids") ?? "").split(",");
+    const entry = (id: string) => ({ usd: id === "usd-coin" ? 1 : 3000, last_updated_at: Number(NOW_S) - 60 });
+    return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, entry(id)]))));
   };
   const ports = { chains, clock: new FakeClock(), fetch, logger: new FakeLogger() };
   return (minSources: number) =>

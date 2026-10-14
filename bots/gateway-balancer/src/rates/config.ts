@@ -74,6 +74,19 @@ const coingeckoProviderSchema = z
     /** CoinGecko coin id per symbol. */
     coinIds: z.record(symbol, z.string().min(1)).default({ ETH: "ethereum", USDC: "usd-coin" }),
     freshnessSeconds: z.number().int().positive().optional(),
+    /**
+     * At most one request per this many seconds: every coin id is fetched in one request and served from that
+     * response until it is this old. CoinGecko's free data updates about once a minute; freshness is still checked
+     * against each coin's `last_updated_at`.
+     */
+    cacheSeconds: z.number().int().min(0).default(60),
+    /**
+     * After a failed response (HTTP 429 or any other) or a network failure, no request for this many seconds (or
+     * the response's `Retry-After`), doubling on each further failure up to `maxBackoffSeconds`. A cached response
+     * that is still within freshness is served meanwhile.
+     */
+    backoffSeconds: z.number().int().positive().default(60),
+    maxBackoffSeconds: z.number().int().positive().default(600),
   })
   .strict();
 

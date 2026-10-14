@@ -13,17 +13,30 @@ export function decimalToE18(text: string): bigint {
   return shift >= 0 ? BigInt(digits) * 10n ** BigInt(shift) : BigInt(digits) / 10n ** BigInt(-shift);
 }
 
+/** One request's outcome, shared by every caller that waited on it. */
+type Fetched = { kind: "body"; body: unknown } | { kind: "malformed" } | { kind: "error"; detail: string };
+
 /**
  * CoinGecko `/api/v3/simple/price` through `ports.fetch`. The API key (optional) is read from the environment
  * variable named in the configuration and only ever placed in the request header: never logged or reported.
+ *
+ * Rate limits: every configured coin id is fetched in one request, concurrent callers share it, and the response is
+ * served for `cacheSeconds`. After a failed response (HTTP 429 or any other) or a network failure it sends nothing
+ * for `backoffSeconds` (or `Retry-After`), doubling up to `maxBackoffSeconds`, and serves the last response
+ * meanwhile; each coin's own `last_updated_at` still decides `stale`.
  */
 export class CoingeckoProvider implements PriceProvider {
   readonly id = "coingecko";
   readonly family = "coingecko";
+  private cached?: { fetchedAtMs: number; body: unknown };
+  private inflight?: Promise<Fetched>;
+  private backoffUntilMs = 0;
+  private lastBackoffSeconds = 0;
 
   constructor(
     readonly source: string,
-    private readonly config: Pick<CoingeckoProviderConfig, "baseUrl" | "coinIds" | "apiKeyEnv" | "apiKeyHeader">,
+    private readonly config: Pick<CoingeckoProviderConfig, "baseUrl" | "coinIds" | "apiKeyEnv" | "apiKeyHeader"> &
+      Partial<Pick<CoingeckoProviderConfig, "cacheSeconds" | "backoffSeconds" | "maxBackoffSeconds">>,
     private readonly freshnessSeconds: number,
     private readonly deps: { fetch: typeof globalThis.fetch; clock: Clock; logger: Logger; env: NodeJS.ProcessEnv }
   ) {}
@@ -31,8 +44,32 @@ export class CoingeckoProvider implements PriceProvider {
   async observe(base: string): Promise<ProviderObservation> {
     const coinId = this.config.coinIds[base];
     if (!coinId) return { kind: "error", ...this.tag(base), detail: `no CoinGecko coin id for ${base}` };
+    const now = this.deps.clock.now().getTime();
+    if (this.cached && now - this.cached.fetchedAtMs < (this.config.cacheSeconds ?? 60) * 1000) {
+      return this.parse(base, coinId, this.cached.body);
+    }
+    if (now < this.backoffUntilMs) {
+      const wait = Math.ceil((this.backoffUntilMs - now) / 1000);
+      return this.cachedOr(base, coinId, `CoinGecko rate-limited: next request in ${wait}s`);
+    }
+    this.inflight ??= this.request().finally(() => {
+      this.inflight = undefined;
+    });
+    const fetched = await this.inflight;
+    if (fetched.kind === "body") return this.parse(base, coinId, fetched.body);
+    if (fetched.kind === "malformed") return this.malformed(base, "not JSON");
+    return this.cachedOr(base, coinId, fetched.detail);
+  }
+
+  /** The cached response (freshness still applies to each coin) or, with none, an error with `detail`. */
+  private cachedOr(base: string, coinId: string, detail: string): ProviderObservation {
+    if (this.cached) return this.parse(base, coinId, this.cached.body);
+    return { kind: "error", ...this.tag(base), detail };
+  }
+
+  private async request(): Promise<Fetched> {
     const url = new URL("/api/v3/simple/price", this.config.baseUrl);
-    url.searchParams.set("ids", coinId);
+    url.searchParams.set("ids", [...new Set(Object.values(this.config.coinIds))].join(","));
     url.searchParams.set("vs_currencies", "usd");
     url.searchParams.set("include_last_updated_at", "true");
     url.searchParams.set("precision", "full");
@@ -42,34 +79,49 @@ export class CoingeckoProvider implements PriceProvider {
     try {
       const response = await this.deps.fetch(url.toString(), { headers });
       if (!response.ok) {
-        return { kind: "error", ...this.tag(base), detail: `HTTP ${response.status} from CoinGecko` };
+        const wait = this.backOff(retryAfterSeconds(response.headers.get("retry-after"), this.deps.clock.now()));
+        return { kind: "error", detail: `HTTP ${response.status} from CoinGecko: next request in ${wait}s` };
       }
       const text = await response.text();
-      return this.parse(base, coinId, text);
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return { kind: "malformed" };
+      }
+      this.cached = { fetchedAtMs: this.deps.clock.now().getTime(), body };
+      this.lastBackoffSeconds = 0;
+      return { kind: "body", body };
     } catch (error) {
       // Redact before truncating, so a key cut at the truncation boundary cannot survive as a partial prefix.
       const detail = errorDetail(redact(error instanceof Error ? error.message : String(error), key));
-      this.deps.logger.warn("coingecko request failed", { source: this.source, base, detail });
-      return { kind: "error", ...this.tag(base), detail };
+      this.deps.logger.warn("coingecko request failed", { source: this.source, detail });
+      this.backOff(undefined);
+      return { kind: "error", detail };
     }
+  }
+
+  /** Starts (or doubles) the quiet period and returns its length in seconds. */
+  private backOff(retryAfter: number | undefined): number {
+    const first = this.config.backoffSeconds ?? 60;
+    const max = this.config.maxBackoffSeconds ?? 600;
+    const doubled = this.lastBackoffSeconds > 0 ? Math.min(this.lastBackoffSeconds * 2, max) : first;
+    const wait = retryAfter !== undefined ? Math.min(Math.max(retryAfter, 1), max) : doubled;
+    this.lastBackoffSeconds = Math.max(wait, Math.min(doubled, max));
+    this.backoffUntilMs = this.deps.clock.now().getTime() + wait * 1000;
+    return wait;
   }
 
   private tag(base: string): { source: string; family: string; base: string } {
     return { source: this.source, family: this.family, base };
   }
 
-  private parse(base: string, coinId: string, text: string): ProviderObservation {
-    const malformed = (why: string): ProviderObservation => ({
-      kind: "error",
-      ...this.tag(base),
-      detail: `malformed CoinGecko response: ${why}`,
-    });
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      return malformed("not JSON");
-    }
+  private malformed(base: string, why: string): ProviderObservation {
+    return { kind: "error", ...this.tag(base), detail: `malformed CoinGecko response: ${why}` };
+  }
+
+  private parse(base: string, coinId: string, body: unknown): ProviderObservation {
+    const malformed = (why: string): ProviderObservation => this.malformed(base, why);
     const entry = (body as Record<string, unknown> | null)?.[coinId] as Record<string, unknown> | undefined;
     if (!entry || typeof entry !== "object") return malformed(`no entry for ${coinId}`);
     const usd = entry.usd;
@@ -90,6 +142,15 @@ export class CoingeckoProvider implements PriceProvider {
     }
     return { kind: "price", ...this.tag(base), priceE18, observedAt };
   }
+}
+
+/** `Retry-After` as seconds: a delta in seconds or an HTTP date; undefined when absent or unreadable. */
+function retryAfterSeconds(header: string | null, now: Date): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const at = Date.parse(trimmed);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now.getTime()) / 1000));
 }
 
 function redact(text: string, secret: string | undefined): string {

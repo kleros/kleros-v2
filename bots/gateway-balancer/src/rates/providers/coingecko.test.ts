@@ -28,7 +28,7 @@ function fixtureResponse(url: URL): Response {
 
 function provider(
   fetch: typeof globalThis.fetch,
-  options: { apiKeyEnv?: string; env?: NodeJS.ProcessEnv; logger?: FakeLogger } = {}
+  options: { apiKeyEnv?: string; env?: NodeJS.ProcessEnv; logger?: FakeLogger; clock?: FakeClock } = {}
 ) {
   const config = ratesConfigSchema.parse({
     providers: [{ id: "coingecko", ...(options.apiKeyEnv ? { apiKeyEnv: options.apiKeyEnv } : {}) }],
@@ -36,7 +36,7 @@ function provider(
   if (config.id !== "coingecko") throw new Error("unexpected provider");
   return new CoingeckoProvider("coingecko", config, 3600, {
     fetch,
-    clock: new FakeClock(RECORDED_NOW),
+    clock: options.clock ?? new FakeClock(RECORDED_NOW),
     logger: options.logger ?? new FakeLogger(),
     env: options.env ?? {},
   });
@@ -59,10 +59,10 @@ describe("CoingeckoProvider", () => {
     expect(usdc.kind === "price" && usdc.observedAt).toEqual(new Date(1791314550 * 1000));
     const url = new URL(calls[0]!.url);
     expect(url.origin + url.pathname).toBe("https://api.coingecko.com/api/v3/simple/price");
-    expect(url.searchParams.get("ids")).toBe("ethereum");
+    expect(url.searchParams.get("ids")).toBe("ethereum,usd-coin");
     expect(url.searchParams.get("vs_currencies")).toBe("usd");
     expect(url.searchParams.get("include_last_updated_at")).toBe("true");
-    expect(new URL(calls[1]!.url).searchParams.get("ids")).toBe("usd-coin");
+    expect(calls).toHaveLength(1); // both coins came from the one request
   });
 
   it("reports an old last_updated_at as stale", async () => {
@@ -78,7 +78,132 @@ describe("CoingeckoProvider", () => {
       source: "coingecko",
       base: "ETH",
       family: "coingecko",
-      detail: "HTTP 429 from CoinGecko",
+      detail: "HTTP 429 from CoinGecko: next request in 60s",
+    });
+  });
+
+  describe("rate limits", () => {
+    it("serves every coin from one request for cacheSeconds, then asks again", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      const cg = provider(stubFetch(fixtureResponse, calls), { clock });
+      for (const base of ["ETH", "USDC", "ETH", "USDC"]) expect((await cg.observe(base)).kind).toBe("price");
+      clock.advance(59_000);
+      expect((await cg.observe("ETH")).kind).toBe("price");
+      expect(calls).toHaveLength(1);
+      clock.advance(1_000);
+      expect((await cg.observe("USDC")).kind).toBe("price");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("shares one in-flight request between concurrent callers", async () => {
+      const calls: Call[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const cg = provider(
+        stubFetch(async (url) => {
+          await gate;
+          return fixtureResponse(url);
+        }, calls)
+      );
+      const pending = Promise.all([cg.observe("ETH"), cg.observe("USDC"), cg.observe("ETH")]);
+      release();
+      expect((await pending).map((o) => o.kind)).toEqual(["price", "price", "price"]);
+      expect(calls).toHaveLength(1);
+    });
+
+    it("backs off after a 429: nothing is sent until the quiet period ends, doubling up to the maximum", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      const cg = provider(
+        stubFetch(() => new Response("rate limited", { status: 429 }), calls),
+        { clock }
+      );
+      const detail = async (base = "ETH") => {
+        const o = await cg.observe(base);
+        return o.kind === "error" ? o.detail : o.kind;
+      };
+      expect(await detail()).toBe("HTTP 429 from CoinGecko: next request in 60s");
+      clock.advance(30_000);
+      expect(await detail("USDC")).toBe("CoinGecko rate-limited: next request in 30s");
+      expect(calls).toHaveLength(1);
+      const waits: string[] = [];
+      for (const seconds of [60, 120, 240, 480, 600, 600]) {
+        clock.advance(seconds * 1000);
+        waits.push(await detail());
+      }
+      expect(waits).toEqual([
+        "HTTP 429 from CoinGecko: next request in 120s",
+        "HTTP 429 from CoinGecko: next request in 240s",
+        "HTTP 429 from CoinGecko: next request in 480s",
+        "HTTP 429 from CoinGecko: next request in 600s",
+        "HTTP 429 from CoinGecko: next request in 600s",
+        "HTTP 429 from CoinGecko: next request in 600s",
+      ]);
+      expect(calls).toHaveLength(7);
+    });
+
+    it("honours Retry-After, in seconds or as an HTTP date", async () => {
+      const clock = new FakeClock(RECORDED_NOW);
+      const inSeconds = provider(
+        stubFetch(() => new Response("", { status: 429, headers: { "retry-after": "90" } })),
+        { clock }
+      );
+      const first = await inSeconds.observe("ETH");
+      expect(first.kind === "error" && first.detail).toBe("HTTP 429 from CoinGecko: next request in 90s");
+      const date = new Date(RECORDED_NOW.getTime() + 45_000).toUTCString();
+      const asDate = provider(
+        stubFetch(() => new Response("", { status: 503, headers: { "retry-after": date } })),
+        {
+          clock,
+        }
+      );
+      const second = await asDate.observe("ETH");
+      expect(second.kind === "error" && second.detail).toBe("HTTP 503 from CoinGecko: next request in 45s");
+    });
+
+    it("serves the last response during a back-off while it is fresh, then reports it stale", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      let limited = false;
+      const cg = provider(
+        stubFetch((url) => (limited ? new Response("", { status: 429 }) : fixtureResponse(url)), calls),
+        { clock }
+      );
+      expect((await cg.observe("ETH")).kind).toBe("price");
+      limited = true;
+      clock.advance(61_000);
+      const during = await cg.observe("ETH");
+      expect(during).toMatchObject({ kind: "price", priceE18: 2685_050_000_000_000_000_000n });
+      expect(calls).toHaveLength(2);
+      clock.advance(3_600_000); // past the 3600 s freshness of the recorded last_updated_at
+      expect((await cg.observe("ETH")).kind).toBe("stale");
+    });
+
+    it("resets the back-off after a success", async () => {
+      const calls: Call[] = [];
+      const clock = new FakeClock(RECORDED_NOW);
+      let limited = true;
+      const cg = provider(
+        stubFetch((url) => (limited ? new Response("", { status: 429 }) : fixtureResponse(url)), calls),
+        { clock }
+      );
+      await cg.observe("ETH"); // 429: quiet for 60 s
+      clock.advance(60_000);
+      await cg.observe("ETH"); // 429: quiet for 120 s
+      clock.advance(120_000);
+      limited = false;
+      expect((await cg.observe("ETH")).kind).toBe("price"); // success resets the back-off
+      limited = true;
+      clock.advance(60_000);
+      expect((await cg.observe("ETH")).kind).toBe("price"); // 429, cached response served; quiet for 60 s, not 240 s
+      expect(calls).toHaveLength(4);
+      clock.advance(59_000);
+      await cg.observe("ETH");
+      expect(calls).toHaveLength(4);
+      clock.advance(1_000);
+      await cg.observe("ETH");
+      expect(calls).toHaveLength(5);
     });
   });
 
