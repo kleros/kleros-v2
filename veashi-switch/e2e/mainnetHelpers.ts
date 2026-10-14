@@ -30,7 +30,10 @@ export async function expectNoLocalWords(page: Page, label: string) {
   expect(text, `${label} shows ${LOCAL_WORDS}`).not.toMatch(LOCAL_WORDS);
 }
 
-const RPC_HOSTS = new Set(["mainnet.base.org", "arb1.arbitrum.io"]);
+// Base's log queries go to Tenderly (MAINNET_BASE_LOGS): mainnet.base.org refuses eth_getLogs with HTTP 429, as it does live.
+const BASE_LOGS_HOST = "base.gateway.tenderly.co";
+const BASE_LOGS_METHODS = new Set(["eth_getLogs", "eth_blockNumber", "eth_chainId"]);
+const RPC_HOSTS = new Set(["mainnet.base.org", "arb1.arbitrum.io", BASE_LOGS_HOST]);
 
 export interface Mainnet {
   world: MainnetWorld;
@@ -40,8 +43,8 @@ export interface Mainnet {
   external: string[];
   /** Requests for the other build's config file. */
   devnetJson: string[];
-  /** The JSON-RPC methods the page called, per chain. */
-  rpc: { foreign: string[]; home: string[] };
+  /** The JSON-RPC methods the page called, per chain, and on Base's log RPC. */
+  rpc: { foreign: string[]; home: string[]; baseLogs: string[] };
 }
 
 /**
@@ -55,7 +58,13 @@ export async function serveMainnet(page: Page, config: unknown | null): Promise<
     foreign: env.deployBlock.foreign + 25_000n,
     home: env.deployBlock.home + 25_000n,
   });
-  const state: Mainnet = { world, escaped: [], external: [], devnetJson: [], rpc: { foreign: [], home: [] } };
+  const state: Mainnet = {
+    world,
+    escaped: [],
+    external: [],
+    devnetJson: [],
+    rpc: { foreign: [], home: [], baseLogs: [] },
+  };
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === "127.0.0.1") {
@@ -74,9 +83,22 @@ export async function serveMainnet(page: Page, config: unknown | null): Promise<
     };
     if (RPC_HOSTS.has(url.hostname)) {
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-      const chain = url.hostname === "mainnet.base.org" ? "foreign" : "home";
+      const logs = url.hostname === BASE_LOGS_HOST;
+      const chain = url.hostname === "arb1.arbitrum.io" ? "home" : "foreign";
       const body = route.request().postDataJSON();
-      for (const call of Array.isArray(body) ? body : [body]) state.rpc[chain].push(call.method);
+      const calls: { method: string }[] = Array.isArray(body) ? body : [body];
+      for (const call of calls) state.rpc[logs ? "baseLogs" : chain].push(call.method);
+      const refused = logs
+        ? calls.some((c) => !BASE_LOGS_METHODS.has(c.method))
+        : chain === "foreign" && calls.some((c) => c.method === "eth_getLogs");
+      if (refused) {
+        return route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          headers: cors,
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32011, message: "request limit reached" } }),
+        });
+      }
       return route.fulfill({
         status: 200,
         contentType: "application/json",

@@ -92,6 +92,13 @@ export const MAINNET_CHAINS = {
   home: { chainId: 42161, name: "Arbitrum One", rpcUrl: "https://arb1.arbitrum.io/rpc" },
 } as const;
 
+/**
+ * Base's public RPC refuses `eth_getLogs` (HTTP 429 "request limit reached", since its lower limits of 2026-10-08), so
+ * the Base log queries alone go to Tenderly's public gateway, which serves logs from any block in ranges of at most
+ * 1,000 blocks. Every other Base read (calls, receipts, blocks, the quote) stays on `MAINNET_CHAINS.foreign.rpcUrl`.
+ */
+export const MAINNET_BASE_LOGS = { rpcUrl: "https://base.gateway.tenderly.co", chunk: 1_000n } as const;
+
 /** The Base USDC the mainnet configuration must carry (circle's native USDC on Base). */
 export const BASE_USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 

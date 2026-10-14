@@ -62,6 +62,12 @@ What the mainnet mode does:
   request page when an address or deploy block is missing, a chain id is wrong, an RPC URL is off the allowlist
   (`https://mainnet.base.org` for Base, `https://arb1.arbitrum.io/rpc` for Arbitrum One, each tied to its chain) or
   `testWallet` is true. There is no test wallet and no mock connector in this mode.
+- **Base logs.** Since Base lowered the limits of its free endpoint (2026-10-08), `mainnet.base.org` answers every
+  `eth_getLogs` with HTTP 429 "request limit reached". The Base log queries alone therefore go to Tenderly's public
+  gateway, `https://base.gateway.tenderly.co` (hard-coded as `MAINNET_BASE_LOGS` in `src/data/env.ts`, not in
+  `mainnet.json`), which serves logs from any block in ranges of at most 1,000 blocks. Every other Base read (calls,
+  receipts, blocks, the quote) stays on `mainnet.base.org`. publicnode was not usable: it refuses receipts and logs
+  older than about 10,000 blocks without a token.
 - **Payment.** ETH, or USDC: the app approves the Lightbulb for exactly the quoted cost (never more, never unbounded),
   then calls `requestSwitchWithToken`, which pulls exactly the cost. If the cost rises after the approval (the keeper
   moved the rate), send turns off and a new exact approval is offered. Send also stays off while a quote is stale.
@@ -72,29 +78,30 @@ What the mainnet mode does:
 - **Delivery.** The app runs no relayer. The external Hashi executor delivers messages once enough oracles stored their
   hashes; Track says when a leg's hashes are stored but not executed yet.
 - **Oracles** are named by id: 0 CCIP, 1 LayerZero, 2 Axelar (the deployed reporters have no `name()`).
-- Transaction hashes link to Basescan and Arbiscan. The app polls no faster than every 4 s.
+- Transaction hashes link to Basescan and Arbiscan. The app polls no faster than every 4 s and never retries a failed
+  read on its own (viem's automatic retries are off): the next poll or a Retry button is the retry.
 
 ### Public RPC throttling (HTTP 429)
 
-The two allowlisted public RPCs throttle `eth_getLogs` and bursts of calls. **HTTP 429 from them is a known limit of
-this test**, not an application bug: the Track page may stall, show "could not read this request" or errors while the RPC
-cools down, and a retry a little later works. Using a private RPC (Alchemy, Infura, ...) requires changing the parser's
-allowlist in code (`MAINNET_CHAINS` in `src/data/env.ts`): this app neither widens the allowlist nor takes credentials.
+The public RPCs throttle `eth_getLogs` and bursts of calls. **HTTP 429 from them is a known limit of this test**, not an
+application bug: the Track page may stall, show "could not read this request" or errors while the RPC cools down, and a
+retry a little later works. Using a private RPC (Alchemy, Infura, ...) requires changing the parser's allowlist in code
+(`MAINNET_CHAINS` in `src/data/env.ts`): this app neither widens the allowlist nor takes credentials.
 
 How the app keeps the load down: every log query starts at the deployment block of its chain (never block 0), walks
-ranges of at most 10,000 blocks and is incremental: a query caches its matches and the last block scanned, and a later
-call asks only for the blocks added since. The cache lives **in memory only**, so a reload scans again from the
-deployment block. That costs one `eth_getLogs` per 10,000 blocks per log query:
+ranges of at most 10,000 blocks (1,000 on Base's log RPC) and is incremental: a query caches its matches and the last
+block scanned, and a later call asks only for the blocks added since. The cache lives **in memory only**, so a reload
+scans again from the deployment block. That costs one `eth_getLogs` per range per log query:
 
 | Chain        | Blocks per day | `eth_getLogs` per log query, per day since the deployment |
 | ------------ | -------------- | --------------------------------------------------------- |
 | Arbitrum One | about 345,600  | about 35                                                  |
-| Base         | about 43,200   | about 5                                                   |
+| Base         | about 43,200   | about 44 (1,000-block ranges on Tenderly)                 |
 
 A Track page opened _d_ days after the deployment therefore sends about 35·_d_ calls per Arbitrum log query (and about
-5·_d_ per Base one) on first load, and again on every reload, for each of the several queries a request needs. A few days
-into the test this reaches the public RPCs' limits. **Keep one Track tab open instead of reloading it** (the page
-keeps polling and only requests new blocks), and wait a minute after a 429 before retrying.
+44·_d_ per Base one, about 0.45 s each) on first load, and again on every reload, for each of the several queries a
+request needs. A few days into the test this reaches the public RPCs' limits. **Keep one Track tab open instead of
+reloading it** (the page keeps polling and only requests new blocks), and wait a minute after a 429 before retrying.
 
 ## Tests and checks
 
@@ -107,5 +114,6 @@ yarn workspace @kleros/veashi-switch playwright test # devnet project and mainne
 ```
 
 No check reaches a public RPC or API: unit tests inject the transport, and the mainnet Playwright project serves
-`/mainnet.json` from `e2e/fixtures/`, answers the two RPC hosts with hand-built JSON-RPC responses (built from the ABIs
-and the recorded deploy fixture in `scripts/fixtures/deployments/`) and fails if any request leaves the page.
+`/mainnet.json` from `e2e/fixtures/`, answers the three RPC hosts with hand-built JSON-RPC responses (built from the
+ABIs and the recorded deploy fixture in `scripts/fixtures/deployments/`; `mainnet.base.org` refuses `eth_getLogs` with
+HTTP 429, as it does live) and fails if any request leaves the page.

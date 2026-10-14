@@ -28,7 +28,7 @@ import {
   yahoAbi,
   yaruAbi,
 } from "./abi";
-import type { ParsedDevnetEnv, ParsedEnv, ParsedMainnetEnv } from "./env";
+import { MAINNET_BASE_LOGS, type ParsedDevnetEnv, type ParsedEnv, type ParsedMainnetEnv } from "./env";
 import {
   CANCELLED_BEFORE_SENDING,
   describeError,
@@ -64,6 +64,22 @@ const POLL_MS = 250; // receipts on the local anvil chains (viem defaults to 4 s
 /** Public RPCs throttle: the mainnet app polls no faster than every 4 s (receipts) and 5 s (a request's progress). */
 export const MAINNET_POLL_MS = 4000;
 export const MAINNET_WATCH_INTERVAL_MS = 5000;
+
+/** A public RPC that answers 429 is not asked again at once: the poll and the Retry buttons are the retries. */
+export const mainnetHttp = (url: string): Transport => http(url, { retryCount: 0 });
+
+/** How many polls a just-mined request waits for the Base log node, which may be a block behind the receipt's node. */
+export const MAINNET_READ_BACK_TRIES = 3;
+
+/** The first non-null `read()`, trying again after `waitMs` up to `tries` more times; null if it never appears. */
+export async function readBack<T>(read: () => Promise<T | null>, tries: number, waitMs: number): Promise<T | null> {
+  let value = await read();
+  for (let i = 0; value === null && i < tries; i++) {
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    value = await read();
+  }
+  return value;
+}
 
 /** The deployed reporters have no `name()`: the oracles of the Veashi deployment by id (0 CCIP, 1 LayerZero, 2 Axelar). */
 export const MAINNET_ORACLE_NAMES = ["CCIP", "LayerZero", "Axelar"] as const;
@@ -274,8 +290,9 @@ export async function runApprove(deps: ApproveDeps, amount: bigint, selection: O
 }
 
 export interface ChainSwitchOptions {
-  /** Replaces the HTTP transport of a chain (the unit tests inject a recorded one); never set by the app. */
-  transport?: (chain: "foreign" | "home") => Transport;
+  /** Replaces the HTTP transport of a chain, or of Base's log queries (`use` "logs"; the unit tests inject recorded
+   * ones); never set by the app. */
+  transport?: (chain: "foreign" | "home", use?: "logs") => Transport;
   /** viem's block-number cache (ms) for a test that moves the chain head between two reads; the app keeps the default. */
   cacheTime?: number;
 }
@@ -287,7 +304,8 @@ export function createChainSwitchData(env: ParsedEnv, config: Config, options: C
   const chains = chainsOf(env);
   const pollingInterval = mainnet ? MAINNET_POLL_MS : POLL_MS;
   const watchInterval = mainnet ? MAINNET_WATCH_INTERVAL_MS : WATCH_INTERVAL_MS;
-  const transportOf = (key: "foreign" | "home") => options.transport?.(key) ?? http(env[key].rpcUrl);
+  const transportOf = (key: "foreign" | "home") =>
+    options.transport?.(key) ?? (mainnet ? mainnetHttp(env[key].rpcUrl) : http(env[key].rpcUrl));
   const foreign = createPublicClient({
     chain: chains.foreign,
     transport: transportOf("foreign"),
@@ -301,9 +319,18 @@ export function createChainSwitchData(env: ParsedEnv, config: Config, options: C
     cacheTime: options.cacheTime,
   }) as PublicClient;
   // Mainnet: every log query starts at the deployment block, in bounded ranges, incrementally. The devnet has no limit.
+  // Base's logs come from their own node (MAINNET_BASE_LOGS), which reads its head afresh on every scan: the receipts
+  // come from the other node, and a cached head could end a scan before a block that node already returned.
+  const baseLogs = (): PublicClient =>
+    createPublicClient({
+      chain: chains.foreign,
+      transport: options.transport?.("foreign", "logs") ?? mainnetHttp(MAINNET_BASE_LOGS.rpcUrl),
+      pollingInterval,
+      cacheTime: 0,
+    }) as PublicClient;
   const scanners: Record<"foreign" | "home", LogScanner | null> = mainnet
     ? {
-        foreign: createLogScanner(foreign, (env as ParsedMainnetEnv).deployBlock.foreign),
+        foreign: createLogScanner(baseLogs(), (env as ParsedMainnetEnv).deployBlock.foreign, MAINNET_BASE_LOGS.chunk),
         home: createLogScanner(home, (env as ParsedMainnetEnv).deployBlock.home),
       }
     : { foreign: null, home: null };
@@ -739,7 +766,8 @@ export function createChainSwitchData(env: ParsedEnv, config: Config, options: C
       const requested = parseEventLogs({ abi: lightbulbAbi, logs: receipt.logs, eventName: "LightbulbRequested" })[0];
       if (!requested)
         throw new SwitchError("The request was mined but the Lightbulb emitted no LightbulbRequested event.");
-      const built = await request(requested.args._disputeID);
+      const id = requested.args._disputeID;
+      const built = await readBack(() => request(id), mainnet ? MAINNET_READ_BACK_TRIES : 0, pollingInterval);
       if (!built) throw new SwitchError("The request was mined but cannot be read back from the devnet.");
       return projectTo(built, "submitted");
     } catch (error) {

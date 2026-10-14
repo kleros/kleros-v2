@@ -1,5 +1,7 @@
 // The mainnet SwitchData against hand-built JSON-RPC chains (src/data/fakeRpc.ts): nothing leaves the process.
-import { formatEther, type Address, type Hex } from "viem";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createPublicClient, custom, formatEther, type Address, type Hex, type Transport } from "viem";
 import { arbitrum, base } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -8,7 +10,10 @@ import {
   explorerTxUrl,
   MAINNET_ORACLE_NAMES,
   MAINNET_POLL_MS,
+  MAINNET_READ_BACK_TRIES,
   MAINNET_WATCH_INTERVAL_MS,
+  mainnetHttp,
+  readBack,
   runApprove,
   runMainnetRule,
   type ApproveDeps,
@@ -25,6 +30,7 @@ import {
   reporterOf,
   toUsdc,
 } from "./fakeMainnet";
+import { MAINNET_BASE_LOGS } from "./env";
 import { createWagmiConfig } from "./index";
 import { amountPaid } from "./quote";
 import { mainnetEnv } from "./testingMainnet";
@@ -222,6 +228,79 @@ describe("mainnet log queries", () => {
     expect(rangesOf(world.foreign).every((r) => r.from >= env.deployBlock.foreign && r.to - r.from + 1n <= CHUNK)).toBe(
       true
     );
+  });
+
+  it("Base's eth_getLogs go to Tenderly in ranges of at most 1,000 blocks; every other Base read stays on mainnet.base.org", async () => {
+    expect(MAINNET_BASE_LOGS).toEqual({ rpcUrl: "https://base.gateway.tenderly.co", chunk: 1_000n });
+    const world = createMainnetWorld(env, heads);
+    const via: { chain: "foreign" | "home"; use: "logs" | "reads"; method: string }[] = [];
+    const tagged = (chain: "foreign" | "home", use: "logs" | "reads"): Transport =>
+      custom({
+        request: ({ method, params }) => {
+          via.push({ chain, use, method });
+          return world[chain].transport()({ retryCount: 0 }).request({ method, params });
+        },
+      });
+    const data = createChainSwitchData(env, createWagmiConfig(env), {
+      transport: (chain, use) => tagged(chain, use ?? "reads"),
+      cacheTime: 0,
+    });
+    addRequest(world, request);
+    expect((await data.request(5n))?.disputeId).toBe(5n);
+
+    const baseLogs = via.filter((v) => v.chain === "foreign" && v.method === "eth_getLogs");
+    expect(baseLogs.length).toBeGreaterThan(0);
+    expect(baseLogs.every((v) => v.use === "logs")).toBe(true);
+    expect(
+      via.filter((v) => v.use === "logs").every((v) => ["eth_getLogs", "eth_blockNumber"].includes(v.method))
+    ).toBe(true);
+    expect(
+      via.some((v) => v.chain === "foreign" && v.use === "reads" && v.method === "eth_getTransactionReceipt")
+    ).toBe(true);
+    // 25,001 blocks from Base's deploy block to the head: 26 ranges of at most 1,000 blocks
+    const base = rangesOf(world.foreign);
+    expect(base).toHaveLength(26);
+    for (const r of base) expect(r.to - r.from + 1n).toBeLessThanOrEqual(1_000n);
+    expect(base[0].from).toBe(env.deployBlock.foreign);
+    // Arbitrum keeps its own RPC and 10,000-block ranges
+    expect(via.filter((v) => v.chain === "home").every((v) => v.use === "reads")).toBe(true);
+    expect(rangesOf(world.home).some((r) => r.to - r.from + 1n === CHUNK)).toBe(true);
+  });
+
+  it("a public RPC that answers 429 is asked once per read: no automatic retries on mainnet", async () => {
+    const bodies: string[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        bodies.push(body.replace(/"id":\d+,?/, ""));
+        res.writeHead(429, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32011, message: "request limit reached" } }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const local = { ...env, foreign: { ...env.foreign, rpcUrl: url }, home: { ...env.home, rpcUrl: url } };
+      const data = createChainSwitchData(local, createWagmiConfig(env));
+      await expect(data.quote(null, "native")).rejects.toThrow();
+      await expect(data.ruling!.ruler()).rejects.toThrow();
+      // the Base log client is built on the same transport
+      await expect(createPublicClient({ transport: mainnetHttp(url) }).getBlockNumber()).rejects.toThrow();
+      expect(bodies.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(bodies).size).toBe(bodies.length);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("a just-mined request is read back once the Base log node catches up, after a few polls at most", async () => {
+    let calls = 0;
+    expect(await readBack(async () => (++calls >= 3 ? "found" : null), MAINNET_READ_BACK_TRIES, 1)).toBe("found");
+    expect(calls).toBe(3);
+    let never = 0;
+    expect(await readBack(async () => (never++, null), MAINNET_READ_BACK_TRIES, 1)).toBeNull();
+    expect(never).toBe(MAINNET_READ_BACK_TRIES + 1);
   });
 
   it("requests(owner) scans from the deploy block too, and never `fromBlock: 0`", async () => {

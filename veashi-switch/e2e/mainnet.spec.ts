@@ -59,6 +59,9 @@ test("[scenario:mainnet-shell] the route reads Base to Arbitrum One, no local-de
   await expectMainnetText(page, "Track");
 
   expect(m.rpc.foreign.length).toBeGreaterThan(0);
+  // Base's logs come from its log RPC only: mainnet.base.org refuses eth_getLogs
+  expect(m.rpc.baseLogs).toContain("eth_getLogs");
+  expect(m.rpc.foreign).not.toContain("eth_getLogs");
   expectNothingLeft(m, "mainnet-shell");
 });
 
