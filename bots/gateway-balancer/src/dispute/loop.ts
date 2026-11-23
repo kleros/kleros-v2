@@ -1,6 +1,7 @@
-import type { PairConfig } from "../config/schema";
+import type { PairConfig, ReporterRoute } from "../config/schema";
 import {
   DISPUTE_STAGES,
+  type Address,
   type DisputeAction,
   type DisputeRecord,
   type DisputeUpdate,
@@ -49,16 +50,16 @@ import {
 } from "./stage";
 
 /**
- * The dispute lane of one pair (SPEC S7: R1-R6, R8, R10-R12). Two loops share it:
+ * The dispute lane of one pair (SPEC S7, S9: R1-R8, R10-R12). Two loops share it:
  *
  * - `dispute:<pair>:foreign`, on the foreign chain: the foreign-ID probe (`disputeIDtoHash` from 1, no gaps, read at
  *   a confirmed block) records a row per dispute; it follows `relayed`, the ruling, `executed` and the refund, resets a
- *   row whose ID now holds another dispute (a reorg), and services `executeRuling`;
+ *   row whose ID now holds another dispute (a reorg), and services `executeRuling` (a ruling, or a creation failure);
  * - `dispute:<pair>:home`, on the home chain: the `DisputeReceived` scan stores each dispute's delivered message
  *   (exact bytes and log locator, never redacted); it follows `receivedAt`, `created` and `creationFailed`, services
- *   `createReceivedDispute`, and marks a dispute `failure-due` once its creation timeout passed on chain time.
- *
- * `sendCreationFailure` is never sent in this run: a read-only simulation of it only tells the chain's time.
+ *   `createReceivedDispute`, marks a dispute `failure-due` once its creation timeout passed on chain time, and sends
+ *   `sendCreationFailure` by R7 only (`tryFailure`): a final create attempt past the deadline whose revert qualifies,
+ *   then guards a-d, the version gate read again, and the pre-simulation.
  *
  * Every call is read, then pre-simulated from the bot's EOA (`ChainClient.estimateGas`, which records nothing), then
  * checked against the soft gas cap, and only then submitted, as one operation per attempt whose key carries the
@@ -81,8 +82,47 @@ const FUNCTION_NAMES = {
 
 /** Rechecks (the state and an outcome disagree) of one call before the lane backs off and warns instead. */
 export const MAX_RECHECKS = 5;
-/** The waiting-for-funds critical past the deadline is raised again after this long while it lasts (R7, D-B). */
+/**
+ * The waiting-for-funds critical past the deadline (R7, D-B), and the critical for creation failures a guard holds
+ * (S9 d), are raised again after this long while they last.
+ */
 export const WAITING_FUNDS_REMINDER_MS = 86_400_000;
+/** The row's `lastClass` while R7's guard `a`-`d` holds its creation failure back. */
+export const failureGuardClass = (guard: FailureGuard) => `failure-guard-${guard}`;
+/** R7's guards before a creation failure (a: no create in flight; b: oracles; c: reporter routes; d: relayed). */
+export type FailureGuard = "a" | "b" | "c" | "d";
+/** The row's `lastClass` when a create is not submitted because a creation failure operation is in flight (R6). */
+export const FAILURE_IN_FLIGHT = "failure-in-flight";
+/** Refusals before signing that back off `backoff.initialMs` and warn once per dispute and call (S9 c). */
+const REFUSAL_CLASSES: readonly string[] = ["aborted", "gas-reserve"];
+/**
+ * What the lane does with a create outcome that never qualifies for the failure (R7): retry in some form. Past the
+ * deadline, on a dispute not waiting for funds, each raises one critical per dispute.
+ */
+const NEVER_QUALIFY_ACTIONS: readonly string[] = [
+  "skip",
+  "wait",
+  "retry",
+  "refused",
+  "recheck",
+  "refetch",
+  "backoff",
+  "delay",
+];
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+/** What the operator can do about each guard that holds a creation failure back (R7). */
+const GUARD_ACTIONS: Readonly<Record<FailureGuard, string>> = {
+  a:
+    "Check the dispute's createReceivedDispute operation (close-operation once its transaction is settled); the " +
+    "failure is sent only while no create is in flight.",
+  b:
+    "Give the muted oracles a home reporter (setOracleReporter), or list a light-client oracle in " +
+    "dispute.pairs.<pair>.creationFailure.lightClientOracles; anyone can still create the dispute.",
+  c:
+    "Fix the reporter routes' funding (the reporter lane's notifications say why); the failure goes once they " +
+    "are ready.",
+  d: "Compare the foreign RPC with an explorer: the ForeignGateway must show the dispute relayed.",
+};
 /** Capped lists in the observations. */
 const LIST_CAP = 20;
 const UNKNOWN_CAP = 50;
@@ -133,6 +173,18 @@ interface WaitingEntry {
   pastDeadline: boolean;
 }
 
+/**
+ * A dispute past its creation timeout, outside `waiting-funds`, whose creation failure the bot does not send now
+ * (R7): a guard holds it (`guard`), or its last final create attempt never qualifies (`guard` null).
+ */
+interface HeldEntry {
+  since: string;
+  guard: FailureGuard | null;
+  reason: string;
+  /** What was notified for it, once each: `guard-<a..d>`, `never-qualifies`. */
+  notified: string[];
+}
+
 /** The home loop's memory, kept in its `dispute:<pair>:home` observation across ticks and restarts. */
 interface HomeMemory {
   /** Rows the create left waiting for funds (D-B), by foreign ID: the demand the refill reads (R9). */
@@ -145,6 +197,10 @@ interface HomeMemory {
    */
   unknown: { count: number; recent: Array<{ hash: Hex; blockNumber: bigint }> };
   lastScan: { fromBlock: bigint; toBlock: bigint } | null;
+  /** R7, S9 d: disputes past their deadline whose creation failure is held, by foreign ID. */
+  held: Record<string, HeldEntry>;
+  /** When the critical for creation failures a guard holds was last raised (daily while one lasts). */
+  heldAlertAt: string | null;
 }
 
 /** What a settle needs besides the outcome: the home loop's memory and whether the create is past its deadline. */
@@ -157,6 +213,10 @@ export interface DisputeLaneDeps {
   pair: PairConfig;
   config: PairDisputeConfig;
   supportedVersions: readonly string[];
+  /** How long a supported version answer holds before the gate is read again (`dispute.versionRecheckMs`). */
+  versionRecheckMs: number;
+  /** The topology's reporter routes of this pair on its home chain: R7 guard c reads their observations. */
+  homeRoutes: readonly ReporterRoute[];
   home: HomeDisputeGateway;
   foreign: ForeignDisputeGateway;
   homeChain: ChainClient;
@@ -179,6 +239,8 @@ class Work {
   readonly notes: string[] = [];
   rows = 0;
   failedRows = 0;
+  /** Set when the version gate, read again before a failure submit, says to do nothing more for the pair this tick. */
+  halted = false;
 
   result(leg: "home" | "foreign"): TickResult {
     const tail = [...this.notes, ...this.errors].join("; ");
@@ -195,6 +257,16 @@ class Work {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const sameHash = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 const toJson = (value: unknown) => value as JsonValue;
+/**
+ * Whether the row's last outcome was one of `classes` for this same call: `lastClass` is one field for the row's three
+ * calls, and `lastError` (the classifier's detail) starts with the call's name. A warning "once per transition" (a
+ * refusal, S9 c; an over-cap skip, R5) is per dispute and call this way, so one call's state never silences another's.
+ */
+const lastOutcomeOf = (row: DisputeRecord, action: DisputeAction, classes: readonly string[]) =>
+  classes.includes(row.lastClass ?? "") && (row.lastError ?? "").startsWith(`${FUNCTION_NAMES[action]}: `);
+/** A row R7's guard b parked: its creation failure could not verify. The lane re-reads it every `recheckMs`. */
+const failureParked = (row: Pick<DisputeRecord, "stage" | "parkedReason">) =>
+  row.stage === "parked" && parkedAction(row) === "failure";
 
 function homeFacts(
   received: HomeReceivedDispute
@@ -239,6 +311,8 @@ export class DisputeLane {
   readonly homeLoop: Loop;
   readonly foreignLoop: Loop;
   private gateResult: GatewayVersionGate | null = null;
+  /** The bot clock time of the last read of the gate that gave `gateResult` (S9 b). */
+  private gateReadAt: number | null = null;
   /** Consecutive rechecks per call and dispute (`<action>:<foreignId>`); in memory, so a restart starts them over. */
   private readonly rechecks = new Map<string, number>();
   /** Where each loop's round-robin over its due rows resumes. */
@@ -284,6 +358,7 @@ export class DisputeLane {
     const memory = await this.homeMemory();
     this.creationTimeout = null;
     await this.sweepOperations("create", work);
+    await this.sweepOperations("failure", work);
     try {
       await this.recoverUnknown(memory, work);
       await this.scanLogs(memory, work);
@@ -292,7 +367,7 @@ export class DisputeLane {
       this.ports.logger.warn("dispute log scan failed", { pairId: this.pairId, error });
     }
     for (const row of await this.dueRows("home")) {
-      if (ctx?.signal.aborted) break;
+      if (ctx?.signal.aborted || work.halted) break;
       work.rows += 1;
       try {
         await this.serviceHome(row, memory, work);
@@ -304,8 +379,13 @@ export class DisputeLane {
     }
     await this.pruneWaiting(memory);
     await this.notifyWaiting(memory);
+    await this.pruneHeld(memory);
+    await this.notifyHeld(memory);
     await this.ports.journal.recordObservation(this.homeKey, toJson(memory), this.now());
     await this.publishSummary(memory);
+    // The gate read again before a creation failure may have turned the lane off this tick.
+    const after = this.gateResult as GatewayVersionGate | null;
+    if (after?.status === "unsupported") return { status: "suspended", summary: `dispute lane off: ${after.detail}` };
     return work.result("home");
   }
 
@@ -337,14 +417,21 @@ export class DisputeLane {
   }
 
   /**
-   * R2: both gateways' `version()` in `supportedGatewayVersions`, read once per process. An unreadable answer is read
-   * again next tick and changes nothing; an unsupported one turns the pair's lane off, with one critical.
+   * R2: both gateways' `version()` in `supportedGatewayVersions`. A supported answer holds for `versionRecheckMs` (bot
+   * clock), then both are read again (S9 b); `fresh` reads them now (before every `sendCreationFailure` submit). An
+   * unreadable answer changes nothing and is read again next time: the caller does nothing more for the pair this
+   * tick. An unsupported one turns the pair's lane off for the rest of the process, with one critical.
    */
-  private async gate(): Promise<GatewayVersionGate> {
-    if (this.gateResult) return this.gateResult;
+  private async gate(fresh = false): Promise<GatewayVersionGate> {
+    const cached = this.gateResult;
+    if (cached?.status === "unsupported") return cached;
+    const nowMs = this.now().getTime();
+    const recent = this.gateReadAt !== null && nowMs - this.gateReadAt < this.deps.versionRecheckMs;
+    if (cached && recent && !fresh) return cached;
     const result = await checkGatewayVersions(this.deps.home, this.deps.foreign, this.deps.supportedVersions);
     if (result.status === "unreadable") return result;
     this.gateResult = result;
+    this.gateReadAt = nowMs;
     if (result.status === "unsupported") {
       const prior = (await this.observation(this.summaryKey)) as {
         versionGate?: { status?: unknown; detail?: unknown };
@@ -354,8 +441,8 @@ export class DisputeLane {
           severity: "critical",
           title: `The dispute lane of ${this.pairId} is off: unsupported gateway version`,
           body:
-            `${result.detail}. No dispute of this pair is serviced (no createReceivedDispute, no executeRuling); ` +
-            "the refill and the reporter funding go on as before.",
+            `${result.detail}. No dispute of this pair is serviced (no createReceivedDispute, executeRuling or ` +
+            "sendCreationFailure); the refill and the reporter funding go on as before.",
           dedupKey: `dispute:${this.pairId}:version`,
           action:
             "Point the pair at gateways of a supported version (fresh proxies), or disable dispute servicing for it; " +
@@ -677,10 +764,14 @@ export class DisputeLane {
       return;
     }
     if (attention) {
-      await journal.updateDispute(this.pairId, row.foreignId, { ...facts, stage: nextStage(merged) });
+      const current = await journal.updateDispute(this.pairId, row.foreignId, { ...facts, stage: nextStage(merged) });
+      const operation = await journal.getOperation(row.openOperationId!);
+      if (operation?.kind === OPERATION_KINDS.create) await this.holdForAttention(current, received, operation, memory);
       return;
     }
-    if (row.stage === "parked") {
+    // A create parked (a bot bug) stays parked. A failure parked by guard b is serviced as `failure-due` at each slow
+    // re-check: the final create attempt again, then the guards (b read again), and it stays parked while b fails.
+    if (row.stage === "parked" && !failureParked(row)) {
       await journal.updateDispute(this.pairId, row.foreignId, {
         ...facts,
         nextCheckAt: this.later(this.config.executeRuling.recheckMs),
@@ -707,16 +798,19 @@ export class DisputeLane {
     const current = await journal.updateDispute(this.pairId, row.foreignId, update);
     const deadline = await this.deadline(current, received);
     // Chain time only moves forward: when this read proves nothing, what an earlier read proved still holds.
-    const known = current.stage === "failure-due" || memory.waiting[String(row.foreignId)]?.pastDeadline === true;
+    const known =
+      current.stage === "failure-due" ||
+      failureParked(current) ||
+      memory.waiting[String(row.foreignId)]?.pastDeadline === true;
     const pastDeadline = deadline === "passed" || (deadline === "unknown" && known);
     await this.tryCreate(current, received, pastDeadline, memory, work);
   }
 
   /**
    * What the chain says of `receivedAt + creationTimeout`: after a bot-clock pre-filter (`marginSeconds` early), a
-   * read-only simulation of `sendCreationFailure`, which reverts `CreationTimeoutNotPassed` before it. It is never
-   * submitted (the failure step is run 2's), and `creationTimeout` is read live once per tick. `unknown` when the
-   * simulation proves nothing (an RPC error, a revert the state contradicts).
+   * read-only simulation of `sendCreationFailure`, which reverts `CreationTimeoutNotPassed` before it. This simulation
+   * only tells the time: the failure is sent by `tryFailure` alone (R7). `creationTimeout` is read live once per tick.
+   * `unknown` when the simulation proves nothing (an RPC error, a revert the state contradicts).
    */
   private async deadline(
     row: DisputeRecord,
@@ -741,6 +835,29 @@ export class DisputeLane {
     // also needs the bot clock past the deadline.
     const bare = verdict.class === "empty-revert" || verdict.class === "malformed-revert";
     return bare && nowMs >= deadlineMs ? "passed" : "unknown";
+  }
+
+  /**
+   * R4 and R7 guard a (S9 d): the row's own create operation is in attention, so nothing is sent for the dispute (no
+   * create, no failure), but its state is still read. Past the deadline on chain time the row is `failure-due` with a
+   * guard-a held entry: one warning, and the pair's daily held critical while it lasts. Its class (`attention`) and its
+   * next check are left as they are, so it still counts as attention and closes by state at the next tick.
+   */
+  private async holdForAttention(
+    row: DisputeRecord,
+    received: HomeReceivedDispute,
+    operation: Operation,
+    memory: HomeMemory
+  ): Promise<void> {
+    // A create operation is sent from `received` or `failure-due` only (tryCreate moves the row there first).
+    if (row.stage !== "received" && row.stage !== "failure-due") return;
+    const deadline = await this.deadline(row, received);
+    // Chain time only moves forward: when this read proves nothing, what an earlier read proved still holds.
+    if (deadline !== "passed" && !(deadline === "unknown" && row.stage === "failure-due")) return;
+    await this.warnHeld(row, memory, "a", `create operation ${operation.id} is ${operation.status}`, null);
+    if (row.stage !== "failure-due") {
+      await this.ports.journal.updateDispute(this.pairId, row.foreignId, { stage: nextStage(row, "failure-due") });
+    }
   }
 
   private async tryCreate(
@@ -795,11 +912,26 @@ export class DisputeLane {
         ? { action: "create", view: homeView(received), facts: homeFacts(received) }
         : await this.readState(row, "create");
     const verdict = classify("create", outcome!, createState(after ? (after.view as HomeStateView) : null, check.ok));
+    const key = String(row.foreignId);
     if (verdict.action === "submit" && check.ok) {
+      // R6: never a create while a creation failure operation of this dispute is open or in attention.
+      const failure = await this.operationOf(row, "failure");
+      if (failure) {
+        await this.ports.journal.updateDispute(this.pairId, row.foreignId, {
+          lastClass: FAILURE_IN_FLIGHT,
+          lastError: `createReceivedDispute: creation failure operation ${failure.id} is ${failure.status}`,
+          nextCheckAt: null,
+        });
+        work.deferred += 1;
+        return;
+      }
       // The pre-simulation passed, so funds no longer block it (D-B): the row leaves waiting-funds and its demand goes,
-      // whatever the submit brings (a refusal before signing proves nothing about funds and keeps that).
-      delete memory.waiting[String(row.foreignId)];
-      if (row.stage === "waiting-funds") {
+      // whatever the submit brings (a refusal before signing proves nothing about funds and keeps that). A failure
+      // parked by guard b leaves the park too: the create is tried as usual. No guard holds it any more; what was
+      // notified for it stays until the row moves on.
+      delete memory.waiting[key];
+      if (memory.held[key]) memory.held[key].guard = null;
+      if (row.stage === "waiting-funds" || failureParked(row)) {
         row = await this.ports.journal.updateDispute(this.pairId, row.foreignId, {
           stage: pastDeadline ? "failure-due" : "received",
         });
@@ -807,7 +939,254 @@ export class DisputeLane {
       await this.submitNew(row, "create", check.request, work, { memory, pastDeadline });
       return;
     }
+    // R7, the only path to sendCreationFailure: past the deadline, this tick's final create pre-simulation reverted
+    // with a reason that qualifies, on a message that passed the R1 checks on this exact calldata.
+    if (pastDeadline && check.ok && outcome!.kind === "simulation-error" && verdict.qualifiesForFailure) {
+      await this.tryFailure(row, received, verdict, memory, work);
+      return;
+    }
     await this.conclude(row, "create", verdict, after, { work, memory, pastDeadline });
+  }
+
+  // ---- home: the creation failure (R7) -------------------------------------------------------------------------
+
+  /**
+   * After a final create attempt that qualifies (R7): the guards in order, each of which defers the failure (b parks
+   * it); then the version gate read again (S9 b); then the pre-simulation and the soft cap (R5); then
+   * `sendCreationFailure(hash)` as one operation per attempt (`creation-failure`, key with the attempt number). The
+   * create is still tried at every later visit first, so a create that lands first wins (R6).
+   */
+  private async tryFailure(
+    row: DisputeRecord,
+    received: HomeReceivedDispute,
+    created: Classification,
+    memory: HomeMemory,
+    work: Work
+  ): Promise<void> {
+    const { journal } = this.ports;
+    // The court reverted the create with a decoded reason: funds no longer block it (D-B).
+    delete memory.waiting[String(row.foreignId)];
+    // a. No create operation of this dispute open or in attention (R6).
+    const create = await this.operationOf(row, "create");
+    if (create) {
+      return this.holdFailure(row, memory, work, "a", `create operation ${create.id} is ${create.status}`, created);
+    }
+    // b. Enough oracles can carry the failure back: a home reporter, or a light client by configuration.
+    const oracles = await this.failureOracles(received);
+    if (oracles.counted < received.threshold) return this.parkFailure(row, memory, work, oracles.detail, created);
+    // c. The reporter routes serving those oracles are neither suspended nor short (the reporter lane's observations).
+    const routes = await this.blockedRoutes(oracles.reporters);
+    if (routes) return this.holdFailure(row, memory, work, "c", routes, created);
+    // d. Relayed on the foreign chain: the fresh read R10 makes (A1).
+    const data = await this.deps.foreign.disputeData(row.hash);
+    if (!data.relayed || data.id !== row.foreignId) {
+      const detail =
+        data.id === row.foreignId
+          ? `the ForeignGateway shows dispute #${row.foreignId} not relayed`
+          : `the ForeignGateway has no dispute ${row.hash} under #${row.foreignId} (it shows ID ${data.id})`;
+      return this.holdFailure(row, memory, work, "d", detail, created);
+    }
+    // Guards a-d pass: none holds the failure now, so the held critical and `failureHeld` no longer name one, whatever
+    // the gate and the pre-simulation below say (S9 d). What was notified stays, so a guard that holds again later
+    // does not warn twice.
+    const held = memory.held[String(row.foreignId)];
+    if (held) {
+      held.guard = null;
+      held.reason = "no guard holds it";
+    }
+    // S9 b: the version gate, read again before any sendCreationFailure.
+    const gate = await this.gate(true);
+    if (gate.status !== "supported") {
+      work.halted = true;
+      work.deferred += 1;
+      work.notes.push(
+        gate.status === "unreadable"
+          ? `version gate unreadable before the creation failure of #${row.foreignId}: nothing more this tick`
+          : `dispute lane off before the creation failure of #${row.foreignId}: ${gate.detail}`
+      );
+      return;
+    }
+    if (row.stage !== "failure-due") {
+      row = await journal.updateDispute(this.pairId, row.foreignId, { stage: "failure-due" });
+    }
+    const request = this.deps.home.sendCreationFailureTx(row.hash);
+    const outcome = await this.simulate(this.deps.homeChain, request, "failure");
+    const after: StateRead | null =
+      outcome.kind === "simulated"
+        ? { action: "failure", view: homeView(received), facts: homeFacts(received) }
+        : await this.readState(row, "failure");
+    const verdict = classify("failure", outcome, { home: after ? (after.view as HomeStateView) : null });
+    if (verdict.action === "submit") {
+      this.ports.logger.info("dispute creation failure due", {
+        pairId: this.pairId,
+        foreignId: row.foreignId,
+        create: created.detail,
+      });
+      await this.submitNew(row, "failure", request, work, { memory, pastDeadline: true });
+      return;
+    }
+    await this.conclude(row, "failure", verdict, after, { work, memory, pastDeadline: true });
+  }
+
+  /** R6: an operation of `action` for this dispute (its foreign ID and hash) that is open or in attention. */
+  private async operationOf(row: DisputeRecord, action: DisputeAction): Promise<Operation | undefined> {
+    const operations = await this.ports.journal.listOperations({
+      kind: OPERATION_KINDS[action],
+      pairId: this.pairId,
+      status: ["open", "attention"],
+    });
+    return operations.find((operation) => {
+      const payload = operation.payload as unknown as DisputeOperationPayload;
+      return BigInt(payload.foreignId) === row.foreignId && sameHash(payload.hash, row.hash);
+    });
+  }
+
+  /**
+   * R7 guard b: of the dispute's `oracleIDs`, those with a non-zero home `oracles(id).outboundReporter` (their
+   * reporters, for guard c), plus those listed in `creationFailure.lightClientOracles`. Yaho skips a muted reporter, so
+   * a failure sent with fewer than the threshold could never verify on the foreign chain.
+   */
+  private async failureOracles(
+    received: HomeReceivedDispute
+  ): Promise<{ counted: bigint; reporters: Address[]; detail: string }> {
+    const light = new Set(this.config.creationFailure.lightClientOracles.map((id) => BigInt(id)));
+    const reporters: Address[] = [];
+    const muted: bigint[] = [];
+    let counted = 0n;
+    for (const id of received.oracleIDs) {
+      const reporter = await this.deps.home.outboundReporter(id);
+      if (reporter.toLowerCase() !== ZERO_ADDRESS) {
+        counted += 1n;
+        if (!reporters.some((known) => known.toLowerCase() === reporter.toLowerCase())) reporters.push(reporter);
+      } else if (light.has(id)) {
+        counted += 1n;
+      } else {
+        muted.push(id);
+      }
+    }
+    const detail =
+      `${counted} of the dispute's ${received.oracleIDs.length} oracles can carry the failure (a home reporter, or ` +
+      `listed in creationFailure.lightClientOracles), below its threshold ${received.threshold}; muted: ` +
+      `${muted.map((id) => `#${id}`).join(", ") || "none"}`;
+    return { counted, reporters, detail };
+  }
+
+  /**
+   * R7 guard c: the reporter lane's observation (`reporter:<routeId>`) of every home route of the pair whose reporter
+   * is one of `reporters`. A route is blocked when it has no observation yet, is suspended, its balance is unknown,
+   * or it is short: its balance below its low-water mark. A reporter no route serves is outside the reporter lane, so
+   * its observations say nothing of it; the pre-simulation still stops a failure whose dispatch would revert (a
+   * reporter that cannot pay reverts the whole call). Null when no route blocks it; else why.
+   */
+  private async blockedRoutes(reporters: readonly Address[]): Promise<string | null> {
+    const blocked: string[] = [];
+    for (const route of this.deps.homeRoutes) {
+      if (!reporters.some((reporter) => reporter.toLowerCase() === route.reporter.toLowerCase())) continue;
+      const key = `reporter:${route.id}`;
+      const value = (await this.observation(key)) as
+        | { balance?: unknown; lowWater?: unknown; suspended?: unknown; reason?: unknown }
+        | undefined;
+      if (!value) blocked.push(`${route.id}: no reporter observation yet`);
+      else if (value.suspended === true) blocked.push(`${route.id}: suspended (${String(value.reason ?? "unknown")})`);
+      else if (typeof value.balance !== "bigint") blocked.push(`${route.id}: balance unknown`);
+      else if (typeof value.lowWater === "bigint" && value.balance < value.lowWater) {
+        blocked.push(`${route.id}: short (balance ${value.balance} below low-water ${value.lowWater})`);
+      }
+    }
+    return blocked.length > 0 ? `reporter routes not ready: ${blocked.join("; ")}` : null;
+  }
+
+  /** The held entry of a dispute, created when it is new; its guard and reason are this visit's. */
+  private holdEntry(memory: HomeMemory, row: DisputeRecord, guard: FailureGuard | null, reason: string): HeldEntry {
+    const key = String(row.foreignId);
+    const entry = memory.held[key] ?? { since: this.now().toISOString(), guard, reason, notified: [] };
+    entry.guard = guard;
+    entry.reason = reason;
+    memory.held[key] = entry;
+    return entry;
+  }
+
+  /**
+   * The held entry of guard a, c or d for this visit, and its warning, once per dispute and guard (S9 d). `created`:
+   * the final create attempt that qualified; null when none was made (the row's own create is in attention).
+   */
+  private async warnHeld(
+    row: DisputeRecord,
+    memory: HomeMemory,
+    guard: "a" | "c" | "d",
+    detail: string,
+    created: Classification | null
+  ): Promise<void> {
+    const entry = this.holdEntry(memory, row, guard, detail);
+    if (entry.notified.includes(`guard-${guard}`)) return;
+    entry.notified.push(`guard-${guard}`);
+    await this.notify({
+      severity: "warning",
+      title: `The creation failure of dispute #${row.foreignId} of ${this.pairId} is held (guard ${guard})`,
+      body: created
+        ? `It is past its creation timeout and its last createReceivedDispute attempt reverts (${created.detail}), ` +
+          `but ${detail}. The bot does not send sendCreationFailure until this clears; it keeps trying the create ` +
+          "first, and checks again after the backoff."
+        : `It is past its creation timeout, neither created nor failed, but ${detail}. The bot sends nothing for ` +
+          "it (no create, no sendCreationFailure) until the operation is closed; it keeps reading the dispute's state.",
+      dedupKey: `dispute:${this.pairId}:${row.foreignId}:failure-guard-${guard}`,
+      action: GUARD_ACTIONS[guard],
+    });
+  }
+
+  /** R7 guards a, c and d (S9 d): defer, one warning per dispute and guard, and retry after `backoff.initialMs`. */
+  private async holdFailure(
+    row: DisputeRecord,
+    memory: HomeMemory,
+    work: Work,
+    guard: "a" | "c" | "d",
+    detail: string,
+    created: Classification
+  ): Promise<void> {
+    await this.warnHeld(row, memory, guard, detail, created);
+    work.deferred += 1;
+    await this.ports.journal.updateDispute(this.pairId, row.foreignId, {
+      // Guard a comes before b: it leaves a failure parked by b where it is.
+      stage: guard === "a" && failureParked(row) ? "parked" : "failure-due",
+      lastClass: failureGuardClass(guard),
+      lastError: `sendCreationFailure held by guard ${guard}: ${detail}`,
+      nextCheckAt: this.later(this.config.backoff.initialMs),
+    });
+  }
+
+  /**
+   * R7 guard b: too few oracles can carry the failure, so it could never verify on the foreign chain. The dispute is
+   * parked with one critical, and visited again every `recheckMs`: the create is tried first, then the guards.
+   */
+  private async parkFailure(
+    row: DisputeRecord,
+    memory: HomeMemory,
+    work: Work,
+    detail: string,
+    created: Classification
+  ): Promise<void> {
+    const entry = this.holdEntry(memory, row, "b", detail);
+    if (!failureParked(row) && !entry.notified.includes("guard-b")) {
+      await this.notify({
+        severity: "critical",
+        title: `Dispute #${row.foreignId} of ${this.pairId} parked: its creation failure could never verify`,
+        body:
+          `It is past its creation timeout and its last createReceivedDispute attempt reverts (${created.detail}), ` +
+          `but ${detail}. The bot does not send sendCreationFailure; every ` +
+          `${this.config.executeRuling.recheckMs} ms it tries the create again, then reads the oracles again.`,
+        dedupKey: `dispute:${this.pairId}:${row.foreignId}:failure:parked`,
+        action: GUARD_ACTIONS.b,
+      });
+    }
+    if (!entry.notified.includes("guard-b")) entry.notified.push("guard-b");
+    work.deferred += 1;
+    await this.ports.journal.updateDispute(this.pairId, row.foreignId, {
+      stage: "parked",
+      parkedReason: parkedReason("failure", `guard b: ${detail}`),
+      lastClass: failureGuardClass("b"),
+      lastError: `sendCreationFailure held by guard b: ${detail}`,
+      nextCheckAt: this.later(this.config.executeRuling.recheckMs),
+    });
   }
 
   // ---- calls ---------------------------------------------------------------------------------------------------
@@ -910,7 +1289,12 @@ export class DisputeLane {
       work.deferred += 1;
       return { row, busy: true };
     }
-    const pastDeadline = row.stage === "failure-due" || memory?.waiting[String(row.foreignId)]?.pastDeadline === true;
+    // A failure operation exists only past the deadline (R7).
+    const pastDeadline =
+      action === "failure" ||
+      row.stage === "failure-due" ||
+      failureParked(row) ||
+      memory?.waiting[String(row.foreignId)]?.pastDeadline === true;
     const settled = await this.settle(row, operation, action, step!, outcome, work, { memory, pastDeadline });
     // The settle concluded this row's turn (its backoff, its next check): nothing more for it this tick.
     return { row: settled, busy: true };
@@ -1006,6 +1390,7 @@ export class DisputeLane {
       work,
       memory,
       pastDeadline,
+      mined: outcome.status === "reverted",
       extra: { openOperationId: null, ...(gas ? { addGas: { action, ...gas } } : {}) },
     });
   }
@@ -1080,7 +1465,7 @@ export class DisputeLane {
     action: DisputeAction,
     verdict: Classification,
     state: StateRead | null,
-    context: { work: Work; memory?: HomeMemory; pastDeadline?: boolean; extra?: DisputeUpdate }
+    context: { work: Work; memory?: HomeMemory; pastDeadline?: boolean; mined?: boolean; extra?: DisputeUpdate }
   ): Promise<DisputeRecord> {
     const { work, memory } = context;
     const pastDeadline = context.pastDeadline ?? false;
@@ -1097,7 +1482,7 @@ export class DisputeLane {
         verdict.class === "confirmed" ? null : unconfirmed ? `${verdict.detail} at the head only` : verdict.detail,
     };
     const recheckKey = `${action}:${row.foreignId}`;
-    let todo: ClassAction | "delay" = unconfirmed ? "wait" : verdict.action;
+    let todo: ClassAction | "delay" | "refused" = unconfirmed ? "wait" : verdict.action;
     let rechecks = 0;
     if (todo === "recheck" || todo === "refetch" || todo === "submit") {
       rechecks = (this.rechecks.get(recheckKey) ?? 0) + 1;
@@ -1129,6 +1514,9 @@ export class DisputeLane {
     // A refusal over the hard cap (the executor's estimate above `maxGas`) is a cap skip like the soft one (R5): one
     // warning, the backoff, no attempt. The executor leaves its report to the loop that set `maxGas`.
     if (todo === "retry" && verdict.class === "gas-cap") todo = "skip";
+    // The other refusals before signing (S9 c): the backoff and one warning, no attempt, so a short EOA or a stopping
+    // process leaves one failed operation per backoff, not per tick.
+    if (todo === "retry" && REFUSAL_CLASSES.includes(verdict.class)) todo = "refused";
     switch (todo) {
       case "done":
         update.nextCheckAt = null;
@@ -1148,10 +1536,28 @@ export class DisputeLane {
         update.nextCheckAt = this.later(this.backoffMs(rechecks - MAX_RECHECKS));
         work.deferred += 1;
         break;
+      case "refused":
+        update.nextCheckAt = this.later(this.config.backoff.initialMs);
+        work.deferred += 1;
+        if (!lastOutcomeOf(row, action, REFUSAL_CLASSES)) {
+          await this.notify({
+            severity: "warning",
+            title: `${FUNCTION_NAMES[action]} for dispute #${row.foreignId} of ${this.pairId} refused before signing`,
+            body:
+              `${verdict.detail}. Nothing was sent and no attempt is counted; the bot tries again after ` +
+              `${this.config.backoff.initialMs} ms, under a new operation and key.`,
+            dedupKey: `dispute:${this.pairId}:${row.foreignId}:${action}:refused`,
+            action:
+              verdict.class === "gas-reserve"
+                ? "Fund the bot's EOA on this chain (the executor's gas reserve notification says how much)."
+                : "None if the process was stopping; otherwise check the executor's RPC and the wait budget.",
+          });
+        }
+        break;
       case "skip":
         update.nextCheckAt = this.later(this.config.backoff.initialMs);
         work.deferred += 1;
-        if (!OVER_CAP_CLASSES.includes(row.lastClass ?? "")) {
+        if (!lastOutcomeOf(row, action, OVER_CAP_CLASSES)) {
           await this.notify({
             severity: "warning",
             title: `${FUNCTION_NAMES[action]} for dispute #${row.foreignId} of ${this.pairId} is over its gas cap`,
@@ -1181,13 +1587,16 @@ export class DisputeLane {
           break;
         }
         update.nextCheckAt = this.later(this.backoffMs(attempts));
-        if (action === "create" && attempts === this.config.backoff.warnAfterAttempts) {
+        if (action !== "execute" && attempts === this.config.backoff.warnAfterAttempts) {
           await this.notify({
             severity: "warning",
-            title: `createReceivedDispute for dispute #${row.foreignId} of ${this.pairId} keeps reverting`,
+            title: `${FUNCTION_NAMES[action]} for dispute #${row.foreignId} of ${this.pairId} keeps reverting`,
             body: `${attempts} attempts, the last: ${verdict.detail}. The bot keeps trying with backoff.`,
-            dedupKey: `dispute:${this.pairId}:${row.foreignId}:create:reverting`,
-            action: "Check the arbitrator (court, ruling mode) and the dispute's extra data.",
+            dedupKey: `dispute:${this.pairId}:${row.foreignId}:${action}:reverting`,
+            action:
+              action === "create"
+                ? "Check the arbitrator (court, ruling mode) and the dispute's extra data."
+                : "Check the HomeGateway's Yaho and the home reporters of the dispute's oracles (funding, dispatcher).",
           });
         }
         break;
@@ -1232,11 +1641,56 @@ export class DisputeLane {
       else if (todo !== "wait-funds" && waiting && pastDeadline) waiting.pastDeadline = true;
       if (conclusion === undefined && todo !== "done") {
         if (!fundsShown && row.stage === "waiting-funds") conclusion = "waiting-funds";
-        else conclusion = pastDeadline ? "failure-due" : "received";
+        else if (failureParked(row) && todo !== "wait-funds") {
+          // Parked by guard b: an outcome that proves nothing keeps the park and its slow re-check.
+          conclusion = "parked";
+          update.nextCheckAt = this.later(this.config.executeRuling.recheckMs);
+        } else conclusion = pastDeadline ? "failure-due" : "received";
       }
     }
+    if (action === "failure" && verdict.deadline === "not-passed" && conclusion === undefined) {
+      // The chain says the timeout has not passed after all (a lagging or reorged backend): not failure-due.
+      conclusion = "received";
+    }
     update.stage = nextStage({ ...row, ...facts }, conclusion);
-    return this.ports.journal.updateDispute(this.pairId, row.foreignId, update);
+    const concluded = await this.ports.journal.updateDispute(this.pairId, row.foreignId, update);
+    // A create of the bot's that reverted on chain carries no revert data (a receipt has none): it is not R7's final
+    // attempt, the next visit's pre-simulation is.
+    const final = !context.mined && !unconfirmed;
+    if (action === "create" && memory && pastDeadline && final && !verdict.qualifiesForFailure) {
+      await this.neverQualifies(concluded, todo, verdict, memory);
+    }
+    return concluded;
+  }
+
+  /**
+   * R7: past the deadline, a final create attempt whose outcome never qualifies for the failure (no revert data, an
+   * RPC error, a refusal, a cap skip, no message, an R1 check failing, a state that does not agree) is retried, and
+   * raises one critical per dispute. A dispute waiting for funds has its own daily critical (D-B), and a parked one
+   * its own.
+   */
+  private async neverQualifies(
+    row: DisputeRecord,
+    todo: string,
+    verdict: Classification,
+    memory: HomeMemory
+  ): Promise<void> {
+    if (!NEVER_QUALIFY_ACTIONS.includes(todo) || row.stage !== "failure-due") return;
+    const entry = this.holdEntry(memory, row, null, verdict.detail);
+    if (entry.notified.includes("never-qualifies")) return;
+    entry.notified.push("never-qualifies");
+    await this.notify({
+      severity: "critical",
+      title: `Dispute #${row.foreignId} of ${this.pairId} is past its creation timeout and cannot be failed yet`,
+      body:
+        `Its final createReceivedDispute attempt proves no court-side revert: ${verdict.detail} (${verdict.class}). ` +
+        "R7 never sends sendCreationFailure on such an outcome: the bot retries, and sends the failure only after a " +
+        "final attempt reverts for a court-side reason.",
+      dedupKey: `dispute:${this.pairId}:${row.foreignId}:failure-undecided`,
+      action:
+        "Check the home RPC (it must return revert data), the bot's EOA and gas caps, and the dispute's stored " +
+        "message; anyone can still create the dispute or send the failure by hand.",
+    });
   }
 
   private backoffMs(attempts: number): number {
@@ -1295,6 +1749,12 @@ export class DisputeLane {
   private async homeMemory(): Promise<HomeMemory> {
     const value = ((await this.observation(this.homeKey)) ?? {}) as Partial<HomeMemory>;
     const unknown = (value.unknown ?? {}) as Partial<HomeMemory["unknown"]>;
+    const held: Record<string, HeldEntry> = {};
+    if (value.held && typeof value.held === "object") {
+      for (const [key, entry] of Object.entries(value.held)) {
+        held[key] = { ...entry, notified: Array.isArray(entry.notified) ? [...entry.notified] : [] };
+      }
+    }
     return {
       waiting: value.waiting && typeof value.waiting === "object" ? { ...value.waiting } : {},
       waitingWarned: value.waitingWarned === true,
@@ -1304,6 +1764,8 @@ export class DisputeLane {
         recent: Array.isArray(unknown.recent) ? [...unknown.recent] : [],
       },
       lastScan: value.lastScan ?? null,
+      held,
+      heldAlertAt: typeof value.heldAlertAt === "string" ? value.heldAlertAt : null,
     };
   }
 
@@ -1313,6 +1775,44 @@ export class DisputeLane {
       const row = await this.ports.journal.getDispute(this.pairId, BigInt(key));
       if (!row || row.stage !== "waiting-funds") delete memory.waiting[key];
     }
+  }
+
+  /** Drops held entries whose row is no longer `failure-due` or parked by guard b (created, failed, or waiting). */
+  private async pruneHeld(memory: HomeMemory): Promise<void> {
+    for (const key of Object.keys(memory.held)) {
+      const row = await this.ports.journal.getDispute(this.pairId, BigInt(key));
+      if (!row || (row.stage !== "failure-due" && !failureParked(row))) delete memory.held[key];
+    }
+  }
+
+  /**
+   * S9 d, pair-level: while a guard holds the creation failure of a dispute past its deadline, a critical, raised
+   * again every day while it lasts (each dispute also gets one warning per guard, or its park critical).
+   */
+  private async notifyHeld(memory: HomeMemory): Promise<void> {
+    // The daily state lasts while any dispute past its deadline is neither created nor failed: a visit that ends on
+    // an outcome proving nothing (an RPC error) between two holds does not raise the critical again.
+    if (Object.keys(memory.held).length === 0) memory.heldAlertAt = null;
+    const guarded = Object.entries(memory.held).filter(([, entry]) => entry.guard !== null);
+    if (guarded.length === 0) return;
+    const last = memory.heldAlertAt ? Date.parse(memory.heldAlertAt) : null;
+    if (last !== null && this.now().getTime() - last < WAITING_FUNDS_REMINDER_MS) return;
+    memory.heldAlertAt = this.now().toISOString();
+    const listed = guarded
+      .slice(0, LIST_CAP)
+      .map(([id, entry]) => `#${id} (guard ${entry.guard}: ${entry.reason})`)
+      .join("; ");
+    await this.notify({
+      severity: "critical",
+      title: `Disputes of ${this.pairId} are past their creation timeout, their creation failure held`,
+      body:
+        `${guarded.length} dispute(s) past receivedAt + creationTimeout, neither created nor failed, whose ` +
+        `sendCreationFailure an R7 guard holds back (a: a create in flight or in attention; b: too few oracles; c: ` +
+        `reporter routes not ready; d: not relayed): ${listed}. Their juror fees stay locked until the dispute is ` +
+        "created or failed.",
+      dedupKey: `dispute:${this.pairId}:failure-held`,
+      action: "Clear the guard named for each dispute (its warning says how); this is raised again daily.",
+    });
   }
 
   /**
@@ -1385,6 +1885,9 @@ export class DisputeLane {
           pastDeadline: waiting.filter(([, entry]) => entry.pastDeadline).length,
         },
         failureDue: stages["failure-due"] ?? 0,
+        failureHeld: Object.entries(memory.held)
+          .slice(0, LIST_CAP)
+          .map(([foreignId, entry]) => ({ foreignId: BigInt(foreignId), guard: entry.guard, since: entry.since })),
         noMessage: rows.filter((row) => open(row) && row.lastClass === "no-message").length,
         overCap: rows.filter((row) => open(row) && OVER_CAP_CLASSES.includes(row.lastClass ?? "")).length,
         attention: rows.filter((row) => open(row) && row.lastClass === "attention").length,

@@ -41,6 +41,10 @@ export interface TxRequest {
   to: Address;
   data?: Hex;
   value: bigint;
-  /** Optional gas limit; the executor estimates when absent. */
+  /**
+   * Optional gas limit. Absent, the executor simulates the call (`eth_call`), estimates it and signs with the estimate
+   * plus `gasLimitBufferPercent`. Set, it skips both the simulation and the estimate and signs with this limit as is
+   * (still capped by `SubmitOptions.maxGas`), so a revert shows only on chain: no lane sets it (SPEC R5).
+   */
   gas?: bigint;
 }

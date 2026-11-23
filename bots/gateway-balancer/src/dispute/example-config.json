@@ -1,5 +1,6 @@
 {
   "supportedGatewayVersions": ["0.9.0"],
+  "versionRecheckMs": 3600000,
   "pairs": {
     "arc-arbitrum": {
       "enabled": false,

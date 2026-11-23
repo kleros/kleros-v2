@@ -3,18 +3,19 @@
 Services the two-step Veashi gateways' permissionless dispute steps for each enabled pair:
 
 - `HomeGateway.createReceivedDispute(message)` once a dispute's message is delivered on the home chain;
+- `HomeGateway.sendCreationFailure(hash)` for a dispute past its creation timeout whose final create reverts for a
+  court-side reason, and only then (R7, below);
 - `ForeignGateway.executeRuling(foreignId)` once its ruling (or creation failure) is back on the foreign chain.
 
-`sendCreationFailure` is **not sent in this version** (SPEC S9 adds it): a dispute whose creation timeout passed on
-chain time while its create keeps failing is only marked `failure-due` and reported. Hashi message execution
-(`Yaru.executeMessages`) is not the bot's job (D-C): an external relayer delivers both legs.
+Hashi message execution (`Yaru.executeMessages`) is not the bot's job (D-C): an external relayer delivers both legs,
+the creation failure included.
 
 Two loops per pair share one `DisputeLane` (`loop.ts`):
 
 | Loop                     | Chain   | Does                                                                                                   |
 | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------ |
 | `dispute:<pair>:foreign` | foreign | the ID probe (the work index), follows relay / ruling / execution / refund, reorg resets, `executeRuling` |
-| `dispute:<pair>:home`    | home    | the `DisputeReceived` scan (stores messages), follows delivery / creation, `createReceivedDispute`, `failure-due` |
+| `dispute:<pair>:home`    | home    | the `DisputeReceived` scan (stores messages), follows delivery / creation, `createReceivedDispute`, `sendCreationFailure` |
 
 The interval is the scheduler's, by loop kind: `platform.schedule.intervalsMs.dispute` (else the default interval),
 or per loop id. Each loop sends at most `maxSubmitsPerTick` new transactions per tick: a submit holds the
@@ -32,6 +33,7 @@ fields are errors.
 | Field                                         | Default     | Meaning                                                                                                                        |
 | --------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `supportedGatewayVersions`                    | `["0.9.0"]` | R2: both gateways' `version()` must be one of these, or the pair's lane stays off.                                             |
+| `versionRecheckMs`                            | `3600000`   | How long a supported answer holds before both versions are read again (also read before every `sendCreationFailure`).          |
 | `pairs.<id>.enabled`                          | `false`     | Service this pair.                                                                                                             |
 | `pairs.<id>.homeStartBlock`                   | (required when enabled) | First home block the scan reads: the HomeGateway's deployment block. Later loses earlier messages (`no-message`). |
 | `pairs.<id>.logChunkBlocks`                   | `10000`     | Blocks per `getLogs` call (providers cap the range).                                                                           |
@@ -41,14 +43,14 @@ fields are errors.
 | `pairs.<id>.maxSubmitsPerTick`                | `1`         | New transactions per tick and loop.                                                                                            |
 | `pairs.<id>.gasCaps.createReceivedDispute`    | `3000000`   | Soft and hard gas cap of the call (R5, below).                                                                                 |
 | `pairs.<id>.gasCaps.executeRuling`            | `1000000`   | Same.                                                                                                                          |
-| `pairs.<id>.gasCaps.sendCreationFailure`      | `3000000`   | Same (used by S9).                                                                                                             |
+| `pairs.<id>.gasCaps.sendCreationFailure`      | `3000000`   | Same.                                                                                                                          |
 | `pairs.<id>.executeRuling.maxAttempts`        | `5`         | Reverting `executeRuling` attempts before it is given up (R8).                                                                 |
 | `pairs.<id>.executeRuling.arbitrables`        | `"any"`     | Or a list of arbitrable addresses: only those are executed (D-D).                                                              |
 | `pairs.<id>.executeRuling.recheckMs`          | `21600000`  | How often a given-up execution (and a parked or refund-owed row) is read again.                                                |
-| `pairs.<id>.creationFailure.lightClientOracles` | `[]`      | For S9 (R7 guard b).                                                                                                           |
+| `pairs.<id>.creationFailure.lightClientOracles` | `[]`      | Oracle IDs that carry a creation failure with no home reporter (a light client): R7 guard b counts them.                       |
 | `pairs.<id>.creationFailure.marginSeconds`    | `300`       | The chain is asked whether the timeout passed from this long before it by the bot's clock (below).                            |
-| `pairs.<id>.backoff.initialMs` / `maxMs`      | `60000` / `3600000` | Wait after a reverting attempt, doubling per attempt; also the wait after an over-cap skip (soft or hard cap).         |
-| `pairs.<id>.backoff.warnAfterAttempts`        | `3`         | Reverting creates of one dispute before one warning.                                                                           |
+| `pairs.<id>.backoff.initialMs` / `maxMs`      | `60000` / `3600000` | Wait after a reverting attempt, doubling per attempt; also the wait after an over-cap skip, a refusal before signing, or a held creation failure. |
+| `pairs.<id>.backoff.warnAfterAttempts`        | `3`         | Reverting creates (or creation failures) of one dispute before one warning.                                                    |
 
 ## Discovery and storage (R1)
 
@@ -72,7 +74,7 @@ fields are errors.
   `keccak256(abi.encode(argument)) == getReceivedDispute(hash).messageHash` and the dispute hash recomputed from the
   argument equals the row's. On a failure the lane fetches the log again by its locator once: a log that is gone
   (reorg) clears the message and moves the scan back to its block; a log still failing the checks **parks** the
-  dispute with a critical ("bot bug"). The bot never sends the creation failure for it.
+  dispute with a critical ("bot bug"). The bot never sends the creation failure for it (R7).
 - **Reorgs.** A row whose ID now holds another hash is reset (`resetDispute`) to the new dispute, with a warning; one
   whose ID has no hash at the head is kept, with one warning, and read again after the backoff. The foreign loop
   checks every row it follows; the home loop checks `disputeIDtoHash` before every create, so it never pays for a
@@ -86,9 +88,11 @@ fields are errors.
 `creation-failed`) → `ruled` → `done` (or `refund-owed`); `parked` when the lane stopped servicing a call.
 `waiting-funds` wins over `failure-due` (a dispute short of funds past its deadline stays `waiting-funds`, with the
 overdue critical). Both are left only on proof: `waiting-funds` when a create pre-simulation passes, the court reverts
-the create with a decoded reason, or the dispute moves on; `failure-due` when the chain says the timeout has not passed. An outcome that
-proves nothing (an RPC error, a refusal before signing, a recheck, a revert with no data) keeps the stage, the demand and the alert state. A
-park ends by itself when the chain moves past its call (someone created or executed it).
+the create with a decoded reason, or the dispute moves on; `failure-due` when the chain says the timeout has not passed,
+or the dispute is created or failed. An outcome that proves nothing (an RPC error, a refusal before signing, a recheck,
+a revert with no data) keeps the stage, the demand and the alert state. A park ends by itself when the chain moves past
+its call (someone created or executed it). A creation failure parked by R7 guard b (`parkedReason` `failure: ...`) is
+visited again every `recheckMs`: the create is tried first, and a create that passes leaves the park.
 
 ## Calls (R3-R6, R8, R11)
 
@@ -97,9 +101,10 @@ Each call is **read, pre-simulated, capped, then submitted**:
 1. Read the state; if the call's effect is already there (or the other call's), the row moves on: done by state.
 2. Pre-simulate with `ChainClient.estimateGas` from the bot's EOA (writes nothing).
 3. **Soft cap:** `estimate * (100 + gasLimitBufferPercent) / 100` (rounded up, the executor's own formula) above
-   the call's cap is not sent: `over-soft-cap`, one warning per transition, retried after `backoff.initialMs`, no
-   attempt counted.
-4. Only then one **operation per attempt** (`dispute-creation`, `ruling-execution`; scope `gas:<chainId>`, value 0)
+   the call's cap is not sent: `over-soft-cap`, one warning per dispute and call (when that call's last outcome was
+   not already over a cap), retried after `backoff.initialMs`, no attempt counted.
+4. Only then one **operation per attempt** (`dispute-creation`, `ruling-execution`, `creation-failure`; scope
+   `gas:<chainId>`, value 0)
    is recorded and linked to the row, and submitted with key `op:<operationId>:step:<call>:a<n>` and
    `maxGas = cap` (the **hard cap**: the executor refuses above it with `gas-cap:` after its own estimate). A key that
    produced `failed` is never reused: a retry is a new operation. `request.gas` is never set.
@@ -113,8 +118,9 @@ pre-simulation the one made just before it:
 | pending                                   | the same key is resolved next tick                                                                    |
 | replaced / unknown                        | operation `attention` with one warning; nothing more is sent for that dispute, its state is still read, and the row closes once the chain shows it done (R4) |
 | pre-simulation RPC error (no revert data) | no operation is recorded; tried again next tick, no attempt counted                                   |
-| `aborted:` / `gas-reserve:` refusal, unproven failure | operation `failed`; retried next tick under a new operation and key, no attempt counted |
-| `gas-cap:` refusal (the executor's estimate above `maxGas`) | operation `failed`; as the soft cap: one warning per transition, retried after `backoff.initialMs` under a new key, no attempt counted |
+| `aborted:` / `gas-reserve:` refusal | operation `failed`; one warning per dispute and call (when that call's last outcome was not already a refusal), retried after `backoff.initialMs` under a new operation and key, no attempt counted |
+| unproven failure (no revert bytes, no refusal prefix) | operation `failed`; retried next tick under a new operation and key, no attempt counted, no warning |
+| `gas-cap:` refusal (the executor's estimate above `maxGas`) | operation `failed`; as the soft cap: one warning per dispute and call (when that call's last outcome was not already over a cap), retried after `backoff.initialMs` under a new key, no attempt counted |
 | reverts (mined or simulated)              | attempt counted, exponential backoff                                                                  |
 | `InsufficientFunds` on create             | `waiting-funds` (below)                                                                               |
 | `UnexpectedMessage`, R1 checks still failing | `parked`, one critical                                                                             |
@@ -130,6 +136,9 @@ again next tick; a reorg that drops that transaction lets the bot create or exec
 transaction needs no such check (the executor waited for its confirmations). The gas is booked from the receipt exactly once: the operation is closed
 first, then one row write books the gas and unlinks it; a crash in between is finished on the next tick from the
 closed operation the row still points at.
+
+A dispute has at most one call in flight at home: no create while a creation-failure operation of it is open or in
+attention, and no failure while a create operation is (R6). The home loop sweeps both kinds after a crash.
 
 **`executeRuling` (R8, D-D):** any arbitrable of the pair (or the `arbitrables` allowlist). After `maxAttempts`
 reverting attempts the dispute is parked as "the arbitrable reverts", with one warning, and read again every
@@ -149,20 +158,69 @@ reverting attempts the dispute is parked as "the arbitrable reverts", with one w
   waiting with the same demand and `oldest`, and repeats no alert.
 - **`failure-due`.** From `marginSeconds` before `receivedAt + creationTimeout` by the bot's clock (`creationTimeout`
   read live each tick), the lane asks the chain: a read-only simulation of `sendCreationFailure` from the bot's EOA,
-  which reverts `CreationTimeoutNotPassed` before the deadline. Past it on chain time, a create that still does not
-  land marks the dispute `failure-due` (counted in the observation). Nothing is sent for it in this version, and
-  the create keeps being tried: whichever lands first wins (R6). Every revert of `sendCreationFailure` before its
-  timeout check carries data, so one with no data (or data that does not decode) comes from the dispatch after it, a
-  bridge reporter short of its fee for instance: it counts as passed once the bot clock is past the deadline too (a
-  node that strips revert data would otherwise fool it). An RPC error proves nothing, and a `failure-due` dispute
-  stays `failure-due`.
+  which reverts `CreationTimeoutNotPassed` before the deadline. Past it on chain time, a create that does not land
+  marks the dispute `failure-due` (counted in the observation), and the creation failure below decides what follows.
+  Every revert of `sendCreationFailure` before its timeout check carries data, so one with no data (or data that does
+  not decode) comes from the dispatch after it, a bridge reporter short of its fee for instance: it counts as passed
+  once the bot clock is past the deadline too (a node that strips revert data would otherwise fool it). An RPC error
+  proves nothing, and a `failure-due` dispute stays `failure-due`.
+
+## Creation failure (R7, S9)
+
+This is the only path to `sendCreationFailure`. Past the deadline on chain time, every visit makes the **final create
+attempt** first (pre-simulated from the bot's EOA, the stored message checked as in R1): if it passes, the create is
+sent (D-A); a decoded `DisputeAlreadyCreated` or `CreationFailureAlreadySent` is settled by state.
+
+| Final create attempt                                                     | Lane                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `InsufficientFunds`                                                      | `waiting-funds`, never failed (D-B): the overdue critical, daily |
+| `UnexpectedMessage`, or the R1 checks still failing after a re-fetch     | `parked`, one critical ("bot bug"), never failed             |
+| any other decoded reason: a HomeGateway or custom error the ABI does not name (A4), `Error(string)`, `Panic`, `DisputeDoesNotExist` with the dispute received | **qualifies**: the guards, then the failure |
+| no or malformed revert data, an RPC error, an `aborted:` / `gas-reserve:` / `gas-cap:` refusal, a soft-cap skip, no stored message | **never qualifies**: retried as usual, `failure-due` stays, one critical per dispute ("cannot be failed yet") |
+
+A qualifying create revert is acted on only from a fresh pre-simulation in the same visit: a create transaction of the
+bot that reverts on chain (a receipt carries no revert data) counts its attempt and backs off, with no critical, and
+the next visit's final attempt decides. Then the **guards**, in order:
+
+- **a.** No create operation of the dispute is open or in attention (R6). Otherwise held. While the row's own create
+  operation is in attention (R4), nothing is sent and no final attempt is made, but its state and the deadline are
+  still read: past the deadline the row is `failure-due` and held by guard a, keeping `lastClass` `attention` and
+  closing by state as any attention row does.
+- **b.** Of the dispute's `oracleIDs`, those whose home `oracles(id).outboundReporter` is not zero, plus those listed
+  in `creationFailure.lightClientOracles`, reach the dispute's threshold: Yaho skips a muted reporter, so a failure
+  sent with fewer could never verify on the foreign chain. Otherwise the dispute is **parked** with one critical and
+  visited again every `executeRuling.recheckMs` (create first, then the guards).
+- **c.** Every home reporter route of the pair (`topology.routes` on its home chain) whose reporter serves one of those
+  oracles is ready by the reporter lane's observation `reporter:<routeId>`: observed, not suspended, balance known and
+  not below `lowWater`. Otherwise held. A reporter no route serves is outside the reporter lane and is not checked
+  here; the failure's pre-simulation still stops a dispatch its reporter cannot pay for (it reverts the whole call).
+- **d.** The ForeignGateway shows the dispute relayed under its foreign ID: the same fresh read R10 makes (A1).
+  Otherwise held.
+
+A held failure keeps the dispute `failure-due` (`lastClass` `failure-guard-<a|c|d>`), with one warning per dispute and
+guard, and is tried again after `backoff.initialMs`, the create first (S9 d). While any dispute is held (guard b
+included), the pair raises a critical, again daily while any dispute past its deadline is neither created nor failed.
+Once guards a to d all pass, the dispute is no longer held by any guard (`failureHeld` shows `guard` null and the
+critical no longer lists it), whatever the gate and the failure's pre-simulation say next; a guard that holds it
+again later lists it again, with no second warning. Then the **version gate is read again** (S9 b, below); then the
+failure is pre-simulated, soft-capped, and submitted as one `creation-failure` operation per attempt under key
+`op:<operationId>:step:failure:a<n>` with `maxGas` = its cap, and settled like any call: a create that lands first
+(anyone's) ends it `moot` by state (the other call won), a replaced or unknown transaction is `attention`. Once
+`creationFailed` shows at home the row is `creation-failed`; the foreign loop follows it, and when the relayer
+delivers the failure (`CreationFailureReceived`) it executes the ruling (R8): the arbitrable's
+`onDisputeCreationFailed` runs and `pendingRefunds` is set (`refund-owed`).
 
 ## Version gate (R2)
 
-On the first tick, both gateways' `version()` must be in `supportedGatewayVersions`. Unsupported: the pair's two loops
-return `suspended` for the rest of the process, with one critical (not repeated across restarts while the answer is
-the same); the refill and reporter lanes go on as before. Unreadable (an RPC error): the tick fails and the gate is
-read again, with no notification.
+On the first tick, both gateways' `version()` must be in `supportedGatewayVersions`. A supported answer holds for
+`versionRecheckMs` (bot clock), then both are read again; they are also read just before every `sendCreationFailure`
+(S9 b), so a gateway upgraded in place is caught before a failure goes out. Unsupported: the pair's two loops return
+`suspended` for the rest of the process, with one critical (not repeated across restarts while the answer is the
+same); the refill and reporter lanes go on as before. Unreadable (an RPC error): at the start of a tick, the tick
+fails; read just before a failure, the tick stops there as `deferred`, with nothing more for the pair. Either way the
+gate is read again, with no notification. The refill's refund reserve
+reads both versions itself on every reading (A9: `0.8.0` reads 0, any other unsupported or unreadable version fails
+closed; `src/refill/README.md`).
 
 ## Unknown deliveries (R10)
 
@@ -180,8 +238,8 @@ apart from chain state; a forged delivery made before the relay is then created 
 
 | Key                       | Value                                                                                                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `dispute:<pair>`          | `versionGate`, `disputes`, `stages` (count per stage), `waitingFunds`, `failureDue`, `noMessage`, `overCap` (soft cap or `gas-cap:`), `attention`, `inFlight`, `parked` (first 20: `{foreignId, reason}`), `unknownDeliveries` (criticals raised), `cursors` |
-| `dispute:<pair>:home`     | the home loop's memory: waiting disputes `{requiredWei, since, pastDeadline}`, the waiting and overdue alert state, unknown deliveries (count, the last 50 not yet relayed: hash and block), the last scanned range |
+| `dispute:<pair>`          | `versionGate`, `disputes`, `stages` (count per stage), `waitingFunds`, `failureDue`, `failureHeld` (first 20: `{foreignId, guard, since}`), `noMessage`, `overCap` (soft cap or `gas-cap:`), `attention`, `inFlight`, `parked` (first 20: `{foreignId, reason}`), `unknownDeliveries` (criticals raised), `cursors` |
+| `dispute:<pair>:home`     | the home loop's memory: waiting disputes `{requiredWei, since, pastDeadline}`, the waiting and overdue alert state, disputes past their deadline not yet failed `{since, guard, reason, notified}` and the held alert state, unknown deliveries (count, the last 50 not yet relayed: hash and block), the last scanned range |
 
 Health groups them under `dispute`.
 
@@ -193,10 +251,15 @@ Health groups them under `dispute`.
 | critical | unknown delivery                                                     | hash (persisted)                           |
 | critical | dispute parked: the message fails the R1 checks, or `UnexpectedMessage` | dispute and call                        |
 | critical | disputes past their deadline still waiting for funds                 | day, while it lasts (persisted)            |
+| critical | a creation failure parked: too few oracles could carry it (guard b)  | dispute (persisted)                        |
+| critical | disputes past their deadline whose creation failure a guard holds    | day, while it lasts (persisted)            |
+| critical | a dispute past its deadline whose final create never qualifies       | dispute (persisted)                        |
 | warning  | disputes start waiting for funds                                     | transition (persisted)                     |
 | warning  | a transaction replaced or unknown: its operation is in attention     | operation                                  |
-| warning  | a call over its gas cap (the soft cap, or the executor's `gas-cap:`) | transition of the row                      |
-| warning  | a create reverting `warnAfterAttempts` times                         | dispute                                    |
+| warning  | a call over its gas cap (the soft cap, or the executor's `gas-cap:`) | transition of that call (dispute and call) |
+| warning  | a call refused before signing (`aborted:`, `gas-reserve:`)           | transition of that call (dispute and call) |
+| warning  | a creation failure held by guard a, c or d                           | dispute and guard (persisted)              |
+| warning  | a create or creation failure reverting `warnAfterAttempts` times     | dispute and call                           |
 | warning  | `executeRuling` given up                                             | dispute                                    |
 | warning  | an outcome the lane cannot conclude (a selector the state contradicts, no state read, a lagging state) | streak (in memory) |
 | warning  | an unknown delivery whose dispute now shows relayed                  | hash                                       |
@@ -206,14 +269,15 @@ All go through the platform notifier, which deduplicates by `dedupKey` within it
 
 ## Measured gas (R5)
 
-On one Anvil (`dispute.anvil.test.ts`), KlerosCoreRuler in manual mode as the court, two oracles with threshold 2,
-the GatewayLightbulb as the arbitrable:
+On one Anvil (`dispute.anvil.test.ts`), KlerosCoreRuler as the court (manual mode; automatic mode for the failure,
+whose create it reverts), two oracles with threshold 2 and a ReporterMock each, the GatewayLightbulb as the arbitrable;
+every figure is a receipt's `gasUsed`:
 
 | Call                    | Gas used           | Default cap | Headroom with the 20% buffer |
 | ----------------------- | ------------------ | ----------- | ---------------------------- |
 | `createReceivedDispute` | 221,539 to 224,339 | 3,000,000   | about 11x                    |
 | `executeRuling`         | 116,307            | 1,000,000   | about 7x                     |
-| `sendCreationFailure`   | 195,801 (estimate) | 3,000,000   | about 12x                    |
+| `sendCreationFailure`   | 172,520            | 3,000,000   | about 14x                    |
 
 KlerosCore with a dispute kit costs more than the ruler, and a real arbitrable's `rule` may cost more than the
 lightbulb's; on Arbitrum the gas units also carry the L1 calldata. Measure on the target court before lowering a cap.
@@ -221,23 +285,33 @@ lightbulb's; on Arbitrum the gas units also carry the L1 calldata. Measure on th
 ## Tests
 
 - `stage.test.ts`, `config.test.ts`: the stage table, the defaults and the examples.
-- `loop.test.ts`: the lane over the fakes (probe, scan, races, refusals, pending, crash recovery, attention, reorgs,
-  R1 re-fetch and park, waiting for funds, `failure-due`, caps, give-up, rechecks, allowlist, version gate).
+- `loop.test.ts`: the lane over the fakes (probe, scan, races, refusals and their backoff, pending, crash recovery,
+  attention, reorgs, R1 re-fetch and park, waiting for funds, `failure-due`, caps, give-up, rechecks, allowlist,
+  version gate and its recheck); the creation failure: every R7 qualify and never-qualify row (a race selector the
+  state contradicts included), a final create that another account's create or failure beats, guards a to d (the
+  bot's own create in attention too), the held guard cleared once a to d pass, D-B past the deadline, a create racing
+  the failure, R6 both ways (pending operations, and an unlinked operation in attention), a replaced or unknown
+  failure, the `isFinal` gate on a replaced or unknown outcome of either call, the failure's `warnAfterAttempts`
+  warning and crash sweep, a failure simulation that says the timeout has not passed, refusal and cap warnings once
+  per dispute and call, and malformed revert data in the deadline inference.
 - `dispute.anvil.test.ts`: end to end on one Anvil, deployed as `contracts/deploy/03-veashi-mock.ts` does, with
   the test as the Yaru relayer (`YaruMock.executeMessages`) and the real executor, chain client and SQLite journal:
-  the ruling path to a switched lightbulb, races, `InsufficientFunds`, a reverting arbitrable, `failure-due` on chain
-  time, an unknown delivery, and the ledger audit.
+  the ruling path to a switched lightbulb, races, `InsufficientFunds`, a reverting arbitrable, the creation failure
+  past the timeout on chain time (sent, relayed, executed: `onDisputeCreationFailed` and `pendingRefunds`),
+  `InsufficientFunds` past the timeout (never failed, created once funded), an unknown delivery, and the ledger audit.
 
 ## Limits of this version
 
-- `sendCreationFailure` is never sent (S9); `failure-due` disputes are only reported.
 - A dispute whose foreign ID is re-mined with another dispute *before* its delivery is reset only when the new
   dispute's message is scanned; until then it waits as `awaiting-delivery`.
 - The recheck streak counter is in memory: a restart starts it over.
-- The version gate is read once per process: a gateway upgraded in place while the bot runs is gated again only at
-  the next start.
-- Each `aborted:` or `gas-reserve:` refusal (the EOA short, for instance) leaves one `failed` operation per tick and
-  loop until it clears (the executor itself notifies the gas reserve). A `gas-cap:` refusal backs off instead.
+- An unsupported version answer stops the pair's lane until the next start, even if the gateway is upgraded again
+  to a supported version.
+- Each `aborted:` or `gas-reserve:` refusal (the EOA short, for instance) still leaves one `failed` operation per
+  `backoff.initialMs` until it clears (the executor itself notifies the gas reserve).
+- R7 guard c reads only the reporter routes in `topology.routes` on the pair's home chain; a reporter outside the
+  reporter lane is not checked (the failure's pre-simulation still catches a dispatch that reverts). A failure parked
+  by guard b is read again only every `executeRuling.recheckMs`.
 - R10 holds only while the ForeignGateway shows the dispute not relayed. A delivery forged before the relay (it needs
   the oracle threshold, and the hash does not cover `templateId`, `templateUri` or `externalDisputeID`) is created
   from its own bytes once the dispute is relayed, after the critical and a warning. Only the last 50 unknown

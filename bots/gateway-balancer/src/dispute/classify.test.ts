@@ -342,6 +342,13 @@ const cases: Case[] = [
     expected: { class: "unexpected-message", action: "park" },
   },
   {
+    name: "UnexpectedMessage for a request the R1 checks did not build: park, never qualifies (R7)",
+    call: "create",
+    outcome: simRevert(hg("UnexpectedMessage")),
+    state: create(RECEIVED, { ...PAST, messageVerified: false }),
+    expected: { class: "unexpected-message", action: "park" },
+  },
+  {
     name: "DisputeAlreadyCreated, the state not created: read again (R6)",
     call: "create",
     outcome: simRevert(hg("DisputeAlreadyCreated")),
@@ -807,6 +814,16 @@ describe("classify: plan §3.6 row by row", () => {
     expect(classify("create", simRevert("none"), create(RECEIVED)).revert).toBeNull();
     expect(classify("failure", simRevert(hg("CreationTimeoutNotPassed")), { home: RECEIVED }).detail).toBe(
       "sendCreationFailure: reverts CreationTimeoutNotPassed()"
+    );
+  });
+
+  it("says in the UnexpectedMessage detail whether the R1 checks built the request", () => {
+    const detail = (messageVerified: boolean) =>
+      classify("create", simRevert(hg("UnexpectedMessage")), create(RECEIVED, { ...PAST, messageVerified })).detail;
+    expect(detail(true)).toBe("createReceivedDispute: reverts UnexpectedMessage() for a checked message: a bot bug");
+    expect(detail(false)).toBe(
+      "createReceivedDispute: reverts UnexpectedMessage() for a request the R1 checks did not build: a bot bug, " +
+        "never a creation failure"
     );
   });
 

@@ -30,7 +30,7 @@ export function factStage(facts: DisputeFacts): DisputeStage {
   return "received";
 }
 
-/** The stages whose next step is on the home chain: the home loop services them (create, and in run 2 the failure). */
+/** The stages whose next step is on the home chain: the home loop services them (the create, or the failure). */
 export const HOME_STAGES: readonly DisputeStage[] = ["awaiting-delivery", "received", "waiting-funds", "failure-due"];
 
 /** The stages the foreign loop follows: relay, the ruling, its execution and the refund. */

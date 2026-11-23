@@ -538,7 +538,7 @@ export function describeJournalContract(name: string, make: (now: () => Date) =>
       expect(await journal.getDispute(PAIR, 5n)).toEqual(reset);
     });
 
-    it("sets owedSince once and never resets it; only another hash resets the row", async () => {
+    it("sets owedSince once and no update changes it; a reset to another hash starts the row over", async () => {
       await journal.recordDispute(probe(6n));
       const first = new Date("2026-03-01T00:00:00Z");
       await journal.updateDispute(PAIR, 6n, {

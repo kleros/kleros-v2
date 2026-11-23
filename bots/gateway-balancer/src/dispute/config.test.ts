@@ -11,8 +11,10 @@ const lane = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta
 
 describe("dispute config", () => {
   it("parses an empty section to the defaults, with no pair serviced", () => {
-    expect(disputeConfigSchema.parse(undefined)).toEqual({ supportedGatewayVersions: ["0.9.0"], pairs: {} });
-    expect(disputeConfigSchema.parse({})).toEqual({ supportedGatewayVersions: ["0.9.0"], pairs: {} });
+    const defaults = { supportedGatewayVersions: ["0.9.0"], versionRecheckMs: 3_600_000, pairs: {} };
+    expect(disputeConfigSchema.parse(undefined)).toEqual(defaults);
+    expect(disputeConfigSchema.parse({})).toEqual(defaults);
+    expect(() => disputeConfigSchema.parse({ versionRecheckMs: 0 })).toThrow();
   });
 
   it("fills every pair default", () => {

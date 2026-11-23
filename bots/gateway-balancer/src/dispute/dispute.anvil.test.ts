@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { encodeFunctionData, http, type Hex } from "viem";
+import { encodeFunctionData, http, parseEventLogs, toFunctionSelector, type Hex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appConfigSchema } from "../config/schema";
@@ -19,6 +19,7 @@ import {
 import {
   call,
   deployTwoStep,
+  dispatchedMessages,
   LIGHTBULB_EXTRA_DATA,
   makeLeg,
   MIN_JURORS,
@@ -55,6 +56,7 @@ const PAIR = "anvil-pair";
 const TEMPLATE_URI = "https://example.org/kleros/lightbulb-template.json?v=1";
 const MNEMONIC = "test test test test test test test test test test test junk";
 const HOUR_MS = 3_600_000;
+const SEND_CREATION_FAILURE_SELECTOR = toFunctionSelector("sendCreationFailure(bytes32)");
 
 /** The bot's view of time: the wall clock, shifted by what the test advances (the chain's time is left alone). */
 class OffsetClock implements Clock {
@@ -448,46 +450,145 @@ describe("the dispute lane on Anvil", () => {
     expect((await row(foreignId)).stage).toBe("done");
   });
 
-  it("marks a dispute past its timeout on chain time failure-due, never fails it, and creates it later", async () => {
+  it("fails a dispute whose final create the court reverts past its timeout, then refunds (R7, R8)", async () => {
     const ruler = testContract("KlerosCoreRuler");
     const setMode = (functionName: string, args: readonly unknown[]) =>
       call(stack.home, stack.accounts.ruler, stack.contracts.ruler, ruler.abi, functionName, [
         stack.contracts.homeGateway,
         ...args,
       ]);
-    // A ruler in automatic mode rules inside createDispute: a court-side revert of the create.
+    // A ruler in automatic mode rules inside createDispute: a court-side revert of the create (DisputeDoesNotExist
+    // with the dispute received), which qualifies for the failure once past the deadline.
     await setMode("changeRulingModeToAutomaticPreset", [1n, false, false]);
+    try {
+      const owner = stack.accounts.requester;
+      const bulb = await isOn(owner);
+      const { foreignId } = await requestAndRelay(owner);
+      const before = executor.requests.length;
+      const sent = notifier.sent.length;
+      await cycle();
+      expect(await row(foreignId)).toMatchObject({ stage: "received", lastClass: "court-reverted" });
+      const hash = (await row(foreignId)).hash;
+      const timeout = await read<bigint>(stack.home, stack.contracts.homeGateway, homeGatewayAbi, "creationTimeout");
+      const homeGateway = new HomeDisputeGatewayAdapter(PAIR, chain, stack.contracts.homeGateway);
+      // Before the deadline, its simulation reverts with data (CreationTimeoutNotPassed).
+      const failureRequest = homeGateway.sendCreationFailureTx(hash);
+      await expect(chain.estimateGas(failureRequest, stack.accounts.bot)).rejects.toThrow(/revertData=/);
+
+      // Past the deadline by the bot's clock only: the chain says not yet, so nothing is failed.
+      clock.offsetMs += Number(timeout) * 1000;
+      await cycle();
+      expect((await row(foreignId)).stage).toBe("received");
+      expect(executor.requests.length).toBe(before);
+      // And on chain time: the final create still reverts for the court, the guards hold, the failure is sent.
+      await anvil.rpc("evm_increaseTime", [Number(timeout)]);
+      await anvil.rpc("evm_mine");
+      clock.offsetMs += HOUR_MS;
+      await cycle();
+      expect(executor.requests.length).toBe(before + 1);
+      expect(executor.requests.at(-1)!.data!.startsWith(SEND_CREATION_FAILURE_SELECTOR)).toBe(true);
+      const failed = await row(foreignId);
+      expect(failed).toMatchObject({ stage: "creation-failed", homeCreationFailed: true, openOperationId: null });
+      expect(await homeState(hash)).toMatchObject({ created: false, creationFailed: true });
+      const failureOp = (await journal.listOperations({ kind: "creation-failure" }))[0]!;
+      expect(failureOp).toMatchObject({ status: "completed", scopes: [{ kind: "gas", chainId: CHAIN_ID }] });
+      const failureTx = (await journal.listTransactions({ operationId: failureOp.id }))[0]!;
+      expect(failureTx.idempotencyKey).toMatch(/:step:failure:a1$/);
+      const failureReceipt = await stack.home.client.getTransactionReceipt({ hash: failureTx.hash! });
+      expect(failed.gas.failure).toEqual({
+        gasUsed: failureReceipt.gasUsed,
+        spentWei: failureReceipt.gasUsed * failureReceipt.effectiveGasPrice,
+      });
+      gasUsed.sendCreationFailure!.push(failureReceipt.gasUsed);
+
+      // The test is the Yaru relayer: it carries the failure to the ForeignGateway, which records it.
+      const messages = dispatchedMessages(failureReceipt, stack.contracts.homeYaho);
+      expect(messages).toHaveLength(1);
+      const [delivered] = await stack.deliverForeign(messages);
+      const [received] = parseEventLogs({
+        abi: foreignGatewayAbi,
+        eventName: "CreationFailureReceived",
+        logs: delivered!.logs,
+      });
+      expect(received!.args).toMatchObject({ _disputeID: foreignId, _disputeHash: hash });
+
+      // The bot executes it: the lightbulb's onDisputeCreationFailed runs and the refund is pending.
+      await cycle();
+      expect(executor.requests.length).toBe(before + 2);
+      const owed = await row(foreignId);
+      expect(owed).toMatchObject({
+        stage: "refund-owed",
+        ruled: true,
+        foreignCreationFailed: true,
+        executed: true,
+        refundPending: true,
+      });
+      const pending = await read<Hex>(
+        stack.foreign,
+        stack.contracts.foreignGateway,
+        foreignGatewayAbi,
+        "pendingRefunds",
+        [foreignId]
+      );
+      expect(pending).toBe(hash);
+      const executeOp = (await journal.listOperations({ kind: "ruling-execution" })).at(-1)!;
+      const executeTx = (await journal.listTransactions({ operationId: executeOp.id }))[0]!;
+      const executeReceipt = await stack.foreign.client.getTransactionReceipt({ hash: executeTx.hash! });
+      const [closed] = parseEventLogs({
+        abi: lightbulb.abi,
+        eventName: "LightbulbRequestFailed",
+        logs: executeReceipt.logs,
+      }) as unknown as Array<{ args: { _owner: Address; _disputeID: bigint } }>;
+      expect(closed!.args._owner.toLowerCase()).toBe(owner.toLowerCase());
+      expect(closed!.args._disputeID).toBe(foreignId);
+      expect(await isOn(owner)).toBe(bulb); // closed without switching
+      expect(owed.gas.execute.gasUsed).toBe(executeReceipt.gasUsed);
+      expect(notifier.sent.slice(sent)).toEqual([]);
+      expect(await journal.listOperations({ status: "attention" })).toEqual([]);
+    } finally {
+      await setMode("changeRulingModeToManual", []);
+    }
+  });
+
+  it("never fails a dispute short of funds past its timeout, and creates it once funded (D-B, D-A)", async () => {
+    const balance = await homeBalance();
+    await call(stack.home, stack.accounts.governor, stack.contracts.homeGateway, homeGatewayAbi, "withdraw", [
+      stack.accounts.governor,
+      balance,
+    ]);
     const { foreignId } = await requestAndRelay();
     const before = executor.requests.length;
+    const sent = notifier.sent.length;
     await cycle();
-    expect(await row(foreignId)).toMatchObject({ stage: "received", lastClass: "court-reverted" });
+    expect(await row(foreignId)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
     const timeout = await read<bigint>(stack.home, stack.contracts.homeGateway, homeGatewayAbi, "creationTimeout");
-    const homeGateway = new HomeDisputeGatewayAdapter(PAIR, chain, stack.contracts.homeGateway);
-    const failureTx = homeGateway.sendCreationFailureTx((await row(foreignId)).hash);
-    await expect(chain.estimateGas(failureTx, stack.accounts.bot)).rejects.toThrow(/revertData=/);
-
-    // Past the deadline by the bot's clock only: the chain says not yet, so the row is not failure-due.
-    clock.offsetMs += Number(timeout) * 1000;
-    await cycle();
-    expect((await row(foreignId)).stage).toBe("received");
-    // And on chain time.
-    await anvil.rpc("evm_increaseTime", [Number(timeout)]);
+    await anvil.rpc("evm_increaseTime", [Number(timeout) + 3_600]);
     await anvil.rpc("evm_mine");
-    clock.offsetMs += HOUR_MS;
+    clock.offsetMs += Number(timeout) * 1000 + 2 * HOUR_MS;
     await cycle();
-    expect(await row(foreignId)).toMatchObject({ stage: "failure-due", lastClass: "court-reverted" });
-    expect((await summary()).failureDue).toBe(1);
-    gasUsed.sendCreationFailure!.push(await chain.estimateGas(failureTx, stack.accounts.bot));
+    await cycle();
+    expect(await row(foreignId)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
+    expect(await summary()).toMatchObject({ waitingFunds: { count: 1, pastDeadline: 1 } });
+    // The chain would accept the failure (its simulation passes), but funding never fails a dispute.
+    const homeGateway = new HomeDisputeGatewayAdapter(PAIR, chain, stack.contracts.homeGateway);
+    const hash = (await row(foreignId)).hash;
+    await chain.estimateGas(homeGateway.sendCreationFailureTx(hash), stack.accounts.bot);
     expect(executor.requests.length).toBe(before);
-    expect((await homeState((await row(foreignId)).hash)).creationFailed).toBe(false);
+    expect((await homeState(hash)).creationFailed).toBe(false);
+    expect(notifier.sent.slice(sent).map((entry) => [entry.severity, entry.dedupKey])).toEqual([
+      ["warning", `dispute:${PAIR}:waiting-funds`],
+      ["critical", `dispute:${PAIR}:waiting-funds-overdue`],
+    ]);
 
-    // Creation stays possible past the deadline (R6): the court accepts again, the bot creates.
-    await setMode("changeRulingModeToManual", []);
+    // Creation stays possible past the deadline (R6): funded, the final attempt passes and the bot creates it.
+    await send(stack.home, stack.accounts.governor, stack.contracts.homeGateway, "0x", { value: balance });
     clock.offsetMs += HOUR_MS;
     await cycle();
     expect(executor.requests.length).toBe(before + 1);
+    expect(executor.requests.at(-1)!.data!.startsWith(CREATE_RECEIVED_DISPUTE_SELECTOR)).toBe(true);
     expect(await row(foreignId)).toMatchObject({ stage: "created", openOperationId: null });
-    expect((await summary()).failureDue).toBe(0);
+    expect(await homeState(hash)).toMatchObject({ created: true, creationFailed: false });
+    expect(await summary()).toMatchObject({ waitingFunds: { count: 0 }, failureDue: 0 });
   });
 
   it("raises one critical for an unknown delivery and never services it (R10)", async () => {
@@ -534,7 +635,7 @@ describe("the dispute lane on Anvil", () => {
     expect(notifier.sent.length).toBe(sent);
     // Every booked gas record is a receipt's: gasUsed times effectiveGasPrice.
     for (const entry of await journal.listDisputes({ pairId: PAIR })) {
-      for (const action of ["create", "execute"] as const) {
+      for (const action of ["create", "execute", "failure"] as const) {
         const { gasUsed: used, spentWei } = entry.gas[action];
         expect(spentWei === 0n || spentWei % used === 0n).toBe(true);
       }

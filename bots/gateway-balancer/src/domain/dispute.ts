@@ -122,7 +122,10 @@ export interface DisputeUpdate {
   foreignCreationFailed?: boolean;
   executed?: boolean;
   refundPending?: boolean;
-  /** Set once: ignored when the row already has one, so a refund's age never restarts (D-E). */
+  /**
+   * Set once: ignored when the row already has one, so no update restarts a refund's age (D-E). Only `resetDispute`,
+   * when the foreign ID now holds another dispute, starts the row over, `owedSince` included.
+   */
   owedSince?: Date;
   stage?: DisputeStage;
   nextCheckAt?: Date | null;

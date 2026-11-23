@@ -125,7 +125,7 @@ export const DISPUTE_CLASSES = {
   "rpc-error": "the pre-simulation failed without revert data: transport, timeout or rate limit",
   "unproven-failure": "the executor failed with no revert bytes and no refusal prefix: no revert is proven",
   "insufficient-funds": "the HomeGateway's balance is below the arbitration cost (D-B)",
-  "unexpected-message": "the HomeGateway rejects the checked message: a bot bug (R7)",
+  "unexpected-message": "the HomeGateway rejects the message as not the delivered one: a bot bug (R7)",
   "selector-contradicts-state":
     "the revert says done, not delivered or not ruled, the state does not: never trusted (R6)",
   "court-reverted": "the court reverts the creation with a decoded reason (R7 qualifies)",
@@ -474,7 +474,12 @@ export function classify<C extends DisputeAction>(
     return result("insufficient-funds", "wait-funds", `reverts ${reason}`, { revert, funds: { required, available } });
   }
   if (named(revert, "UnexpectedMessage")) {
-    return result("unexpected-message", "park", `reverts ${reason} for a checked message: a bot bug`, { revert });
+    // A bot bug either way: the lane only builds a create from the R1 checks (createTx), so an unchecked request
+    // reaching here is a bug too. The detail says which one; neither ever qualifies.
+    const which = createState.messageVerified
+      ? "for a checked message: a bot bug"
+      : "for a request the R1 checks did not build: a bot bug, never a creation failure";
+    return result("unexpected-message", "park", `reverts ${reason} ${which}`, { revert });
   }
   if (named(revert, "DisputeAlreadyCreated", "CreationFailureAlreadySent")) {
     return result("selector-contradicts-state", "recheck", `reverts ${reason}, which the state contradicts`, {

@@ -45,7 +45,10 @@ const executeRulingSchema = z
 
 const creationFailureSchema = z
   .object({
-    /** Oracles with no home reporter by design (light clients), counted by R7's guard b (run 2). */
+    /**
+     * Oracle IDs with no home reporter by design (light clients): R7's guard b counts them towards the dispute's
+     * threshold although `oracles(id).outboundReporter` is zero. Any other oracle with a zero reporter is muted.
+     */
     lightClientOracles: z.array(z.number().int().min(0)).default([]),
     /**
      * The bot-clock pre-filter of the deadline: the lane asks the chain (a read-only `sendCreationFailure` simulation)
@@ -111,6 +114,11 @@ export const disputeConfigSchema = z
   .object({
     /** R2: both gateways of a pair must report one of these `version()`s, or the pair's dispute lane stays off. */
     supportedGatewayVersions: z.array(z.string().min(1)).min(1).default(["0.9.0"]),
+    /**
+     * How long a supported answer of the R2 gate holds before the lane reads both `version()`s again (a gateway
+     * upgraded in place while the bot runs). The gate is also read again before every `sendCreationFailure` submit.
+     */
+    versionRecheckMs: positiveMs.default(3_600_000),
     /** Per topology pair id; checked against the topology by `createDisputeLoops`. */
     pairs: z.record(z.string().min(1), pairDisputeConfigSchema).default({}),
   })

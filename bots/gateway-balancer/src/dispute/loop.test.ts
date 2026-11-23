@@ -1,11 +1,17 @@
-import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, slice, type Hex } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, slice, toFunctionSelector, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { foreignGatewayAbi, homeGatewayAbi } from "../contracts/abi";
-import type { DisputeRecord, TxRequest } from "../domain";
-import { computeDisputeHash, decodeDisputeMessage, encodeDisputeMessage } from "../gateway/disputeMessage";
+import type { DisputeRecord, JsonValue, TxRequest } from "../domain";
+import {
+  computeDisputeHash,
+  CREATE_RECEIVED_DISPUTE_SELECTOR,
+  decodeDisputeMessage,
+  encodeDisputeMessage,
+} from "../gateway/disputeMessage";
 import { withBuffer } from "../platform/executor/executor";
 import { ABORTED, GAS_CAP, GAS_RESERVE, type SubmitOptions, type SubmitOutcome } from "../ports";
 import {
+  EXAMPLE_ADDRESSES,
   exampleConfig,
   fakeHash,
   FakeForeignDisputeGateway,
@@ -21,12 +27,38 @@ const PAIR = "usdc-home";
 const GAS_PRICE = 3n * 10n ** 9n;
 const CREATE_GAS = 250_000n;
 const EXECUTE_GAS = 90_000n;
+const FAILURE_GAS = 300_000n;
 const COST = 10n ** 17n;
 const DAY_MS = 86_400_000;
 
+/**
+ * The pair's home reporter route (oracle 0's reporter) and its reporter lane observation, in the shape
+ * `src/reporter/loop.ts` `recordCapacity` writes.
+ */
+const ROUTE_KEY = "reporter:home->usdc-home";
+const READY_ROUTE = {
+  routeId: "home->usdc-home",
+  pairId: "usdc-home",
+  chainId: 1003,
+  reporter: EXAMPLE_ADDRESSES.reporterHomeToUsdc,
+  balance: 10n ** 17n,
+  lowWater: 10n ** 16n,
+  target: 5n * 10n ** 16n,
+  costPerMessage: 10n ** 15n,
+  holding: 0n,
+  suspended: false,
+  reason: null,
+  openOperation: null,
+};
+/** Oracle 1's home reporter: no route of the topology serves it. */
+const UNROUTED_REPORTER = "0x00000000000000000000000000000000000000e1";
+
+const toJson = (value: unknown) => value as JsonValue;
 const revertError = (data: Hex | "none") => new Error(`Execution reverted for an unknown reason. revertData=${data}`);
 /** A revert with no data: `ChainClient` writes `revertData=none`. */
 const NO_DATA = "none";
+/** Revert data shorter than a selector: it decodes as nothing (`malformed`). */
+const MALFORMED: Hex = "0x1234";
 const hgError = (errorName: string, args?: readonly unknown[]) =>
   encodeErrorResult({ abi: homeGatewayAbi, errorName, args } as never);
 const fgError = (errorName: string) => encodeErrorResult({ abi: foreignGatewayAbi, errorName } as never);
@@ -39,8 +71,10 @@ const errorString = (text: string): Hex => `0x08c379a0${encodeAbiParameters([{ t
  */
 class World {
   homeBalance = 10n ** 18n;
-  /** A court-side revert of `createReceivedDispute` (after the HomeGateway's own checks). */
-  createRevert: Hex | null = null;
+  /** A court-side revert of `createReceivedDispute` (after the HomeGateway's own checks); `none`: no revert data. */
+  createRevert: Hex | "none" | null = null;
+  /** The create's simulation alone throws a transport error (no revert data). */
+  createTransport = false;
   /** The arbitrable's revert inside `executeRuling`. */
   executeRevert: Hex | null = null;
   executeGas = EXECUTE_GAS;
@@ -51,9 +85,11 @@ class World {
   outcome: ((request: TxRequest, options: SubmitOptions) => SubmitOutcome | null) | null = null;
   /**
    * `sendCreationFailure`'s simulation: `dispatch` reverts with no data past the timeout check (a bridge reporter short
-   * of its fee); `stripped` is a node that drops every revert's data, the timeout check's included.
+   * of its fee); `stripped` is a node that drops every revert's data, the timeout check's included; `malformed` is a
+   * node that cuts every revert's data to two bytes, the timeout check's included.
    */
-  failureRevert: "dispatch" | "stripped" | null = null;
+  failureRevert: "dispatch" | "stripped" | "malformed" | null = null;
+  failureGas = FAILURE_GAS;
   /** Every simulation throws a transport error (no revert data): a rate limit, a timeout. */
   rpcDown = false;
   private block = 2000n;
@@ -77,19 +113,26 @@ class World {
         if (!state || state.receivedAt === 0n) throw revertError(hgError("DisputeDoesNotExist"));
         if (state.created) throw revertError(hgError("DisputeAlreadyCreated"));
         if (state.creationFailed) throw revertError(hgError("CreationFailureAlreadySent"));
+        if (this.createTransport) throw new Error("The request took too long to respond.");
         if (this.homeBalance < COST) throw revertError(hgError("InsufficientFunds", [COST, this.homeBalance]));
         if (this.createRevert) throw revertError(this.createRevert);
         return this.createGas;
       }
       if (functionName === "sendCreationFailure") {
-        const state = home.received.get((args![0] as Hex).toLowerCase())!;
+        const state = home.received.get((args![0] as Hex).toLowerCase());
         const now = BigInt(Math.floor(ports.clock.now().getTime() / 1000));
-        const stripped = this.failureRevert === "stripped";
+        const data = (reason: Hex) =>
+          this.failureRevert === "stripped" ? NO_DATA : this.failureRevert === "malformed" ? MALFORMED : reason;
+        // `_pendingDispute`, then the timeout check, then the dispatch.
+        if (!state || state.receivedAt === 0n) throw revertError(data(hgError("DisputeDoesNotExist")));
+        if (state.created) throw revertError(data(hgError("DisputeAlreadyCreated")));
+        if (state.creationFailed) throw revertError(data(hgError("CreationFailureAlreadySent")));
         if (now < state.receivedAt + home.creationTimeoutValue) {
-          throw revertError(stripped ? NO_DATA : hgError("CreationTimeoutNotPassed"));
+          throw revertError(data(hgError("CreationTimeoutNotPassed")));
         }
+        if (this.failureRevert === "malformed") throw revertError(MALFORMED);
         if (this.failureRevert) throw revertError(NO_DATA);
-        return 300_000n;
+        return this.failureGas;
       }
       throw new Error(`World: unexpected home call ${functionName}`);
     }
@@ -107,6 +150,11 @@ class World {
   apply(request: TxRequest): void {
     const { home, foreign } = this.h;
     if (this.isHome(request)) {
+      const { functionName, args } = decodeFunctionData({ abi: homeGatewayAbi, data: request.data! });
+      if (functionName === "sendCreationFailure") {
+        home.update(args![0] as Hex, { creationFailed: true });
+        return;
+      }
       const message = decodeDisputeMessage(slice(request.data!, 4));
       home.update(computeDisputeHash(message, home.foreignChainId, home.foreignGateway), { created: true });
       this.homeBalance -= COST;
@@ -168,7 +216,11 @@ interface Harness {
   restart(): Harness;
 }
 
-function setup(pairConfig: Record<string, unknown> = {}, dispute: Record<string, unknown> = {}): Harness {
+function setup(
+  pairConfig: Record<string, unknown> = {},
+  dispute: Record<string, unknown> = {},
+  options: { route?: Record<string, unknown> | null } = {}
+): Harness {
   const config = exampleConfig({
     dispute: { ...dispute, pairs: { [PAIR]: { enabled: true, homeStartBlock: 0, confirmations: 1, ...pairConfig } } },
   } as never);
@@ -182,6 +234,12 @@ function setup(pairConfig: Record<string, unknown> = {}, dispute: Record<string,
     BigInt(pair.foreignChainId),
     pair.foreignGateway
   );
+  // R7 guards b and c hold unless a test says otherwise: both default oracles have a home reporter, oracle 0's is the
+  // pair's home route (ready by the reporter lane's observation), oracle 1's no route serves.
+  home.reporters.set(0n, EXAMPLE_ADDRESSES.reporterHomeToUsdc);
+  home.reporters.set(1n, UNROUTED_REPORTER);
+  const route = options.route === undefined ? READY_ROUTE : options.route;
+  if (route) void ports.journal.recordObservation(ROUTE_KEY, toJson(route), ports.clock.now()); // written at once
   return build(ports, home, foreign);
 }
 
@@ -485,7 +543,7 @@ describe("dispute lane: the ruling path", () => {
     expect(h.ports.notifier.sent).toEqual([]);
   });
 
-  it("retries a refusal under a new operation and key, counting no attempt (R3)", async () => {
+  it("retries a refusal after the backoff under a new operation and key, counting no attempt (R3, S9 c)", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -496,7 +554,14 @@ describe("dispute lane: the ruling path", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "aborted", openOperationId: null });
     expect((await h.row(1n)).attempts.create).toBe(0);
+    // S9 c: one warning, and nothing again before backoff.initialMs (not one failed operation per tick).
+    await h.tickHome();
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("refused before signing"),
+    ]);
     h.world.outcome = null;
+    h.ports.clock.advance(60_000);
     await h.tickHome();
     const keys = h.ports.executor.submissions.map((submission) => submission.options.idempotencyKey);
     expect(keys).toHaveLength(2);
@@ -908,32 +973,49 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
-  it("marks a dispute past its creation timeout failure-due, by chain time, and never sends the failure", async () => {
+  it("sends the creation failure past the timeout on chain time once the final create reverts in court", async () => {
     const h = setup();
     h.world.createRevert = errorString("court says no");
     h.dispute();
     await h.tick();
     expect((await h.row(1n)).stage).toBe("received");
-    // The bot clock is past the deadline but within the margin of it: the chain decides.
+    // Inside the margin before the deadline: the chain says not yet, so neither failure-due nor a failure.
     h.ports.clock.advance(7 * DAY_MS - 60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).stage).toBe("received");
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    // Past it on chain time: the final create reverts for the court (R7 qualifies), the guards hold, it is sent.
     h.ports.clock.advance(3_600_000);
     await h.tickHome();
-    let row = await h.row(1n);
-    expect(row).toMatchObject({ stage: "failure-due", lastClass: "court-reverted" });
-    expect(row.attempts.create).toBeGreaterThan(0);
-    expect((await h.summary()).failureDue).toBe(1);
-    for (let i = 0; i < 5; i++) {
-      h.ports.clock.advance(3_600_000);
-      await h.tickHome();
-    }
-    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
-    // The create still lands past the deadline (R6): whichever lands first wins.
-    h.world.createRevert = null;
-    h.ports.clock.advance(3_600_000);
+    const [failure] = callsTo(h, "sendCreationFailure");
+    expect(callsTo(h, "createReceivedDispute")).toEqual([]);
+    const [operation] = await h.ports.journal.listOperations({ kind: "creation-failure" });
+    expect(operation).toMatchObject({ status: "completed", scopes: [{ kind: "gas", chainId: 1003 }] });
+    expect(failure!.options).toMatchObject({
+      idempotencyKey: submitKey(operation!.id, "failure", 1),
+      maxGas: 3_000_000n,
+    });
+    expect(failure!.request).toMatchObject({ value: 0n });
+    expect(failure!.request.gas).toBeUndefined();
+    const row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "creation-failed", homeCreationFailed: true, openOperationId: null });
+    expect(row.gas.failure).toEqual({ gasUsed: FAILURE_GAS, spentWei: FAILURE_GAS * GAS_PRICE });
+    expect(h.ports.notifier.sent).toEqual([]);
+    // Nothing more at home; the foreign leg executes it once the failure is delivered there (R8).
     await h.tickHome();
-    row = await h.row(1n);
-    expect(row.stage).toBe("created");
-    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    await h.tickForeign();
+    expect((await h.row(1n)).stage).toBe("creation-failed");
+    h.foreign.receive(1n, { creationFailed: true });
+    await h.tickForeign();
+    expect(callsTo(h, "executeRuling")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({
+      stage: "refund-owed",
+      foreignCreationFailed: true,
+      executed: true,
+      refundPending: true,
+    });
+    expect(h.ports.notifier.sent).toEqual([]);
   });
 
   it("keeps a waiting dispute past its deadline waiting through an RPC error: same demand, no new alert", async () => {
@@ -992,6 +1074,8 @@ describe("dispute lane: funds, deadlines and caps", () => {
   it("keeps a failure-due dispute failure-due when one tick's reads fail", async () => {
     const h = setup();
     h.world.createRevert = errorString("court says no");
+    // The failure's dispatch reverts (a reporter short of its fee), so the dispute stays failure-due.
+    h.world.failureRevert = "dispatch";
     h.dispute();
     await h.tick();
     h.ports.clock.advance(7 * DAY_MS + 3_600_000);
@@ -1002,6 +1086,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "rpc-error" });
     expect((await h.summary()).failureDue).toBe(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
   it("leaves waiting-funds once the pre-simulation passes, even when the executor then refuses", async () => {
@@ -1028,7 +1113,11 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tick();
     h.ports.clock.advance(7 * DAY_MS + 3_600_000);
     await h.tickHome();
-    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "court-reverted" });
+    // The deadline is read from that revert (the bot clock past it too); the failure's own pre-simulation then
+    // reverts the same way, so nothing is sent and the failure's attempt is counted (the create's is from before).
+    const row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "failure-due", lastClass: "empty-revert" });
+    expect(row.attempts).toMatchObject({ create: 1, failure: 1 });
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
@@ -1104,7 +1193,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("retries a gas-reserve refusal under a new operation and key, counting no attempt (R3)", async () => {
+  it("backs a gas-reserve refusal off, warns once, retries under a new key, counting no attempt (S9 c)", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -1115,12 +1204,23 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "gas-reserve", openOperationId: null });
     expect((await h.row(1n)).attempts.create).toBe(0);
+    // Still short at the next try: no second warning.
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(h.ports.executor.submissions).toHaveLength(2);
+    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(await h.ports.journal.listOperations({ kind: "dispute-creation", status: "failed" })).toHaveLength(2);
     h.world.outcome = null;
     await h.tickHome();
+    expect(h.ports.executor.submissions).toHaveLength(2);
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
     const keys = h.ports.executor.submissions.map((submission) => submission.options.idempotencyKey);
-    expect(keys).toHaveLength(2);
-    expect(new Set(keys).size).toBe(2);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
     expect((await h.row(1n)).stage).toBe("created");
+    expect((await h.row(1n)).attempts.create).toBe(0);
+    expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
   it("backs off a reverting create and warns once after warnAfterAttempts", async () => {
@@ -1135,6 +1235,1057 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect((await h.row(1n)).attempts.create).toBe(7);
     expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
     expect(h.ports.executor.submissions).toEqual([]);
+  });
+});
+
+describe("dispute lane: the creation failure (R7, S9)", () => {
+  const PAST_DEADLINE_MS = 7 * DAY_MS + 3_600_000;
+  const RULING_MODE_NOT_SET = toFunctionSelector("RulingModeNotSet()");
+  const panic = (code: bigint): Hex => `0x4e487b71${code.toString(16).padStart(64, "0")}`;
+  const failureCriticals = (h: Harness) =>
+    h.ports.notifier.bySeverity("critical").filter((sent) => sent.title.includes("cannot be failed yet"));
+
+  /** A dispute whose create the court reverts with `reason` before its deadline, then the clock past the deadline. */
+  async function overdue(h: Harness, reason: Hex | "none" | null = errorString("court says no")) {
+    h.world.createRevert = reason;
+    const dispute = h.dispute();
+    await h.tick();
+    expect((await h.row(dispute.foreignId)).stage).toBe(reason ? "received" : "created");
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    return dispute;
+  }
+
+  it.each([
+    ["Error(string)", errorString("court says no")],
+    ["Panic", panic(0x11n)],
+    ["a custom error the HomeGateway ABI does not name (A4)", `${RULING_MODE_NOT_SET}` as Hex],
+    ["DisputeDoesNotExist with receivedAt set (a ruler ruling inside createDispute)", hgError("DisputeDoesNotExist")],
+    ["another HomeGateway error", hgError("TransferFailed")],
+  ])("sends the failure when the final create reverts with %s", async (_, reason) => {
+    const h = setup();
+    await overdue(h, reason);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect(callsTo(h, "createReceivedDispute")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", homeCreationFailed: true });
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>, (h: Harness) => void, string]>([
+    ["a revert with no data", {}, (h) => (h.world.createRevert = NO_DATA), "empty-revert"],
+    ["revert data that does not decode", {}, (h) => (h.world.createRevert = MALFORMED), "malformed-revert"],
+    ["a transport error", {}, (h) => (h.world.createTransport = true), "rpc-error"],
+    [
+      "a soft-cap skip",
+      { gasCaps: { createReceivedDispute: 260_000 } },
+      (h) => (h.world.createRevert = null),
+      "over-soft-cap",
+    ],
+    [
+      "an aborted: refusal",
+      {},
+      (h) => {
+        h.world.createRevert = null;
+        h.world.outcome = () => ({ status: "failed", error: `${ABORTED} shutdown requested revertData=none` });
+      },
+      "aborted",
+    ],
+    [
+      "a gas-reserve: refusal",
+      {},
+      (h) => {
+        h.world.createRevert = null;
+        h.world.outcome = () => ({ status: "failed", error: `${GAS_RESERVE} reserve short revertData=none` });
+      },
+      "gas-reserve",
+    ],
+    [
+      "a gas-cap: refusal",
+      {},
+      (h) => {
+        h.world.createRevert = null;
+        h.world.outcome = () => ({ status: "failed", error: `${GAS_CAP} 2600000 above 3000000 revertData=none` });
+      },
+      "gas-cap",
+    ],
+    ["a missing stored message (homeStartBlock after the delivery)", { homeStartBlock: 995 }, () => {}, "no-message"],
+    [
+      "DisputeAlreadyCreated while the state says not created (a lagging node)",
+      {},
+      (h) => (h.world.createRevert = hgError("DisputeAlreadyCreated")),
+      "selector-contradicts-state",
+    ],
+    [
+      "CreationFailureAlreadySent while the state says not failed (a lagging node)",
+      {},
+      (h) => (h.world.createRevert = hgError("CreationFailureAlreadySent")),
+      "selector-contradicts-state",
+    ],
+  ])("never fails on %s: it retries, with one critical per dispute (R7)", async (_, pairConfig, fault, cls) => {
+    const h = setup(pairConfig);
+    await overdue(h);
+    fault(h);
+    for (let i = 0; i < 4; i++) {
+      await h.tickHome();
+      h.ports.clock.advance(3_600_000);
+    }
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.ports.journal.listOperations({ kind: "creation-failure" })).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: cls, homeCreationFailed: false });
+    expect(failureCriticals(h)).toHaveLength(1);
+    expect(failureCriticals(h)[0]!.dedupKey).toBe(`dispute:${PAIR}:1:failure-undecided`);
+    if (cls === "no-message") return; // the message never arrives: it is never failed
+    // Once a final attempt proves the court's reason, the failure goes.
+    h.world.createRevert = errorString("court says no");
+    h.world.createTransport = false;
+    h.world.outcome = null;
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect((await h.row(1n)).stage).toBe("creation-failed");
+    expect(failureCriticals(h)).toHaveLength(1);
+  });
+
+  it.each([
+    ["DisputeAlreadyCreated", { created: true }, "done-elsewhere", "created"],
+    ["CreationFailureAlreadySent", { creationFailed: true }, "moot", "creation-failed"],
+  ])(
+    "confirms a final create reverting %s by state past the deadline: done, no failure, no critical (R7)",
+    async (_, effect, cls, stage) => {
+      const h = setup();
+      const dispute = await overdue(h);
+      // Another account's transaction lands between the lane's state read and the final create's pre-simulation.
+      h.ports.chains.get(1003)!.estimate = (request) => {
+        if (request.data!.startsWith(CREATE_RECEIVED_DISPUTE_SELECTOR)) h.home.update(dispute.hash, effect);
+        return h.world.simulate(request);
+      };
+      await h.tickHome();
+      expect(await h.row(1n)).toMatchObject({ stage, lastClass: cls, openOperationId: null });
+      await h.tickHome();
+      expect(h.ports.executor.submissions).toEqual([]);
+      expect(await h.ports.journal.listOperations({})).toEqual([]);
+      expect(h.ports.notifier.sent).toEqual([]);
+      expect((await h.summary()).failureHeld).toEqual([]);
+    }
+  );
+
+  it("remembers that critical across a restart (the home observation)", async () => {
+    const h = setup({ homeStartBlock: 995 });
+    await overdue(h);
+    await h.tickHome();
+    expect(failureCriticals(h)).toHaveLength(1);
+    const restarted = h.restart();
+    h.ports.clock.advance(3_600_000);
+    await restarted.tickHome();
+    expect(await restarted.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "no-message" });
+    expect(failureCriticals(h)).toHaveLength(1);
+  });
+
+  it("never fails on UnexpectedMessage or a message that fails the R1 checks: it parks, a bot bug", async () => {
+    const unexpected = setup();
+    await overdue(unexpected);
+    unexpected.world.createRevert = hgError("UnexpectedMessage");
+    await unexpected.tickHome();
+    const mangled = setup();
+    const dispute = await overdue(mangled);
+    // The stored message and the log at its locator both carry other bytes (a redacted templateUri, say).
+    const wrong = encodeDisputeMessage({ ...dispute.message, templateUri: "https://[redacted]" });
+    mangled.home.logs[0]!.message.data = wrong;
+    const stored = (await mangled.row(1n)).message!;
+    await mangled.ports.journal.updateDispute(PAIR, 1n, { message: { ...stored, data: wrong } });
+    await mangled.tickHome();
+    for (const h of [unexpected, mangled]) {
+      h.ports.clock.advance(DAY_MS);
+      await h.tickHome();
+      expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+      const row = await h.row(1n);
+      expect(row.stage).toBe("parked");
+      expect(row.parkedReason).toMatch(/^create: /);
+      expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.title)).toEqual([
+        expect.stringContaining("cannot be built"),
+      ]);
+    }
+  });
+
+  it("never fails for funding: past the deadline it waits, with the daily critical, then creates (D-B)", async () => {
+    const h = setup();
+    h.world.homeBalance = 0n;
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    for (let day = 0; day < 3; day++) {
+      await h.tickHome();
+      h.ports.clock.advance(DAY_MS);
+    }
+    expect(await h.row(1n)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:waiting-funds-overdue`,
+      `dispute:${PAIR}:waiting-funds-overdue`,
+      `dispute:${PAIR}:waiting-funds-overdue`,
+    ]);
+    // Funded past the deadline: the final attempt passes, so it is created (D-A), never failed.
+    h.world.homeBalance = 10n ** 18n;
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreationFailed: false });
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
+  it("creates a dispute past its deadline when its final attempt passes, never failing it (D-A)", async () => {
+    const h = setup();
+    await overdue(h);
+    h.world.createRevert = null;
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+  });
+
+  it("holds the failure while a create operation of the dispute is in attention (guard a)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    const stale = await h.ports.journal.createOperation({
+      kind: "dispute-creation",
+      description: "an earlier create whose transaction was lost",
+      scopes: [],
+      pairId: PAIR,
+      payload: toJson({ foreignId: 1n, hash: dispute.hash, action: "create" }),
+    });
+    await h.ports.journal.updateOperation(stale.id, { status: "attention", lastError: "unknown" });
+    await h.tickHome();
+    await h.tickHome();
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "failure-guard-a" });
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure-guard-a`,
+    ]);
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:failure-held`,
+    ]);
+    expect((await h.summary()).failureHeld).toEqual([{ foreignId: 1n, guard: "a", since: expect.any(String) }]);
+    // The operator closes it: the failure goes after the backoff.
+    await h.ports.journal.updateOperation(stale.id, { status: "failed", lastError: "closed by the operator" });
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect((await h.summary()).failureHeld).toEqual([]);
+  });
+
+  it("parks a failure too few oracles could carry, with one critical, and sends it later (guard b)", async () => {
+    const h = setup({ executeRuling: { recheckMs: 6 * 3_600_000 } });
+    h.home.reporters.delete(1n); // muted: oracles(1).outboundReporter is zero
+    await overdue(h);
+    await h.tickHome();
+    let row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "parked", lastClass: "failure-guard-b" });
+    expect(row.parkedReason).toMatch(/^failure: guard b: 1 of the dispute's 2 oracles/);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    const titles = () => h.ports.notifier.bySeverity("critical").map((sent) => sent.title);
+    expect(titles()).toEqual([
+      expect.stringContaining("could never verify"),
+      expect.stringContaining("their creation failure held"),
+    ]);
+    expect((await h.summary()).parked).toEqual([{ foreignId: 1n, reason: row.parkedReason }]);
+    // Not read again before recheckMs; at it, the create is tried first, then the oracles: still parked, silently.
+    await h.tickHome();
+    h.ports.clock.advance(6 * 3_600_000);
+    const creates = h.home.reads.filter((read) => read.method === "receivedDispute").length;
+    await h.tickHome();
+    expect(h.home.reads.filter((read) => read.method === "receivedDispute").length).toBeGreaterThan(creates);
+    row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "parked", lastClass: "failure-guard-b" });
+    expect(row.nextCheckAt!.getTime()).toBe(h.ports.clock.now().getTime() + 6 * 3_600_000);
+    expect(titles()).toHaveLength(2);
+    // The governor gives oracle 1 a reporter again: the next re-check sends it.
+    h.home.reporters.set(1n, UNROUTED_REPORTER);
+    h.ports.clock.advance(6 * 3_600_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect((await h.row(1n)).stage).toBe("creation-failed");
+    expect(titles()).toHaveLength(2);
+  });
+
+  it("counts a light-client oracle of creationFailure.lightClientOracles towards the threshold (guard b)", async () => {
+    const h = setup({ creationFailure: { lightClientOracles: [1] } });
+    h.home.reporters.delete(1n);
+    await overdue(h);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    // Both muted: one light client is not enough for threshold 2.
+    const other = setup({ creationFailure: { lightClientOracles: [1] } });
+    other.home.reporters.clear();
+    await overdue(other);
+    await other.tickHome();
+    expect(callsTo(other, "sendCreationFailure")).toEqual([]);
+    expect((await other.row(1n)).parkedReason).toContain("1 of the dispute's 2 oracles");
+  });
+
+  it("leaves a guard-b park when a later create attempt passes: the create wins (R6)", async () => {
+    const h = setup({ executeRuling: { recheckMs: 6 * 3_600_000 } });
+    h.home.reporters.clear();
+    await overdue(h);
+    await h.tickHome();
+    expect((await h.row(1n)).stage).toBe("parked");
+    h.world.createRevert = null;
+    h.ports.clock.advance(6 * 3_600_000);
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    await h.tickHome();
+    expect((await h.summary()).failureHeld).toEqual([]);
+  });
+
+  it("holds the failure while a home reporter route is not observed, suspended or short (guard c)", async () => {
+    const h = setup({}, {}, { route: null });
+    await overdue(h);
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "failure-guard-c" });
+    expect((await h.row(1n)).lastError).toContain("home->usdc-home: no reporter observation yet");
+    const record = (value: Record<string, unknown>) =>
+      h.ports.journal.recordObservation(ROUTE_KEY, toJson({ ...READY_ROUTE, ...value }), h.ports.clock.now());
+    await record({ suspended: true, reason: "no costPerMessage configured" });
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastError).toContain("suspended (no costPerMessage configured)");
+    await record({ balance: 10n ** 15n });
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastError).toContain("short (balance 1000000000000000 below low-water");
+    await record({ balance: null });
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastError).toContain("balance unknown");
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    // One warning for the dispute and guard; the held critical again a day later, while it lasts.
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure-guard-c`,
+    ]);
+    expect(h.ports.notifier.bySeverity("critical")).toHaveLength(1);
+    h.ports.clock.advance(DAY_MS);
+    await h.tickHome();
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:failure-held`,
+      `dispute:${PAIR}:failure-held`,
+    ]);
+    // Ready: the failure goes.
+    await record({});
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+  });
+
+  it("reads only the routes of this pair on its home chain serving the dispute's reporters (guard c)", async () => {
+    const h = setup();
+    // Oracle 1's reporter is the eth-home pair's home reporter: that pair's route does not serve this one.
+    h.home.reporters.set(1n, EXAMPLE_ADDRESSES.reporterHomeToEth);
+    await h.ports.journal.recordObservation(
+      "reporter:home->eth-home",
+      toJson({ ...READY_ROUTE, suspended: true, reason: "attention" }),
+      h.ports.clock.now()
+    );
+    await overdue(h);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+  });
+
+  it("holds the failure while the ForeignGateway shows the dispute not relayed (guard d)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    dispute.data.relayed = false; // a lagging foreign RPC
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "failure-guard-d" });
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure-guard-d`,
+    ]);
+    dispute.data.relayed = true;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+  });
+
+  it("lets a create that lands while the failure is held win (R6)", async () => {
+    const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
+    await overdue(h);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    h.world.createRevert = null; // the court accepts again
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect((await h.row(1n)).stage).toBe("created");
+    expect((await h.summary()).failureHeld).toEqual([]);
+  });
+
+  it("settles a failure another create beat by state: done, no attention, no create of its own (R6)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    // Another account creates it after the lane decided to fail it, before the executor's own simulation.
+    h.world.beforeSubmit = () => h.home.update(dispute.hash, { created: true });
+    await h.tickHome();
+    h.world.beforeSubmit = null;
+    const [operation] = await h.ports.journal.listOperations({ kind: "creation-failure" });
+    expect(operation!.status).toBe("completed");
+    expect(await h.row(1n)).toMatchObject({ stage: "created", lastClass: "moot", openOperationId: null });
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toEqual([]);
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    expect(await h.ports.journal.listOperations({ status: "attention" })).toEqual([]);
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("sends no create while its failure is pending, and no failure while its create is pending (R6)", async () => {
+    const h = setup();
+    await overdue(h);
+    let key = "";
+    h.world.outcome = (_, options) => {
+      key = options.idempotencyKey;
+      return { status: "pending", hash: fakeHash(key) };
+    };
+    await h.tickHome();
+    expect(key).toMatch(/:step:failure:a1$/);
+    h.world.outcome = null;
+    h.world.createRevert = null; // the court would accept a create now
+    for (let i = 0; i < 3; i++) {
+      h.ports.clock.advance(3_600_000);
+      await h.tickHome();
+    }
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    const request = h.ports.executor.submissions[0]!.request;
+    h.world.apply(request);
+    h.ports.executor.settle(key, h.world.confirm(request, key, FAILURE_GAS));
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", openOperationId: null });
+    expect((await h.row(1n)).gas.failure.gasUsed).toBe(FAILURE_GAS);
+
+    // The other way round: a create pending past the deadline holds every failure back.
+    const other = setup();
+    await overdue(other);
+    other.world.createRevert = null;
+    other.world.outcome = (_, options) => ({ status: "pending", hash: fakeHash(options.idempotencyKey) });
+    await other.tickHome();
+    other.world.outcome = null;
+    other.world.createRevert = errorString("court says no");
+    for (let i = 0; i < 3; i++) {
+      other.ports.clock.advance(3_600_000);
+      await other.tickHome();
+    }
+    expect(callsTo(other, "sendCreationFailure")).toEqual([]);
+    expect(other.ports.executor.submissions).toHaveLength(1);
+    expect((await other.row(1n)).openOperationId).not.toBeNull();
+  });
+
+  it("marks a replaced sendCreationFailure attention, sends nothing more, closes the row by state (R4)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    h.world.outcome = (_, options) => ({
+      status: "replaced",
+      hash: fakeHash(options.idempotencyKey),
+      replacedByHash: fakeHash("other"),
+    });
+    await h.tickHome();
+    h.world.outcome = null;
+    const [operation] = await h.ports.journal.listOperations({ kind: "creation-failure" });
+    expect(operation!.status).toBe("attention");
+    h.world.createRevert = null;
+    for (let i = 0; i < 3; i++) {
+      h.ports.clock.advance(3_600_000);
+      await h.tickHome();
+    }
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    expect((await h.row(1n)).openOperationId).toBe(operation!.id);
+    h.home.update(dispute.hash, { creationFailed: true });
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", openOperationId: null });
+    expect((await h.ports.journal.getOperation(operation!.id))!.status).toBe("attention");
+    expect(h.ports.notifier.sent.map((sent) => sent.title)).toEqual([
+      expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home needs attention"),
+    ]);
+  });
+
+  it("closes a row on a replaced or unknown outcome by state only once that state is confirmed (S9 a)", async () => {
+    const h = setup({ confirmations: 3 });
+    const dispute = h.dispute();
+    await h.tickForeign();
+    let key = "";
+    h.world.outcome = (_, options) => {
+      key = options.idempotencyKey;
+      return { status: "pending", hash: fakeHash(options.idempotencyKey) };
+    };
+    await h.tickHome();
+    h.world.outcome = null;
+    // Someone else's create shows at the head only, and the bot's own transaction is lost.
+    h.home.update(dispute.hash, { created: true });
+    const receivedDispute = h.home.receivedDispute.bind(h.home);
+    let deep = false;
+    h.home.receivedDispute = async (hash, block) => {
+      const received = await receivedDispute(hash, block);
+      return block !== undefined && !deep ? { ...received, created: false } : received;
+    };
+    h.ports.executor.settle(key, { status: "unknown", hash: fakeHash(key), detail: "the node lost the transaction" });
+    await h.tickHome();
+    const [operation] = await h.ports.journal.listOperations({ kind: "dispute-creation" });
+    expect(operation!.status).toBe("attention");
+    // The head says created, the confirmed block does not: the row keeps its operation and its facts.
+    expect(await h.row(1n)).toMatchObject({
+      stage: "received",
+      homeCreated: false,
+      lastClass: "attention",
+      openOperationId: operation!.id,
+    });
+    deep = true;
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true, openOperationId: null });
+    expect(h.ports.executor.submissions).toHaveLength(1);
+  });
+
+  it("reads malformed deadline revert data as passed only past the deadline by the bot clock (S9 a)", async () => {
+    // A node that cuts revert data: CreationTimeoutNotPassed comes back as two bytes that decode as nothing.
+    const h = setup({ creationFailure: { marginSeconds: 3_600 } });
+    h.world.failureRevert = "malformed";
+    h.world.createRevert = errorString("court says no");
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(7 * DAY_MS - 1_800_000); // inside the margin, before the deadline
+    await h.tickHome();
+    expect((await h.row(1n)).stage).toBe("received");
+    expect((await h.row(1n)).attempts.failure).toBe(0);
+    h.ports.clock.advance(3_600_000); // past it
+    await h.tickHome();
+    // Passed: the final create qualifies, the guards hold, and the failure's own pre-simulation reverts malformed.
+    const row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "failure-due", lastClass: "malformed-revert" });
+    expect(row.attempts.failure).toBe(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
+  it("backs a refused failure off, warns once per dispute and call, and retries under a new key (S9 c)", async () => {
+    const h = setup();
+    await overdue(h);
+    let refuse = true;
+    h.world.outcome = (request) =>
+      refuse && request.data!.startsWith(toFunctionSelector("sendCreationFailure(bytes32)"))
+        ? { status: "failed", error: `${GAS_RESERVE} operator gas reserve on home is 0 wei revertData=none` }
+        : null;
+    await h.tickHome();
+    let row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "failure-due", lastClass: "gas-reserve", openOperationId: null });
+    expect(row.attempts.failure).toBe(0);
+    // Not again before backoff.initialMs.
+    await h.tickHome();
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    // Refused again after it (the final create runs first each time): still one warning.
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(h.ports.executor.submissions).toHaveLength(2);
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure:refused`,
+    ]);
+    refuse = false;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    const keys = h.ports.executor.submissions.map((submission) => submission.options.idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every((key) => key.endsWith(":step:failure:a1"))).toBe(true);
+    expect(callsTo(h, "createReceivedDispute")).toEqual([]);
+    row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "creation-failed", homeCreationFailed: true });
+    expect(row.attempts.failure).toBe(0);
+    expect(await h.ports.journal.listOperations({ kind: "creation-failure", status: "failed" })).toHaveLength(2);
+    expect(h.ports.notifier.bySeverity("critical")).toEqual([]);
+  });
+
+  it("warns once per dispute and guard as a held failure moves between guards (S9 d)", async () => {
+    const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
+    const dispute = await overdue(h);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    await h.ports.journal.recordObservation(ROUTE_KEY, toJson(READY_ROUTE), h.ports.clock.now());
+    dispute.data.relayed = false;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-d");
+    dispute.data.relayed = true;
+    await h.ports.journal.recordObservation(
+      ROUTE_KEY,
+      toJson({ ...READY_ROUTE, suspended: true, reason: "attention" }),
+      h.ports.clock.now()
+    );
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure-guard-c`,
+      `dispute:${PAIR}:1:failure-guard-d`,
+    ]);
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:failure-held`,
+    ]);
+    expect((await h.summary()).failureHeld).toEqual([{ foreignId: 1n, guard: "c", since: expect.any(String) }]);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
+  it("raises the held critical again only a day later, even across a visit that proves nothing (S9 d)", async () => {
+    const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
+    await overdue(h);
+    await h.tickHome();
+    const held = () =>
+      h.ports.notifier.bySeverity("critical").filter((sent) => sent.dedupKey === `dispute:${PAIR}:failure-held`);
+    expect(held()).toHaveLength(1);
+    // One visit where the final create's simulation fails on the transport: it never qualifies (its own critical).
+    h.world.createTransport = true;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("rpc-error");
+    // Held again by the same guard minutes later: no second held critical, no second warning.
+    h.world.createTransport = false;
+    h.ports.clock.advance(3_600_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    expect(held()).toHaveLength(1);
+    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    h.ports.clock.advance(DAY_MS);
+    await h.tickHome();
+    expect(held()).toHaveLength(2);
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:failure-held`,
+      `dispute:${PAIR}:1:failure-undecided`,
+      `dispute:${PAIR}:failure-held`,
+    ]);
+  });
+
+  it("lets the next final attempt decide after its own create reverts on chain past the deadline (R7)", async () => {
+    const h = setup();
+    await overdue(h);
+    const attempts = (await h.row(1n)).attempts.create; // the court's reverts before the deadline
+    // The final create's pre-simulation passes; the transaction then reverts on chain (a receipt carries no data).
+    h.world.createRevert = null;
+    h.world.outcome = (request, options) => {
+      if (!request.data!.startsWith(CREATE_RECEIVED_DISPUTE_SELECTOR)) return null;
+      const mined = h.world.confirm(request, options.idempotencyKey, 30_000n) as { hash: Hex };
+      return { status: "reverted", hash: mined.hash, reason: "execution reverted revertData=none" };
+    };
+    await h.tickHome();
+    h.world.outcome = null;
+    let row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "failure-due", homeCreated: false, openOperationId: null });
+    expect(row.attempts.create).toBe(attempts + 1);
+    expect(h.ports.notifier.sent).toEqual([]);
+    // The next visit, after the backoff, is the final attempt: the court's reason qualifies and the failure goes.
+    h.world.createRevert = errorString("court says no");
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    h.ports.clock.advance(3_600_000); // backoff.maxMs
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    row = await h.row(1n);
+    expect(row.stage).toBe("creation-failed");
+    expect(row.gas.create.gasUsed).toBe(30_000n);
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("skips a failure above its soft cap with one warning, counting no attempt (R5)", async () => {
+    const h = setup({ gasCaps: { sendCreationFailure: 300_000 } });
+    await overdue(h);
+    await h.tickHome();
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "over-soft-cap" });
+    expect((await h.row(1n)).attempts.failure).toBe(0);
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home is over its gas cap"),
+    ]);
+    h.world.failureGas = 200_000n;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+  });
+
+  it("holds the failure while the bot's own create is in attention past its deadline (guard a, S9 d)", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tickForeign();
+    h.world.outcome = (_, options) => ({
+      status: "replaced",
+      hash: fakeHash(options.idempotencyKey),
+      replacedByHash: null,
+    });
+    await h.tickHome();
+    h.world.outcome = null;
+    const [operation] = await h.ports.journal.listOperations({ kind: "dispute-creation" });
+    expect(operation!.status).toBe("attention");
+    // The court reverts every create from now on; before the deadline nothing is held.
+    h.world.createRevert = errorString("court says no");
+    await h.tickHome();
+    expect((await h.row(1n)).stage).toBe("received");
+    // The timeout passes while the operation is in attention: held by guard a, with its warning and the critical.
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    await h.tickHome();
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({
+      stage: "failure-due",
+      lastClass: "attention",
+      openOperationId: operation!.id,
+      nextCheckAt: null,
+    });
+    expect(await h.summary()).toMatchObject({
+      failureDue: 1,
+      attention: 1,
+      failureHeld: [{ foreignId: 1n, guard: "a", since: expect.any(String) }],
+    });
+    const warnings = () => h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey);
+    const criticals = () => h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey);
+    expect(warnings()).toEqual([`dispute:${PAIR}:1:attention:${operation!.id}`, `dispute:${PAIR}:1:failure-guard-a`]);
+    expect(criticals()).toEqual([`dispute:${PAIR}:failure-held`]);
+    expect(h.ports.notifier.bySeverity("critical")[0]!.body).toContain(`create operation ${operation!.id}`);
+    // Again a day later while it lasts, and nothing is sent meanwhile (R4).
+    h.ports.clock.advance(DAY_MS);
+    await h.tickHome();
+    expect(criticals()).toEqual([`dispute:${PAIR}:failure-held`, `dispute:${PAIR}:failure-held`]);
+    expect(warnings()).toHaveLength(2);
+    expect(h.ports.executor.submissions).toHaveLength(1);
+    // The operator closes it: the row is unlinked, then the final create reverts in court and the failure goes.
+    await h.ports.journal.updateOperation(operation!.id, { status: "failed", lastError: "closed by the operator" });
+    await h.tickHome();
+    expect((await h.row(1n)).openOperationId).toBeNull();
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect((await h.row(1n)).stage).toBe("creation-failed");
+    await h.tickHome();
+    expect((await h.summary()).failureHeld).toEqual([]);
+  });
+
+  it("names no guard once guards a-d pass and the failure itself does not go (S9 d)", async () => {
+    const h = setup({}, {}, { route: null });
+    await overdue(h);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    const held = () =>
+      h.ports.notifier.bySeverity("critical").filter((sent) => sent.dedupKey === `dispute:${PAIR}:failure-held`);
+    expect(held()).toHaveLength(1);
+    expect((await h.summary()).failureHeld).toEqual([{ foreignId: 1n, guard: "c", since: expect.any(String) }]);
+    // The reporter lane funds the route, but the failure's own dispatch now reverts (a reporter no route serves).
+    await h.ports.journal.recordObservation(ROUTE_KEY, toJson(READY_ROUTE), h.ports.clock.now());
+    h.world.failureRevert = "dispatch";
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "empty-revert" });
+    expect((await h.summary()).failureHeld).toEqual([{ foreignId: 1n, guard: null, since: expect.any(String) }]);
+    // A day later no critical names guard c: no guard holds it.
+    h.ports.clock.advance(DAY_MS);
+    await h.tickHome();
+    expect(held()).toHaveLength(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    // Held by guard c again: no second warning for it, and the daily critical names it again.
+    await h.ports.journal.recordObservation(
+      ROUTE_KEY,
+      toJson({ ...READY_ROUTE, suspended: true, reason: "attention" }),
+      h.ports.clock.now()
+    );
+    h.ports.clock.advance(3_600_000);
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure-guard-c`,
+    ]);
+    expect(held()).toHaveLength(2);
+  });
+
+  it("sends no create while a creation failure operation of the dispute is in attention (R6)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    const stale = await h.ports.journal.createOperation({
+      kind: "creation-failure",
+      description: "an earlier creation failure whose transaction was lost",
+      scopes: [],
+      pairId: PAIR,
+      payload: toJson({ foreignId: 1n, hash: dispute.hash, action: "failure" }),
+    });
+    await h.ports.journal.updateOperation(stale.id, { status: "attention", lastError: "unknown" });
+    h.world.createRevert = null; // the court would accept a create now
+    await h.tickHome();
+    await h.tickHome();
+    expect(h.ports.executor.submissions).toEqual([]);
+    expect((await h.row(1n)).lastClass).toBe("failure-in-flight");
+    expect((await h.row(1n)).lastError).toContain(`creation failure operation ${stale.id} is attention`);
+    // The operator closes it: the create goes.
+    await h.ports.journal.updateOperation(stale.id, { status: "failed", lastError: "closed by the operator" });
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect((await h.row(1n)).stage).toBe("created");
+  });
+
+  it.each([
+    ["before the failure shows anywhere", false],
+    ["while the failure shows at the head only", true],
+  ])(
+    "marks an unknown sendCreationFailure attention %s, and closes the row only once failed at depth (R4)",
+    async (_, atHead) => {
+      const h = setup({ confirmations: 3 });
+      const dispute = await overdue(h);
+      let key = "";
+      h.world.outcome = (_, options) => {
+        key = options.idempotencyKey;
+        return { status: "pending", hash: fakeHash(key) };
+      };
+      await h.tickHome();
+      h.world.outcome = null;
+      expect(key).toMatch(/:step:failure:a1$/);
+      // The confirmed block lags the head: a creation failure shows there only once `deep`.
+      const receivedDispute = h.home.receivedDispute.bind(h.home);
+      let deep = false;
+      h.home.receivedDispute = async (hash, block) => {
+        const received = await receivedDispute(hash, block);
+        return block !== undefined && !deep ? { ...received, creationFailed: false } : received;
+      };
+      if (atHead) h.home.update(dispute.hash, { creationFailed: true });
+      h.ports.executor.settle(key, { status: "unknown", hash: fakeHash(key), detail: "the node lost the transaction" });
+      await h.tickHome();
+      const [operation] = await h.ports.journal.listOperations({ kind: "creation-failure" });
+      expect(operation!.status).toBe("attention");
+      // Settled against the head, the row keeps its operation and its facts until the confirmed block agrees.
+      const linked = { stage: "failure-due", homeCreationFailed: false, openOperationId: operation!.id };
+      expect(await h.row(1n)).toMatchObject({ ...linked, lastClass: "attention" });
+      // The court accepts creates again: still nothing is sent, neither a create nor another failure.
+      h.world.createRevert = null;
+      for (let i = 0; i < 3; i++) {
+        h.ports.clock.advance(3_600_000);
+        await h.tickHome();
+      }
+      expect(h.ports.executor.submissions).toHaveLength(1);
+      expect(await h.row(1n)).toMatchObject(linked);
+      // The lost failure lands: at the head first, then at the confirmed block.
+      h.home.update(dispute.hash, { creationFailed: true });
+      await h.tickHome();
+      expect(await h.row(1n)).toMatchObject(linked);
+      deep = true;
+      await h.tickHome();
+      expect(await h.row(1n)).toMatchObject({
+        stage: "creation-failed",
+        homeCreationFailed: true,
+        openOperationId: null,
+      });
+      expect((await h.ports.journal.getOperation(operation!.id))!.status).toBe("attention");
+      expect(h.ports.executor.submissions).toHaveLength(1);
+      expect(h.ports.notifier.sent.map((sent) => sent.title)).toEqual([
+        expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home needs attention"),
+      ]);
+    }
+  );
+
+  it("warns once when the creation failure keeps reverting, after warnAfterAttempts", async () => {
+    const h = setup();
+    await overdue(h);
+    h.world.failureRevert = "dispatch";
+    for (let i = 0; i < 5; i++) {
+      await h.tickHome();
+      h.ports.clock.advance(3_600_000);
+    }
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "empty-revert" });
+    expect((await h.row(1n)).attempts.failure).toBe(5);
+    expect(h.ports.notifier.sent.map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure:reverting`]);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
+  it("sweeps creation failure operations a crash left unlinked: fails one never submitted (R6)", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    // The process died between recording the operation and linking it to the row.
+    const stale = await h.ports.journal.createOperation({
+      kind: "creation-failure",
+      description: "left by a crash",
+      scopes: [],
+      pairId: PAIR,
+      payload: toJson({ foreignId: 1n, hash: dispute.hash, action: "failure" }),
+    });
+    h.world.createRevert = null; // the court accepts a create: only an open failure operation could hold it
+    await h.tickHome();
+    expect((await h.ports.journal.getOperation(stale.id))!.status).toBe("failed");
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect((await h.row(1n)).stage).toBe("created");
+  });
+
+  it("sweeps creation failure operations a crash left unlinked: links a sent one again and books its gas", async () => {
+    const h = setup();
+    const dispute = await overdue(h);
+    // The failure was sent and confirmed, then the process died before the row's write that links it.
+    const operation = await h.ports.journal.createOperation({
+      kind: "creation-failure",
+      description: "left by a crash",
+      scopes: [],
+      pairId: PAIR,
+      payload: toJson({ foreignId: 1n, hash: dispute.hash, action: "failure" }),
+    });
+    const key = submitKey(operation.id, "failure", 1);
+    await h.ports.journal.updateOperation(operation.id, {
+      step: "submitting",
+      stepPayload: toJson({ key, attempt: 1, hash: null }),
+    });
+    const request = h.home.sendCreationFailureTx(dispute.hash);
+    h.world.apply(request);
+    h.ports.executor.settle(key, h.world.confirm(request, key, FAILURE_GAS));
+    await h.tickHome();
+    expect((await h.ports.journal.getOperation(operation.id))!.status).toBe("completed");
+    const row = await h.row(1n);
+    expect(row).toMatchObject({ stage: "creation-failed", openOperationId: null });
+    expect(row.gas.failure).toEqual({ gasUsed: FAILURE_GAS, spentWei: FAILURE_GAS * GAS_PRICE });
+    expect(h.ports.executor.submissions).toEqual([]);
+  });
+
+  it("moves a row back to received when the failure's own simulation says the timeout has not passed", async () => {
+    const h = setup();
+    await overdue(h);
+    // The deadline's read reverts with no data (counted as passed, the bot clock being past it too), and the failure's
+    // own pre-simulation then reverts CreationTimeoutNotPassed with data: a lagging or reorged backend.
+    const failureSelector = toFunctionSelector("sendCreationFailure(bytes32)");
+    let failureReads = 0;
+    h.ports.chains.get(1003)!.estimate = (request) => {
+      if (!request.data!.startsWith(failureSelector)) return h.world.simulate(request);
+      failureReads += 1;
+      throw revertError(failureReads === 1 ? NO_DATA : hgError("CreationTimeoutNotPassed"));
+    };
+    await h.tickHome();
+    expect(failureReads).toBe(2);
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "timeout-not-passed" });
+    expect(h.ports.executor.submissions).toEqual([]);
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("warns once per call: one call's refusal does not silence another call's first refusal (S9 c)", async () => {
+    // Home: the failure is refused, then the court accepts again and the create is refused too.
+    const h = setup();
+    await overdue(h);
+    h.world.outcome = () => ({
+      status: "failed",
+      error: `${GAS_RESERVE} operator gas reserve on home is 0 wei revertData=none`,
+    });
+    await h.tickHome();
+    expect((await h.row(1n)).lastClass).toBe("gas-reserve");
+    h.world.createRevert = null;
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:failure:refused`,
+      `dispute:${PAIR}:1:create:refused`,
+    ]);
+    // Foreign: the create is aborted, someone else creates it, and the bot's executeRuling is refused later.
+    const other = setup();
+    const dispute = other.dispute();
+    await other.tickForeign();
+    other.world.outcome = () => ({ status: "failed", error: `${ABORTED} shutdown requested revertData=none` });
+    await other.tickHome();
+    expect((await other.row(1n)).lastClass).toBe("aborted");
+    other.home.update(dispute.hash, { created: true });
+    other.ports.clock.advance(60_000);
+    await other.tickHome();
+    expect(await other.row(1n)).toMatchObject({ stage: "created", lastClass: "aborted" });
+    other.foreign.receive(1n, { ruling: 1n });
+    other.world.outcome = () => ({
+      status: "failed",
+      error: `${GAS_RESERVE} operator gas reserve on foreign is 0 wei revertData=none`,
+    });
+    await other.tickForeign();
+    expect(callsTo(other, "executeRuling")).toHaveLength(1);
+    expect(other.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:create:refused`,
+      `dispute:${PAIR}:1:execute:refused`,
+    ]);
+  });
+
+  it("warns once per call over its gas cap: a create over its cap does not silence the failure's (R5)", async () => {
+    const h = setup({ gasCaps: { createReceivedDispute: 260_000, sendCreationFailure: 300_000 } });
+    h.dispute();
+    await h.tick();
+    expect((await h.row(1n)).lastClass).toBe("over-soft-cap");
+    // Past the deadline the court reverts the create (it qualifies), and the failure is over its own cap.
+    h.world.createRevert = errorString("court says no");
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "over-soft-cap" });
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:create:over-cap`,
+      `dispute:${PAIR}:1:failure:over-cap`,
+    ]);
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+});
+
+describe("dispute lane: the version gate read again (S9 b)", () => {
+  const PAST_DEADLINE_MS = 7 * DAY_MS + 3_600_000;
+
+  it("reads both versions again every versionRecheckMs, and turns the lane off on an in-place upgrade", async () => {
+    const h = setup({}, { versionRecheckMs: 3_600_000 });
+    const versionReads = () => h.home.reads.filter((read) => read.method === "version").length;
+    await h.tick();
+    expect(versionReads()).toBe(1);
+    h.ports.clock.advance(3_599_000);
+    await h.tick();
+    expect(versionReads()).toBe(1);
+    h.ports.clock.advance(1_000);
+    await h.tickForeign();
+    expect(versionReads()).toBe(2);
+    h.foreign.versionValue = "0.9.1";
+    h.ports.clock.advance(3_600_000);
+    expect((await h.tickHome()).status).toBe("suspended");
+    expect((await h.tickForeign()).status).toBe("suspended");
+    h.ports.clock.advance(3_600_000);
+    expect((await h.tickHome()).status).toBe("suspended");
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("unsupported gateway version"),
+    ]);
+    expect((await h.summary()).versionGate).toMatchObject({ status: "unsupported", foreign: "0.9.1" });
+  });
+
+  it("reads the gate again before a failure, and sends nothing on an unsupported answer", async () => {
+    const h = setup({}, { versionRecheckMs: 30 * DAY_MS });
+    h.world.createRevert = errorString("court says no");
+    h.dispute();
+    await h.tick();
+    // Upgraded in place well within versionRecheckMs of the last read: only the read before the failure sees it.
+    h.home.versionValue = "0.9.1";
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    expect((await h.tickHome()).status).toBe("suspended");
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.ports.journal.listOperations({ kind: "creation-failure" })).toEqual([]);
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("unsupported gateway version"),
+    ]);
+    expect((await h.tickForeign()).status).toBe("suspended");
+    expect((await h.tickHome()).status).toBe("suspended");
+    expect(h.ports.notifier.bySeverity("critical")).toHaveLength(1);
+  });
+
+  it("does nothing more for the pair this tick when the gate is unreadable before a failure", async () => {
+    const h = setup({}, { versionRecheckMs: 30 * DAY_MS });
+    h.world.createRevert = errorString("court says no");
+    h.dispute();
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    const before = await h.row(2n);
+    const version = h.home.version.bind(h.home);
+    h.home.version = async () => {
+      throw new Error("HTTP request failed. Status: 503");
+    };
+    expect((await h.tickHome()).status).toBe("deferred");
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    // #1 stopped at the gate; #2 was not serviced at all this tick.
+    expect((await h.row(2n)).updatedAt).toEqual(before.updatedAt);
+    h.home.version = version;
+    await h.tickHome();
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(2);
+    expect(h.ports.notifier.sent).toEqual([]);
   });
 });
 
