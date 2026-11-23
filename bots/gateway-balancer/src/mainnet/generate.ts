@@ -106,7 +106,9 @@ function readDeployment(deploymentsDir: string, side: "foreign" | "home"): Recor
 /**
  * Gateway addresses from the deploy output; a flag replaces the file of its side (that file is then not read). The
  * HomeGateway's deployment block is `homeStartBlock` when given, else its file's `receipt.blockNumber` (none when the
- * HomeGateway comes from a flag).
+ * HomeGateway comes from a flag). A `homeStartBlock` after the recorded block is refused: the `DisputeReceived` logs
+ * before it would never be scanned, and the lane reads it only until its first scan records the cursor. An earlier
+ * one only costs scan time.
  */
 export function resolveGateways(options: {
   deploymentsDir: string;
@@ -116,7 +118,15 @@ export function resolveGateways(options: {
 }): GatewayAddresses {
   const foreignGateway = options.foreignGateway ?? readDeployment(options.deploymentsDir, "foreign").address;
   const home = options.homeGateway === undefined ? readDeployment(options.deploymentsDir, "home") : null;
-  const homeStartBlock = options.homeStartBlock ?? home?.blockNumber;
+  const recorded = home?.blockNumber;
+  if (options.homeStartBlock !== undefined && recorded !== undefined && options.homeStartBlock > recorded) {
+    throw new MainnetConfigError("home start block after the HomeGateway's deployment", [
+      `--home-start-block ${options.homeStartBlock} is after receipt.blockNumber ${recorded} of ` +
+        `${deploymentFile(options.deploymentsDir, "home")}: the dispute lane would never scan the DisputeReceived ` +
+        "logs before it, and never create those disputes. Pass that block or an earlier one, or leave the flag out",
+    ]);
+  }
+  const homeStartBlock = options.homeStartBlock ?? recorded;
   return {
     foreignGateway,
     homeGateway: options.homeGateway ?? home!.address,

@@ -2,8 +2,8 @@
 
 How to take the bot from a checkout to a running instance, what must be true before it is allowed to move funds, and
 what to do when it asks for you. The README documents the design and every configuration field; the lane READMEs
-(`src/refill`, `src/lifi`, `src/reporter`, `src/rates`) document their sections and notifications. This file is the
-checklist.
+(`src/refill`, `src/lifi`, `src/reporter`, `src/rates`, `src/dispute`) document their sections and notifications.
+This file is the checklist.
 
 The bot has never run against a live chain. Its first deployment is the mainnet launch on the Veashi gateways (Base
 foreign, Arbitrum home): section 10, "Mainnet launch", takes it from the gateway deploy to the first ruling. Sections
@@ -14,16 +14,17 @@ foreign, Arbitrum home): section 10, "Mainnet launch", takes it from the gateway
 Nothing in this list is the bot's own code. Until each item exists, the bot can start, read and report, but not move
 funds.
 
-| Item                                                                                                                                                                                    | Owner          | Where it goes                                        |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------- |
-| The new HomeGateway and ForeignGateway deployed on each chain, with `feeBalances`, `withdrawFees(category, token, recipient, amount)` and a payable `depositNative` (`src/gateway/abi`) | contracts team | `topology.pairs[].homeGateway` / `foreignGateway`    |
-| Each pair's reporter addresses and how a reporter is funded (`nativeTransfer` today)                                                                                                    | contracts team | `topology.routes[]`                                  |
-| The chains: ids, confirmations, explorer URLs, native symbol and decimals (Arc's USDC is 18 decimals natively, 6 in LI.FI)                                                              | you            | `topology.chains[]`, `lifi.nativeTokens`             |
-| One RPC URL per chain, one EOA key, the Slack webhook                                                                                                                                   | you            | the environment (`.env.example`)                     |
-| A gas float of the native token on every chain for that EOA (section 5)                                                                                                                 | you            | the EOA's balance                                    |
-| Executable LI.FI quotes for every route class, and the tools, targets, spenders and fee wallet you approve                                                                              | you + LI.FI    | `lifi.allowed*`, `lifi.feeRecipients`, `lifi.limits` |
-| Verified price feeds (Chainlink addresses and heartbeats, CoinGecko key) and the disagreement thresholds                                                                                | you            | `rates.providers[]`, `rates.maxSpreadBps`            |
-| The economics: reference case cost, reporter cost per message, low-water and target levels, economic minimums                                                                           | you            | `refill.*`, `reporter.*`                             |
+| Item                                                                                                                                                                                                                                                                                                                                              | Owner                       | Where it goes                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------- |
+| The two-step HomeGateway and ForeignGateway (`version()` `0.9.0`) deployed on each chain, with the bot's EOA as the ForeignGateway's `keeper`: `availableFees(token)`, `withdrawFees(token, jurorFeeAmount, bridgingFeeAmount)`, the HomeGateway's `receive()` and the dispute calls (ABIs in `src/contracts/abi.ts`, exported from `contracts/`) | contracts team              | `topology.pairs[].homeGateway` / `foreignGateway`    |
+| A Hashi executor (`Yaru.executeMessages`) for both directions of every pair: the bot never executes a Hashi message, so nothing is delivered without it                                                                                                                                                                                           | you (the vea `relayer-cli`) | outside the bot (10.7)                               |
+| Each pair's reporter addresses and how a reporter is funded (`nativeTransfer` today)                                                                                                                                                                                                                                                              | contracts team              | `topology.routes[]`                                  |
+| The chains: ids, confirmations, explorer URLs, native symbol and decimals (Arc's USDC is 18 decimals natively, 6 in LI.FI)                                                                                                                                                                                                                        | you                         | `topology.chains[]`, `lifi.nativeTokens`             |
+| One RPC URL per chain, one EOA key, the Slack webhook                                                                                                                                                                                                                                                                                             | you                         | the environment (`.env.example`)                     |
+| A gas float of the native token on every chain for that EOA (section 5)                                                                                                                                                                                                                                                                           | you                         | the EOA's balance                                    |
+| Executable LI.FI quotes for every route class, and the tools, targets, spenders and fee wallet you approve                                                                                                                                                                                                                                        | you + LI.FI                 | `lifi.allowed*`, `lifi.feeRecipients`, `lifi.limits` |
+| Verified price feeds (Chainlink addresses and heartbeats, CoinGecko key) and the disagreement thresholds                                                                                                                                                                                                                                          | you                         | `rates.providers[]`, `rates.maxSpreadBps`            |
+| The economics: reference case cost, reporter cost per message, low-water and target levels, economic minimums                                                                                                                                                                                                                                     | you                         | `refill.*`, `reporter.*`                             |
 
 LI.FI quotes and bridges mainnet routes. If the testnet chains you pick have no LI.FI coverage (check with `lifi-probe`
 against a testnet configuration), the testnet run exercises the contract side only: refill claims, deposits, reporter
@@ -65,6 +66,19 @@ mainnet feed addresses) that do not belong in a testnet topology.
    `costPerMessage`; a route without one is suspended with a critical notification.
 6. `rates`: copy `src/rates/example-config.json`. Verify each Chainlink feed address and heartbeat on data.chain.link
    for your chains and set `freshnessSeconds` to the heartbeat plus a margin.
+7. `refund`: `{ "holdDays": 30 }` (`config/example.json`; the default). An owed refund is held back from the refill's
+   sweep for that many whole days after the bot first saw it owed, then released to it (`src/refill/README.md`).
+8. `dispute`: copy `src/dispute/example-config.json` (every default, pairs disabled). A pair on the two-step gateways
+   (`version()` `0.9.0`) needs its lane: without it the bot neither creates nor executes the pair's disputes, and the
+   refill sweeps nothing for the pair once its first dispute exists (the lane's probe is the refund reserve's index).
+   Enable it with `"<pair>": { "enabled": true, "homeStartBlock": <block> }`; the other fields keep their defaults.
+   `homeStartBlock` is the HomeGateway proxy's deployment block on the home chain (`receipt.blockNumber` of its
+   hardhat-deploy record, or the explorer). Never pick a later block: the `DisputeReceived` logs before it are lost
+   and the bot never creates those disputes (`no-message`). An earlier block only costs scan time (`logChunkBlocks`
+   per `getLogs` call). It is read until the first scan records the `home-log` cursor in the journal, which replaces
+   it: changing it later does nothing. In a hand-written file, leave a pair on the one-step `0.8.0` gateways disabled:
+   enabled, its lane stays off with an unsupported-version critical. The generated mainnet file always enables it
+   (10.12): on the one-step pair that critical is expected and needs no action (section 8).
 
 The load refuses an invalid file and names the JSON path. Run it without secrets to check the file:
 
@@ -78,19 +92,19 @@ GATEWAY_BALANCER_CONFIG=config/config.json yarn workspace @kleros/gateway-balanc
 
 Specification section 13, in the order they can be closed. Every gate is operator work; none is closed by a test.
 
-| #   | Gate                                                                                 | How to check                                                                                                                                                         |
-| --- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Final gateway and reporter addresses and ABIs                                        | Compare `src/gateway/abi/*.ts` with the deployed ABIs: selectors, argument order, `depositNative` payable.                                                           |
-| 2   | Reporter funding method and native-token representation per chain, Arc in particular | One manual native transfer to each reporter; `refill.depositMethod` stays `function` unless the gateway's `receive()` is verified.                                   |
-| 3   | Executable LI.FI quotes for every route class                                        | `BALANCER_ADDRESS=0x… yarn workspace @kleros/gateway-balancer-bot lifi-probe` exits 0 with every class `APPROVED`; it reads no key and never signs.                  |
-| 4   | Approved bridges, spenders, contracts, fee wallet                                    | Every address the probe prints (tools, targets, spenders, swap contracts, LayerSwap depositories, fee recipient) is verified with LI.FI and added to the allowlists. |
-| 5   | Price feeds and thresholds                                                           | `status` shows a `price:*` observation per symbol from `rates.minSources` providers within `rates.maxSpreadBps`.                                                     |
-| 6   | Reporter cost per message, trigger and target                                        | Set from a measured message; `status` shows `reporter:*` balances against the thresholds.                                                                            |
-| 7   | Reference case cost and economic minimums                                            | `refill.referenceCaseCostEth` set per pair; `status` shows `capacity:*` per pair.                                                                                    |
-| 8   | Fee caps, per-transfer and daily limits, slippage baseline                           | `lifi.limits`, `lifi.maxFeeBps`, `lifi.maxQuotedFeeBps`, `lifi.maxLossBps` reviewed against the probe's quotes.                                                      |
-| 9   | Polling cadence, retry limits, confirmations, escalation                             | `platform.schedule`, `platform.executor`, `topology.chains[].confirmations`, `lifi.*Ticks`/`*Seconds` reviewed; Slack receives a test notification.                  |
-| 10  | Operator gas float and minimum reserve                                               | Section 5 done on every chain; `status` shows `gas:<chainId>` with `low: false`.                                                                                     |
-| 11  | The mainnet test budget and first transfers approved                                 | Explicit written approval; the first transfers are watched live (section 7).                                                                                         |
+| #   | Gate                                                                                 | How to check                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Final gateway and reporter addresses and ABIs                                        | Compare `src/contracts/abi.ts` (generated by `yarn workspace @kleros/gateway-balancer-bot export-contracts` from the contract artifacts) with the deployed gateways: both answer `version()` `0.9.0`, same selectors and argument order. |
+| 2   | Reporter funding method and native-token representation per chain, Arc in particular | One manual native transfer to each reporter and to the HomeGateway's `receive()`; `refill.depositMethod` accepts only `nativeTransfer`.                                                                                                  |
+| 3   | Executable LI.FI quotes for every route class                                        | `BALANCER_ADDRESS=0x… yarn workspace @kleros/gateway-balancer-bot lifi-probe` exits 0 with every class `APPROVED`; it reads no key and never signs.                                                                                      |
+| 4   | Approved bridges, spenders, contracts, fee wallet                                    | Every address the probe prints (tools, targets, spenders, swap contracts, LayerSwap depositories, fee recipient) is verified with LI.FI and added to the allowlists.                                                                     |
+| 5   | Price feeds and thresholds                                                           | `status` shows a `price:*` observation per symbol from `rates.minSources` providers within `rates.maxSpreadBps`.                                                                                                                         |
+| 6   | Reporter cost per message, trigger and target                                        | Set from a measured message; `status` shows `reporter:*` balances against the thresholds.                                                                                                                                                |
+| 7   | Reference case cost and economic minimums                                            | `refill.referenceCaseCostEth` set per pair; `status` shows `capacity:*` per pair.                                                                                                                                                        |
+| 8   | Fee caps, per-transfer and daily limits, slippage baseline                           | `lifi.limits`, `lifi.maxFeeBps`, `lifi.maxQuotedFeeBps`, `lifi.maxLossBps` reviewed against the probe's quotes.                                                                                                                          |
+| 9   | Polling cadence, retry limits, confirmations, escalation                             | `platform.schedule`, `platform.executor`, `topology.chains[].confirmations`, `lifi.*Ticks`/`*Seconds` reviewed; Slack receives a test notification.                                                                                      |
+| 10  | Operator gas float and minimum reserve                                               | Section 5 done on every chain; `status` shows `gas:<chainId>` with `low: false`.                                                                                                                                                         |
+| 11  | The mainnet test budget and first transfers approved                                 | Explicit written approval; the first transfers are watched live (section 7).                                                                                                                                                             |
 
 Two more items from the review record, closed by the first real run:
 
@@ -184,6 +198,27 @@ that stop the bot's own progress:
 | `Balancer instance lost journal ownership`                                         | Another instance took the journal.                                                        | Stop the extra instance; start one.                                                                                                                                                     |
 | `Low gas reserve on <chain>` (warning)                                             | Below `gas.minimumReserveWei`.                                                            | Top up before it becomes a refusal.                                                                                                                                                     |
 
+**Dispute lane and refund reserve** (two-step gateways). `src/dispute/README.md` and `src/refill/README.md` list every
+notification; these need you:
+
+| Notification                                                                                                                                                                                         | What it means                                                                                                                                                                                                                                                                                                                         | What to do                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `The dispute lane of <pair> is off: unsupported gateway version` (critical) | A gateway's `version()` is not in `dispute.supportedGatewayVersions`: the pair's two dispute loops stop until the next start (one critical, not repeated across restarts while the answers stay the same). Reporter funding and rate updates go on. Both gateways `0.8.0` (the one-step pair): the refill goes on too, as that pair owes no refunds. Any other answer, a mixed `0.8.0`/`0.9.0` pair included: the refill also holds the pair's sweep (`Refill <pair> holds its sweep: unsupported gateway version`, below), whether the lane is enabled or not. | Both `0.8.0`: none, the critical is expected (a generated mainnet file always enables the lane, 10.12; a hand-written one may set `dispute.pairs.<pair>.enabled` to false). Any other answer: point the pair at two-step gateways (fresh proxies) or back at the one-step `0.8.0` pair, then restart; disabling the lane does not release the sweep. |
+| `Unknown dispute delivered to the <pair> HomeGateway` (critical)                                                                                                                                     | A `DisputeReceived` passed the oracle threshold for a dispute the ForeignGateway has not relayed. The bot does not create it; anyone else can, with the HomeGateway's funds.                                                                                                                                                          | Investigate the dispute leg's oracles (adapters and reporters); mute or replace the faulty ones. When `Dispute #<id> of <pair>: its unknown delivery is now relayed` follows, compare the delivered message with the arbitrable's `relayDispute`.                                                                                     |
+| `Dispute #<id> of <pair> parked: <call> cannot be built` (critical)                                                                                                                                  | The stored message fails the checks against the HomeGateway, or the create reverts `UnexpectedMessage`: a bot bug. The bot never sends the creation failure for it.                                                                                                                                                                   | Compare the stored message with the `DisputeReceived` log; anyone can still create the dispute by hand.                                                                                                                                                                                                                               |
+| `The <pair> HomeGateway cannot pay for new disputes` (warning), then `Disputes of <pair> are past their creation timeout, waiting for funds` (critical, daily) | `createReceivedDispute` reverts `InsufficientFunds`. The bot retries every tick with no time limit and never fails a dispute for want of funds; the refill aims at what the waiting disputes need. But `sendCreationFailure` is permissionless: past the creation timeout anyone else may fail a dispute still waiting, and the critical comes only then. | Fund the HomeGateway before the creation timeout: a plain transfer to its `receive()`. The refill tops it up only when the pair's `referenceCaseCostEth` is set and the ForeignGateway has fees to sweep (section 7 starts without it); otherwise fund it by hand at the warning. At the critical, fund it now. |
+| `The creation failure of dispute #<id> of <pair> is held (guard a)` (or `c`, `d`; warning), then `Disputes of <pair> are past their creation timeout, their creation failure held` (critical, daily) | Past the creation timeout a guard holds `sendCreationFailure`. a: a create operation of the dispute is open or in attention (in attention nothing at all is sent for the dispute, not even a create). c and d hold a failure the last create qualified for, a revert with a decoded reason other than funds or a bot fault. c: a home reporter route of the dispute's oracles is not ready. d: the ForeignGateway does not show the dispute relayed. | a: settle the create's transaction and close its operation (below). c: fix the route's funding (the reporter lane's notifications say why). d: compare the foreign RPC with an explorer.                                                                                                                                              |
+| `Dispute #<id> of <pair> parked: its creation failure could never verify` (critical)                                                                                                                 | Guard b: too few of the dispute's oracles have a home reporter (or are listed light clients) to reach its threshold, so the failure could never be verified on the foreign chain. Read again every `executeRuling.recheckMs`, the create first.                                                                                       | Give the muted oracles a home reporter (`setOracleReporter` on the HomeGateway), or list a light-client oracle in `dispute.pairs.<pair>.creationFailure.lightClientOracles`. Anyone can still create the dispute.                                                                                                                     |
+| `Dispute #<id> of <pair> is past its creation timeout and cannot be failed yet` (critical)                                                                                                           | The last create's outcome proves nothing (no revert data, an RPC error, a refusal before signing, a gas cap), and the bot fails a dispute only on a decoded revert.                                                                                                                                                                   | Check that the home RPC returns revert data, the EOA's gas, the gas caps and the stored message. Anyone can still create or fail the dispute by hand.                                                                                                                                                                                 |
+| `<call> for dispute #<id> of <pair> needs attention` (warning)                                                                                                                                       | The call's transaction was replaced or its outcome is unknown. The bot sends nothing more for that dispute until the operation is closed, and keeps reading its state.                                                                                                                                                                | Check the transaction on the explorer, then close the operation (below).                                                                                                                                                                                                                                                              |
+| `<call> for dispute #<id> of <pair> keeps reverting` (warning)                                                                                                                                       | `backoff.warnAfterAttempts` reverting creates, or creation failures, of one dispute. Retried with backoff.                                                                                                                                                                                                                            | A create: check the arbitrator (court, ruling mode) and the dispute's extra data. A failure: check the HomeGateway's Yaho and the home reporters of the dispute's oracles.                                                                                                                                                            |
+| `executeRuling for dispute #<id> of <pair> given up` (warning)                                                                                                                                       | The arbitrable reverted `executeRuling.maxAttempts` times. Read again every `executeRuling.recheckMs` in case someone else executes it.                                                                                                                                                                                               | Check the arbitrable; anyone can call `executeRuling` once it accepts the ruling.                                                                                                                                                                                                                                                     |
+| `<call> for dispute #<id> of <pair> is over its gas cap`, `… refused before signing`, `… cannot be concluded` (warnings)                                                                             | Not sent: the call's estimate is over `dispute.pairs.<pair>.gasCaps.<call>`; or the executor refused before signing (`gas-reserve:`, `aborted:`); or the RPC's answers contradict the outcome. Each is tried again.                                                                                                                   | Raise the gas cap if the cost is expected; fund the EOA after a `gas-reserve:` refusal; compare the RPC with an explorer.                                                                                                                                                                                                             |
+| `Dispute #<id> of <pair> is missing from the ForeignGateway`, `Dispute #<id> of <pair> changed: the row starts over` (warnings)                                                                      | A reorg deeper than the confirmations, or an RPC answering from another chain. A changed ID's row is reset to the new dispute.                                                                                                                                                                                                        | Check the foreign RPC and the ForeignGateway address.                                                                                                                                                                                                                                                                                 |
+| `Owed refunds of <pair> exceed its <symbol> juror fees` (critical, daily)                                                                                                                            | The refunds the ForeignGateway owes and the bot still holds back exceed its juror fees: some `claimRefund` reverts `InsufficientFees`, and the refill sweeps none of these fees.                                                                                                                                                      | Add juror fees: an overpaid dispute that is never relayed adds them (`contracts/scripts/veashi/seedJurorFees.ts`).                                                                                                                                                                                                                    |
+| `Refill <pair> holds its sweep: <reason>` (warning)                                                                                                                                                  | The refund reserve cannot be counted, so the refill sweeps nothing for the pair (open operations' withdrawals, transfers and deposits go on). Reasons: `the refund index is behind`, `unsupported gateway version`, `gateway version unreadable`, `the refund reserve cannot be read`. Raised only for a pair that can sweep.         | Index behind: enable `dispute.pairs.<pair>` (with `homeStartBlock`), or, when it is on, check its `dispute:<pair>:foreign` loop. A version: point the pair at two-step gateways or at the one-step `0.8.0` pair. A version or the reserve unreadable: check the pair's RPCs (block-tagged `eth_call` at the head and a few blocks back). |
+| `Refund of dispute #<id> of <pair> released to the sweep` (info)                                                                                                                                     | `refund.holdDays` passed since the bot first saw the refund owed: the refill may now sweep it, and the refund's `claimRefund` then reverts until new fees arrive.                                                                                                                                                                     | None, unless the refund must stay payable: have the arbitrable claim it before the next sweep.                                                                                                                                                                                                                                        |
+
 **Closing an operation in attention.** With the bot stopped (both commands take journal ownership like `reconcile`):
 
 1. Decide from the explorer what moved. Make sure nothing of the operation can still land: a pending transaction at
@@ -205,6 +240,10 @@ operation left open and a parent still in `attention` (close a transfer first, t
 Then `reconcile` and `start`. On the next `gas.intervalMs` the ledger audit compares the ledger with the chain again:
 `status` shows `ledger:*` with `state: "ok"` when it matches. In Docker: `docker compose stop`,
 `docker compose run --rm gateway-balancer close-operation …`, `docker compose start`.
+
+A dispute call's operation (`dispute-creation`, `ruling-execution`, `creation-failure`) holds no funds and the lane
+writes no ledger entry for it: close it `--as completed` when its transaction landed, else `--as failed`, with no
+correction. The lane then services the dispute from its chain state again.
 
 **A released continuation token swapped by hand.** The transfer is in `attention` with the token at `eoa` (or
 `in-transit`) under its scope. After the hand swap, close it as `completed` with `--debit` of the token and `--credit`
@@ -243,13 +282,23 @@ Arbitrum One (42161), the mock arbitrator (a KlerosCoreRuler in manual mode) on 
 pre-audit reporters and adapters of `@kleros/veashi-sdk` 0.1.0. Everything below is operator work on live chains; the
 repository's tests only ran these scripts on the in-process hardhat network.
 
+No mainnet redeploy is planned. The live Veashi gateways are the one-step `0.8.0` ones, and nothing here touches them:
+the scripts below deploy the two-step gateways (`0.9.0`), always on fresh proxies (10.5), for when a deploy is decided.
+
 Run each step in order and stop at the first failure. Commands run from the repository root unless they `cd`.
 
 ### 10.1 Launch prerequisites
 
 - **A Hashi executor for both directions** (decisions [O13]). The bot does not execute Hashi messages and nothing
   arrives without an external executor: the vea `relayer-cli` Hashi executor, running for **8453→42161** (disputes,
-  Base to Arbitrum) and **42161→8453** (rulings, Arbitrum to Base). See 10.7. No executor, no launch.
+  Base to Arbitrum) and **42161→8453** (rulings and creation failures, Arbitrum to Base). See 10.7. No executor, no
+  launch.
+- **The bot's dispute lane** (`dispute.pairs.base-arbitrum`, enabled by the generated configuration, 10.12). A
+  delivery only records a dispute on the HomeGateway; the bot then makes the three gateway calls nobody else is paid
+  to make: `createReceivedDispute` on Arbitrum (paid from the HomeGateway's balance), `executeRuling` on Base once the
+  ruling is delivered, and `sendCreationFailure` on Arbitrum for a dispute past the HomeGateway's `creationTimeout`
+  whose last create still reverts with a decoded reason other than funds or a bot fault (no revert data, an RPC error
+  or a refusal never qualifies). The executor only delivers; anyone may make these calls too.
 - The deployer key (`PRIVATE_KEY`) funded with ETH on Base and Arbitrum for the deploy transactions.
 - The bot's EOA (`BALANCER_PRIVATE_KEY`); its address is the ForeignGateway keeper (`VEASHI_KEEPER_ADDRESS`):
   `withdrawFees` always pays the keeper, and the bot refuses a withdrawal when it is not the keeper.
@@ -261,7 +310,7 @@ Run each step in order and stop at the first failure. Commands run from the repo
 | ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `PRIVATE_KEY`           | contracts deploy (both chains)  | The deployer: governor of every deployed contract and the HomeGateway's ruler on the KlerosCoreRuler.          |
 | `VEASHI_KEEPER_ADDRESS` | contracts deploy (all 3 steps)  | The bot's EOA address. The scripts refuse a live network before any transaction when it is missing, malformed (bad checksum included) or zero. |
-| `BASE_RPC`              | contracts deploy                | Base RPC URL (default: Infura with `INFURA_API_KEY`).                                                          |
+| `BASE_RPC`              | contracts deploy                | Base RPC URL (default: Infura with `INFURA_API_KEY`); step 2 also reads the ForeignGateway through it (`version()` and `minThreshold`, before any transaction). |
 | `ARBITRUM_RPC`          | contracts deploy                | Arbitrum RPC URL (default: Infura with `INFURA_API_KEY`); step 3 also reads the HomeGateway through it.       |
 | `INFURA_API_KEY`        | contracts deploy                | Only when `BASE_RPC`/`ARBITRUM_RPC` are unset.                                                                |
 | `MAINNET_RPC`           | contracts deploy (step 2)       | Ethereum L1 RPC URL: `arbitrum`'s companion network, queried on every Arbitrum deploy. Unset, it is Infura's with `INFURA_API_KEY`. |
@@ -374,6 +423,14 @@ Contracts, `contracts/deploy/utils/veashi/parameters.ts` (`MAINNET_DEFAULTS`):
   bridging cost is charged on every dispute. Threshold 2 tolerates one *delivery* failure (a bridge that never
   delivers), not a dispatch revert or a drained reporter: those revert the dispute creation. Changing the defaults
   later (`setDefaultOracles`) does not change existing disputes, which keep the snapshot taken at creation.
+- `minThreshold` `{ foreign: 2, home: 2 }`: the lowest threshold a dispute's oracle selection may have on each gateway
+  (`changeMinThreshold`: step 1 on the ForeignGateway, step 2 on the HomeGateway). Validated `home ≤ foreign ≤
+  defaultThreshold`: the ForeignGateway refuses a minimum above its default selection's threshold, and a HomeGateway
+  minimum above the ForeignGateway's makes the delivery of a dispute relayed with a threshold in between revert.
+- `creationTimeout`: optional, in seconds; omitted (the default), the HomeGateway keeps its `initialize` value, 7 days.
+  How long after its delivery a dispute not created yet can be closed by `sendCreationFailure`, by anyone. Validated at
+  least 1 day (a units slip would let anyone fail a dispute that is only waiting for a refill), never 0. A change
+  applies to the disputes already received too.
 - `court`: General court (1), 3 jurors, `feeForJuror` 1.3e11 wei. A Lightbulb case then costs the HomeGateway 3.9e11
   wei (0.00000039 ETH, about $0.001), which must equal the bot's `refill.pairs.base-arbitrum.referenceCaseCostEth` (a
   test compares them). The deployed ruler gets the same fee. With the bridging costs, the ForeignGateway's
@@ -452,10 +509,12 @@ network's deployment records). The Veashi deployments are named `VeashiForeignGa
 cd contracts
 export VEASHI_KEEPER_ADDRESS=0x…   # the bot's EOA address
 yarn build
-# Step 1, Base: ForeignGateway proxy (home gateway placeholder = zero address) and GatewayLightbulb.
+# Step 1, Base: ForeignGateway proxy (home gateway placeholder = zero address), changeMinThreshold, GatewayLightbulb.
 yarn deploy --network base --tags VeashiForeign
-# Step 2, Arbitrum: VeashiKlerosCoreRuler, HomeGateway proxy (reads deployments/base/VeashiForeignGateway.json),
-#         changeRulingModeToManual(HomeGateway) from the deployer, read-back of the HomeGateway and the ruler.
+# Step 2, Arbitrum: VeashiKlerosCoreRuler, HomeGateway proxy (reads deployments/base/VeashiForeignGateway.json, and
+#         over BASE_RPC the ForeignGateway's version() and minThreshold), changeRulingModeToManual(HomeGateway) from
+#         the deployer, changeMinThreshold, changeCreationTimeout (when it differs), read-back of the HomeGateway and
+#         the ruler.
 yarn deploy --network arbitrum --tags VeashiHome
 # Step 3, Base: changeHomeGateway, changeCourtJurorFee, setOracleBridgingCost x3, changeAcceptedFeeTokens(USDC),
 #         changeCurrencyRates(USDC), then the read-back of both gateways (reads the HomeGateway over ARBITRUM_RPC).
@@ -470,20 +529,46 @@ for n in VeashiKlerosCoreRuler_Implementation VeashiKlerosCoreRuler_Proxy Veashi
 done
 ```
 
-Between step 1 and step 3 the ForeignGateway charges nothing (no juror fee, no bridging cost) and relays to the zero
-address: do not announce it, and run step 3 right after step 2. Steps are idempotent: a re-run skips what is already
-set. The USDC rate parameter is only the initial rate: once the bot (the keeper) has moved it, a re-run of step 3 keeps
-the gateway's rate and prints the difference instead of resetting it. `initialize` is final (`changeYaho`, `changeYaru`
-and `setOracleEnabled` revert `NotImplemented`): a wrong Yaho, Yaru or oracle means a new ForeignGateway.
+Between step 1 and step 3 the ForeignGateway's home gateway is the zero address and its court has no juror fee, so
+`arbitrationCost` and `createDispute` revert `CourtNotSupported`: no dispute can be created yet. Do not announce it,
+and run step 3 right after step 2.
+
+**Re-runs.** The steps are idempotent: each governor call is sent only when the gateway's value differs from the
+parameter, so a re-run sets every value the steps send back to `deploy/utils/veashi/parameters.ts`, `minThreshold`
+(steps 1 and 2) and `creationTimeout` (step 2) included. The USDC rate is the exception: the parameter is only the initial rate, and once
+the bot (the keeper) has moved it a re-run of step 3 keeps the gateway's rate and prints the difference. After a
+governor change made on purpose, write the new value into the parameters before any re-run. The other values (the
+keeper, Yaho, Yaru, the oracles, the default selection, `homeNativeRate`) are set by `initialize` only. The governor
+can change them (Yaho, Yaru and the oracles with `changeYaho`, `changeYaru`, `setOracleReporter` and `addOracle` on
+both gateways, `setOracleEnabled` on the ForeignGateway; `changeYaho` and `changeYaru` only when no dispute is open,
+10.9), but no step sets them again: the read-backs compare them with the parameters and the SDK addresses, so a re-run
+fails after such a change.
+
+**Fresh proxies.** The two-step gateways (`0.9.0`) are never upgraded in place from the one-step `0.8.0` proxies: the
+ForeignGateway's `disputeIDtoHash` is new storage (an upgraded proxy reads 0 for every older dispute, so the bot's
+probe never gets past ID 1), and the HomeGateway's `ReceivedDispute` layout changed. If `deployments/{base,arbitrum}`
+still hold `0.8.0` `Veashi*` records, archive them all under other names first (never `--reset`). Before any
+transaction, each step refuses a recorded gateway whose `version()` is not `0.9.0`, and steps 1 and 3 refuse a
+`VeashiGatewayLightbulb` record not bound to the ForeignGateway they use with the parameters' court and template
+(hardhat-deploy reuses a recorded Lightbulb as is). Never select `VeashiMock` with these tags: it deploys under the
+same names, and on the in-process hardhat network the Veashi steps refuse to run once its deployments (`Hashi`,
+`ForeignYaho`) exist. It never deploys on Base or Arbitrum.
 
 ### 10.6 Read-back
 
-Step 2 fails unless the HomeGateway names the ForeignGateway, the ruler, the SDK's Yaho and Yaru for Arbitrum and the
-expected oracles, and the ruler's mode for the HomeGateway is manual with the deployer as its ruler. Step 3 fails unless
-the ForeignGateway matches every parameter (governor, keeper, home gateway and chain, Yaho, Yaru, oracles, defaults,
-juror fee, bridging costs, USDC, `homeNativeRate`) and the two oracle lists mirror: same IDs in the same order, the
-HomeGateway's inbound adapter of oracle i equal to the ForeignGateway's outbound adapter of oracle i and the other way
-round. Nothing on-chain enforces the mirror; a mismatch makes `onMessage` revert on the other chain. To re-check by hand:
+Step 1 fails unless the ForeignGateway answers `version()` `0.9.0` and has the parameters' `minThreshold`, and the
+Lightbulb is bound to it with the parameters' court and template. Step 2 fails, before any transaction, unless the
+ForeignGateway on Base answers `0.9.0` and its live `minThreshold` is at least the HomeGateway's parameter; after its
+transactions, unless the HomeGateway (`0.9.0`) names the ForeignGateway, the ruler, the SDK's Yaho and Yaru for
+Arbitrum and the expected oracles, with the parameters' `minThreshold` and `creationTimeout`, and the ruler's mode for
+the HomeGateway is manual with the deployer as its ruler. Step 3 fails unless both gateways answer `0.9.0`, the
+Lightbulb is bound to the ForeignGateway, the ForeignGateway matches every parameter (governor, keeper, home gateway
+and chain, Yaho, Yaru, oracles, every oracle enabled, defaults, `minThreshold`, juror fee, bridging costs, USDC,
+`homeNativeRate`), its `arbitrationCost(<Lightbulb extraData>)` does not revert and equals the juror fees plus the
+default oracles' bridging costs, and the two gateways mirror: each names the other, the HomeGateway's `minThreshold` is
+at most the ForeignGateway's, the oracle lists have the same IDs in the same order, and the HomeGateway's inbound
+adapter of oracle i equals the ForeignGateway's outbound adapter of oracle i and the other way round. Nothing on-chain
+enforces the mirror; a mismatch makes `onMessage` revert on the other chain. To re-check by hand:
 
 ```sh
 F=$(jq -r .address contracts/deployments/base/VeashiForeignGateway.json)
@@ -495,6 +580,12 @@ for i in 0 1 2; do
   cast call --rpc-url $BASE_RPC $F "oracleBridgingCost(uint256)(uint256)" $i   # 170000000000000, 340000000000000, 60000000000000
   cast call --rpc-url $ARBITRUM_RPC $H "oracles(uint256)(address,address,address)" $i
 done
+cast call --rpc-url $BASE_RPC $F "version()(string)"                 # "0.9.0"
+cast call --rpc-url $ARBITRUM_RPC $H "version()(string)"             # "0.9.0"
+cast call --rpc-url $BASE_RPC $F "minThreshold()(uint256)"           # 2
+cast call --rpc-url $ARBITRUM_RPC $H "minThreshold()(uint256)"       # 2
+cast call --rpc-url $ARBITRUM_RPC $H "creationTimeout()(uint256)"    # 604800 (7 days)
+cast call --rpc-url $BASE_RPC $L "gateway()(address)"                # $F
 cast call --rpc-url $BASE_RPC $F "keeper()(address)"                 # the bot's EOA
 cast call --rpc-url $BASE_RPC $F "homeGateway()(address)"            # $H
 cast call --rpc-url $ARBITRUM_RPC $R "rulers(address)(address)" $H     # the deployer
@@ -508,10 +599,10 @@ Reporters only *dispatch*; a message is delivered when its adapters on the other
 effect only when someone executes it on that chain's Yaru. The bot never does that (decisions [O13]). Run the vea
 `relayer-cli` Hashi executor for both routes; it must watch:
 
-| Route                 | Carries  | Yaho (source)                                         | Yaru (destination)                                        |
-| --------------------- | -------- | ----------------------------------------------------- | --------------------------------------------------------- |
-| 8453 → 42161          | disputes | `0x88fAa01842E32beA05b167C679443009c3891183` on Base   | `0x7Be1C881942D196D5A5Fd258F6957E1E138aaF46` on Arbitrum  |
-| 42161 → 8453          | rulings  | `0xD0375320591ff87797CEb03CBeE80C82fD61BC77` on Arbitrum | `0x8eF6a2C992fCAA06C9E4e08399fad407CAB2eDBF` on Base     |
+| Route                 | Carries                      | Yaho (source)                                            | Yaru (destination)                                       |
+| --------------------- | ---------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
+| 8453 → 42161          | disputes                     | `0x88fAa01842E32beA05b167C679443009c3891183` on Base     | `0x7Be1C881942D196D5A5Fd258F6957E1E138aaF46` on Arbitrum |
+| 42161 → 8453          | rulings, creation failures   | `0xD0375320591ff87797CEb03CBeE80C82fD61BC77` on Arbitrum | `0x8eF6a2C992fCAA06C9E4e08399fad407CAB2eDBF` on Base     |
 
 These are `getYaho(8453, 42161)`, `getYaru(8453, 42161)`, `getYaho(42161, 8453)` and `getYaru(42161, 8453)` of SDK 0.1.0;
 print them from the SDK if it changes (`cd contracts && node -e 'const s=require("@kleros/veashi-sdk");
@@ -520,23 +611,32 @@ console.log(s.getYaho(8453,42161), s.getYaru(8453,42161), s.getYaho(42161,8453),
 Verify execution on the destination, not delivery: adapter hashes merely stored mean the bridges worked, not that
 anything happened.
 
-- Dispute leg executed: the HomeGateway emitted `CrossChainDisputeIncoming` and the ruler `DisputeCreation`;
-  `getReceivedDispute(<disputeHash>)` on the HomeGateway returns `received = true` and the HomeGateway's balance
-  dropped by the case cost.
-- Ruling leg executed: the ForeignGateway emitted `Ruling`, `disputeHashtoDisputeData(<disputeHash>)` shows
-  `ruled = true`, and the Lightbulb emitted `LightbulbSwitched`.
+- Dispute leg executed: the HomeGateway emitted `DisputeReceived` and `getReceivedDispute(<disputeHash>)` shows a
+  non-zero `receivedAt`. The delivery only records the dispute: the bot's `dispute:base-arbitrum:home` loop then calls
+  `createReceivedDispute`, the HomeGateway emits `CrossChainDisputeIncoming` and the ruler `DisputeCreation`,
+  `getReceivedDispute` shows `created = true`, and the HomeGateway's balance dropped by the case cost.
+- Ruling leg executed: the ForeignGateway emitted `RulingReceived` (`CreationFailureReceived` for a creation failure)
+  and `disputeHashtoDisputeData(<disputeHash>)` shows `ruled = true`. The bot's `dispute:base-arbitrum:foreign` loop
+  then calls `executeRuling`: the ForeignGateway emits `Ruling` and the Lightbulb `LightbulbSwitched` (for a creation
+  failure, `DisputeCreationFailed`, the Lightbulb's `LightbulbRequestFailed`, and the refund is pending).
 
 While the executor is down the bot sees fees arriving on Base and reporter balances dropping (dispatch happens on Base
-when the dispute is relayed), but no HomeGateway capacity drop and therefore no refill. A `capacity:*` that never moves
-while disputes are created means the executor is not running.
+when the dispute is relayed), but no dispute delivered, no HomeGateway capacity drop and therefore no refill. The
+`dispute:base-arbitrum` observation counts the disputes per stage: `awaiting-delivery` growing means the executor is
+not running; disputes left `received` (or `waiting-funds`) mean the bot is not creating them, and its notifications
+say why.
 
 ### 10.8 Funding
 
 1. HomeGateway: a plain ETH transfer to its `receive()` (no calldata). For production, fund it to the target,
    `targetCases × referenceCaseCostEth` = 600 × 0.00000039 = 0.000234 ETH: `cast send --rpc-url $ARBITRUM_RPC $H
    --value 0.000234ether` from any account. For the refill test fund it below low water instead (10.13, step 3). Each
-   incoming dispute pays the ruler its `arbitrationCost` (0.00000039 ETH) from this balance; with too little the
-   dispute leg reverts `InsufficientFunds` on Arbitrum and stays executable until funded.
+   dispute the bot creates pays the ruler its `arbitrationCost` (0.00000039 ETH) from this balance. With too little,
+   `createReceivedDispute` reverts `InsufficientFunds`: the delivered dispute waits (`waiting-funds`, one warning), the
+   refill aims at what the waiting disputes need, and past the creation timeout a critical is raised daily. The bot
+   never fails a dispute for want of funds, but `sendCreationFailure` is permissionless: past the creation timeout
+   anyone may fail a dispute still waiting, so fund the HomeGateway before then. The refill reacts only when
+   `referenceCaseCostEth` is set and the ForeignGateway has fees to sweep; otherwise fund it by hand at the warning.
 2. Reporters: a plain ETH transfer to each of the six (their `receive()`), up to `targetMessages × costPerMessage`
    (10.4: 0.001, 0.0018 and 0.0003 ETH on Base; 0.00168, 0.00176 and 0.00162 ETH on Arbitrum). The recorded balances
    (10.3) already cover the low waters. The bot keeps them topped up afterwards; read 10.9 and 10.10 first.
@@ -550,8 +650,19 @@ The SDK 0.1.0 reporters and adapters are the build without the audit fixes (deci
 balance can be spent by anyone through Yaho (any caller can dispatch through them) and they have no withdraw. Every
 wei sent to a reporter is exposed until it is spent; keep balances at the small targets of 10.4: at most 0.0018 ETH on
 a Base route, about 0.002-0.003 ETH on an Arbitrum route (decisions [O12]: their top-ups must be large enough for
-LI.FI). Moving to the audited reporters needs new oracles, i.e. new gateways, since `setOracleEnabled`, `changeYaho`
-and `changeYaru` revert.
+LI.FI). Moving to the audited reporters needs no new gateways: the governor can replace a reporter
+(`setOracleReporter`), add new oracles on both gateways in the same order (`addOracle`), move the default selection to
+them (`setDefaultOracles`) and then disable the old ones (`setOracleEnabled`, refused for an oracle in the default
+selection), and change Yaho and Yaru (`changeYaho`, `changeYaru`). Each dispute keeps the oracle selection it was
+created with (a snapshot), but its messages go through the reporters and the Yaho set when they are dispatched, and
+are accepted only from the Yaru set when they are delivered. So call `changeYaho` and `changeYaru` only when no
+dispute is open on either gateway, none between its relay on Base and the delivery of its ruling or creation failure
+back on Base (the contracts' condition, not enforced on-chain): a message the old Yaru still executes is rejected
+(`onMessage` reverts `YaruOnly`), and one not yet dispatched goes through the new Yaho, which the other chain's Yaru
+and the oracles' reporters must already accept. Mute a reporter (`setOracleReporter` with the zero address) only
+while every open dispute's other oracles still meet its threshold: a message dispatched while it is muted has no
+copy on that oracle, and one left short of its threshold never arrives and cannot be dispatched again. A re-run of the
+deploy steps then fails its read-back (10.5).
 
 ### 10.10 Per-route drain exposure and how to stop funding a route
 
@@ -602,6 +713,18 @@ BALANCER_ADDRESS=0x… yarn workspace @kleros/gateway-balancer-bot lifi-probe   
 yarn workspace @kleros/gateway-balancer-bot start
 ```
 
+The generated file enables the pair's dispute lane: `dispute.pairs.base-arbitrum` is `enabled` with `homeStartBlock`
+the `receipt.blockNumber` of `contracts/deployments/arbitrum/VeashiHomeGateway.json` (the proxy's own deployment
+block, which hardhat-deploy keeps across upgrades), every other field at its default (`src/dispute/README.md`). When
+the record has no receipt, or the HomeGateway comes from `--home-gateway`, pass `--home-start-block <block>` from the
+explorer: without a block the generator refuses to write the file (`--check` still prints one with the lane off).
+With a recorded receipt the flag may only move the start earlier: a later block is refused, as the `DisputeReceived`
+logs before it would never be scanned. The generated file is for the two-step gateways of 10.5 and always enables the
+lane. Generated from one-step `0.8.0` records instead, the lane stays off with one unsupported-version critical, and
+the refill (which owes no refunds on a `0.8.0` pair), reporter funding and rate updates go on as before: there that
+critical is expected and needs no action. A mixed pair (one gateway `0.8.0`, the other not) holds the refill's sweep
+as well (section 8).
+
 In Docker, mount the file over the configuration path:
 `docker compose run --rm -v "$PWD/config/mainnet.json:/app/bots/gateway-balancer/config/config.json:ro" gateway-balancer reconcile`
 (and the same `-v` for `up` through a local compose override).
@@ -622,8 +745,9 @@ review it before `start`. Adding a tool means decoding it in the guard (`src/lif
 accepted preflight: no `reporter:<route>:preflight-unavailable` and no `reporter:<route>:suspended:*`. A persistent
 `preflight-unavailable` on a route means the deployed reporter does not answer the bot's preflight as expected
 (`src/reporter/README.md`); do not launch with it, because the next dispatch through that route may revert the
-dispute creation. Also check `gas:8453` and `gas:42161` with `low: false`, `capacity:base-arbitrum`, and a
-`price:*` observation for ETH and USDC.
+dispute creation. Also check `gas:8453` and `gas:42161` with `low: false`, `capacity:base-arbitrum`, a `price:*`
+observation for ETH and USDC, `dispute:base-arbitrum` with `versionGate.status` `supported` (both gateways `0.9.0`)
+and nothing `parked` or in `attention`, and `refund:base-arbitrum` with `status` `ok` (the sweep is not held).
 
 ### 10.13 Test scenarios (watched, in order)
 
@@ -654,8 +778,9 @@ ETH.
    USDC at 2500 USDC per ETH. The script refuses less, refuses more than 0.01 ETH or 20 USDC, refuses any network but
    `base`, takes its amount only from the environment, and prints the local dispute id and `availableFees(token)`.
    **Never relay a seeded dispute** (`relayDispute`): its creator is the deployer's EOA, so its ruling would come back
-   to an EOA and the ruling-leg message would fail forever on Base (`onMessage` calls `rule` on the EOA), after the
-   reporters paid for both legs. The script never calls it.
+   to an EOA, and `executeRuling` would revert forever on Base (it calls `rule` on the EOA), after the reporters paid
+   for both legs; the bot gives it up after `executeRuling.maxAttempts` attempts. Only its creator can relay it (the
+   dispute hash includes the creator), and the script never does.
 3. **Make the refill fire.** Seed first (step 2), then bring the HomeGateway's balance below low water (300 cases,
    0.000117 ETH) in one of two ways:
    - fund the HomeGateway below low water, e.g. 0.00005 ETH (about 128 cases), instead of the target (production
@@ -671,8 +796,9 @@ ETH.
    Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred
    (decisions [L1]); **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**. With `okx` not
    allowlisted (decisions [L15]) the bot asks LI.FI for no exchange, so the same-chain class quotes `NO ROUTE` (10.12).
-4. **Dispute leg.** The executor delivers a relayed Lightbulb dispute: the ruler has a new dispute, the HomeGateway's
-   balance dropped by 0.00000039 ETH.
+4. **Dispute leg.** The executor delivers a relayed Lightbulb dispute (`DisputeReceived`; `requestSwitch` relays its
+   dispute itself), then the bot creates it (`createReceivedDispute`, `dispute:base-arbitrum:home`): the ruler has a
+   new dispute, the HomeGateway's balance dropped by 0.00000039 ETH.
 5. **Reporter funding, Base routes.** Each relayed dispute made every Base reporter dispatch. Check each Base
    reporter's balance against its `lowWaterMessages` first (`cast balance`, 10.3, divided by its `costPerMessage`):
    the recorded Base LayerZero reporter holds 0.000676 ETH, about 3.75 messages at 0.00018 against a low water of 3;
@@ -712,20 +838,18 @@ ETH.
    ```
 
    (`--ledger`, or `--account <keystore name>` for a Foundry keystore; never a key on the command line.) The switch
-   UI's Track page does the same in mainnet mode: it shows the ruling panel only to the account that is
-   `rulers(HomeGateway)` on the ruler, asks for Arbitrum (42161) and sends `executeRuling(homeDisputeId, ruling,
-   false, false)` through the browser wallet. Use the UI when the deployer's account is in a browser wallet; use
-   `cast` when it is a hardware wallet or keystore outside the browser, or when the Track page stalls on public-RPC
-   throttling. The HomeGateway dispatches through the three Arbitrum reporters; after the executor, the Lightbulb is
-   on (`lightbulbIsOn(<requester>)`) and the ForeignGateway shows `ruled = true`. `execute(<homeDisputeID>, 0)` on
-   the ruler pays the case fee to the ruler.
+   UI, in its own repository (`kleros/veashi-switch`), can send the ruling from a browser wallet instead; its README
+   describes how. Use the UI when the deployer's account is in a browser wallet; use `cast` when it is a hardware
+   wallet or keystore outside the browser, or when the UI stalls. The HomeGateway dispatches through the three
+   Arbitrum reporters; after the executor the ForeignGateway shows `ruled = true`, then the bot executes the ruling
+   (`executeRuling`, `dispute:base-arbitrum:foreign`) and the Lightbulb is on (`lightbulbIsOn(<requester>)`).
+   `execute(<homeDisputeID>, 0)` on the ruler pays the case fee to the ruler.
 8. **Restart drill.** Stop the bot while an operation is open (`status`: `operations.open`), start it again:
    `reconcile` resolves the in-flight transactions and the operation resumes without a second transfer.
 
-**The switch UI on mainnet.** Generate the UI's `mainnet.json` from the deploy output (`contracts/deployments/{base,
-arbitrum}`) and build the mainnet bundle as `veashi-switch/README.md` describes (the mainnet mode: a Node script
-under `veashi-switch/scripts/` writes `veashi-switch/public/mainnet.json`, then `vite build --mode mainnet`). A
-mainnet bundle never falls back to the devnet configuration.
+**The switch UI on mainnet.** The UI lives in its own repository, `kleros/veashi-switch`, not in this one. Build its
+mainnet bundle, with its `mainnet.json` made from this deploy output (`contracts/deployments/{base,arbitrum}`), as its
+README describes; this runbook does not describe the UI.
 
 After the first ruling leg succeeded, and only then, hand governance over (decisions [O12]; each is irreversible):
 `changeGovernor(<new>)` on the ForeignGateway (Base), the HomeGateway and the KlerosCoreRuler (Arbitrum), and

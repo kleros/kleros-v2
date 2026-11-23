@@ -7,7 +7,8 @@
  *     [--foreign-gateway 0x…]      instead of <dir>/base/VeashiForeignGateway.json
  *     [--home-gateway 0x…]         instead of <dir>/arbitrum/VeashiHomeGateway.json
  *     [--home-start-block <n>]     the HomeGateway's deployment block (dispute.pairs.<pair>.homeStartBlock), instead
- *                                  of that file's receipt.blockNumber; needed with --home-gateway to write a file
+ *                                  of that file's receipt.blockNumber; needed with --home-gateway to write a file;
+ *                                  refused when after that file's receipt.blockNumber (an earlier block is safe)
  *     [--out <path>]               default: config/mainnet.json (never committed, see .gitignore)
  *     [--check]                    validate and print the configuration, write nothing
  *

@@ -4,7 +4,7 @@ Services the two-step Veashi gateways' permissionless dispute steps for each ena
 
 - `HomeGateway.createReceivedDispute(message)` once a dispute's message is delivered on the home chain;
 - `HomeGateway.sendCreationFailure(hash)` for a dispute past its creation timeout whose final create reverts for a
-  court-side reason, and only then (R7, below);
+  decoded reason other than funds or a bot fault, and only then (R7, below);
 - `ForeignGateway.executeRuling(foreignId)` once its ruling (or creation failure) is back on the foreign chain.
 
 Hashi message execution (`Yaru.executeMessages`) is not the bot's job (D-C): an external relayer delivers both legs,
@@ -151,7 +151,8 @@ reverting attempts the dispute is parked as "the arbitrable reverts", with one w
   `waitingFunds {count, demandWei, oldest, pastDeadline}` (`demandWei`: the sum of `required` over the waiting
   disputes); the refill reads it as published, while the pair's lane is enabled, and triggers below
   `max(lowWater, demandWei)` (`src/refill/README.md`). One warning when disputes start waiting; while any waiting dispute is past its
-  creation timeout, a critical, raised again daily. Funding never fails a dispute. A dispute leaves `waiting-funds`
+  creation timeout, a critical, raised again daily. The bot never fails a dispute for want of funds, though past its
+  creation timeout anyone else may (`sendCreationFailure` is permissionless). A dispute leaves `waiting-funds`
   only when funds no longer block it: a create pre-simulation passes (even if the executor then refuses to sign), the
   court reverts the create with a decoded reason, or the dispute moves on. A tick that proves nothing (an RPC error,
   a recheck, a revert with no data) keeps it
@@ -216,7 +217,8 @@ On the first tick, both gateways' `version()` must be in `supportedGatewayVersio
 `versionRecheckMs` (bot clock), then both are read again; they are also read just before every `sendCreationFailure`
 (S9 b), so a gateway upgraded in place is caught before a failure goes out. Unsupported: the pair's two loops return
 `suspended` for the rest of the process, with one critical (not repeated across restarts while the answer is the
-same); the refill and reporter lanes go on as before. Unreadable (an RPC error): at the start of a tick, the tick
+same); the reporter lane goes on as before, and so does the refill on the one-step `0.8.0` pair only (any other
+unsupported answer holds the pair's sweep, below). Unreadable (an RPC error): at the start of a tick, the tick
 fails; read just before a failure, the tick stops there as `deferred`, with nothing more for the pair. Either way the
 gate is read again, with no notification. The refill's refund reserve
 reads both versions itself on every reading (A9: `0.8.0` reads 0, any other unsupported or unreadable version fails

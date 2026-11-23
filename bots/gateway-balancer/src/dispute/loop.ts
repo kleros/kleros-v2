@@ -15,6 +15,7 @@ import {
   type TickResult,
   type TxRequest,
 } from "../domain";
+import { ONE_STEP_GATEWAY_VERSION } from "../gateway/refundReserve";
 import { checkGatewayVersions } from "../gateway/versionGate";
 import {
   DuplicateDispute,
@@ -437,16 +438,27 @@ export class DisputeLane {
         versionGate?: { status?: unknown; detail?: unknown };
       };
       if (prior?.versionGate?.status !== "unsupported" || prior.versionGate.detail !== result.detail) {
+        // A9: the refund reserve reads nothing owed only for the one-step pair; any other answer holds the sweep, and
+        // the reserve does not read `enabled`, so disabling the lane does not release it.
+        const oneStep = result.home === ONE_STEP_GATEWAY_VERSION && result.foreign === ONE_STEP_GATEWAY_VERSION;
         await this.notify({
           severity: "critical",
           title: `The dispute lane of ${this.pairId} is off: unsupported gateway version`,
           body:
             `${result.detail}. No dispute of this pair is serviced (no createReceivedDispute, executeRuling or ` +
-            "sendCreationFailure); the refill and the reporter funding go on as before.",
+            "sendCreationFailure). " +
+            (oneStep
+              ? `Both gateways are the one-step ${ONE_STEP_GATEWAY_VERSION} ones, which owe no refunds: the refill, ` +
+                "the reporter funding and the rate updates go on as before."
+              : "The reporter funding and the rate updates go on, but the refill holds the pair's sweep: only the " +
+                `one-step ${ONE_STEP_GATEWAY_VERSION} pair reads no refunds owed (A9).`),
           dedupKey: `dispute:${this.pairId}:version`,
-          action:
-            "Point the pair at gateways of a supported version (fresh proxies), or disable dispute servicing for it; " +
-            "the gate is read again at the next start.",
+          action: oneStep
+            ? "None on the one-step pair: nothing else stops. A hand-written configuration may disable dispute " +
+              "servicing for it instead; the gate is read again at the next start."
+            : "Point the pair at gateways of a supported version (fresh proxies), or back at the one-step " +
+              `${ONE_STEP_GATEWAY_VERSION} pair; disabling dispute servicing does not release the refill's sweep. ` +
+              "The gate is read again at the next start.",
         });
       }
       await this.publishSummary(await this.homeMemory());
@@ -1836,7 +1848,11 @@ export class DisputeLane {
           `${entries.length} received dispute(s) wait for funds: createReceivedDispute reverts InsufficientFunds; ` +
           `they need ${demand} wei in all. The bot retries every tick and never fails a dispute for funding.`,
         dedupKey: `dispute:${this.pairId}:waiting-funds`,
-        action: "The refill tops the HomeGateway up; check the refill lane if this lasts.",
+        // sendCreationFailure is permissionless: only the bot waits without limit.
+        action:
+          "Fund the HomeGateway before their creation timeout: past it anyone can send their creation failure. The " +
+          "refill tops it up only when the pair's referenceCaseCostEth is set and the ForeignGateway has fees to " +
+          "sweep; otherwise send a plain transfer to it now.",
       });
     }
     const overdue = entries.filter(([, entry]) => entry.pastDeadline);
@@ -1851,7 +1867,9 @@ export class DisputeLane {
           `creationTimeout and createReceivedDispute still reverts InsufficientFunds; ${demand} wei are needed. ` +
           "The bot keeps waiting with no time limit and never sends the creation failure for funding (D-B).",
         dedupKey: `dispute:${this.pairId}:waiting-funds-overdue`,
-        action: "Fund the HomeGateway now (a plain transfer to it); this is raised again daily while it lasts.",
+        action:
+          "Fund the HomeGateway now (a plain transfer to it): anyone can already send these disputes' creation " +
+          "failure. This is raised again daily while it lasts.",
       });
     } else if (overdue.length === 0) {
       memory.overdueAlertAt = null;

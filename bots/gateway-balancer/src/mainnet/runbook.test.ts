@@ -150,7 +150,9 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("seed ≥ bridgingCost(default oracles) + economic minimum");
     expect(FLAT).toContain(`at least ${eth(total + parseEther(REFILL.economicMinimums.ETH))} ETH`);
     expect(FLAT).toContain("Never relay a seeded dispute");
-    expect(FLAT).toContain("fail forever on Base (`onMessage` calls `rule` on the EOA)");
+    // Two-step gateways: `onMessage` only records the ruling; `executeRuling` calls `rule` (SPEC S10).
+    expect(FLAT).toContain("`executeRuling` would revert forever on Base (it calls `rule` on the EOA)");
+    expect(FLAT).not.toContain("`onMessage` calls `rule`");
     expect(SECTION).toContain("scripts/veashi/seedJurorFees.ts");
   });
 
@@ -215,17 +217,197 @@ describe("RUNBOOK section 10", () => {
     );
     expect(SECTION).not.toMatch(/--private-key|--mnemonic|PRIVATE_KEY=0x/);
     expect(FLAT).toContain("Use the UI when the deployer's account is in a browser wallet");
-    expect(FLAT).toContain("veashi-switch/README.md");
+    // The UI is in its own repository, not in this one (SPEC S10).
+    expect(FLAT).toContain("its own repository (`kleros/veashi-switch`)");
+    expect(FLAT).toContain("The UI lives in its own repository, `kleros/veashi-switch`, not in this one");
+    expect(FLAT).not.toContain("veashi-switch/README.md");
     expect(FLAT).toContain("mainnet.json");
   });
 });
 
+describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
+  const flat = (text: string) => text.replace(/\*\*/g, "").replace(/\s+/g, " ");
+  const between = (start: string, end: string) => {
+    const from = RUNBOOK.indexOf(start);
+    const to = RUNBOOK.indexOf(end, from + start.length);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    expect(to, end).toBeGreaterThan(from);
+    return RUNBOOK.slice(from, to);
+  };
+  const read = (path: string) => readFileSync(join(botRoot, "src", path), "utf8");
+
+  it("tables every dispute lane and refund reserve notification that needs the operator, as the code titles it", () => {
+    const section8 = flat(between("## 8. When the bot asks for you", "## 9. "));
+    const dispute = read("dispute/loop.ts");
+    const refunds = read("refill/refunds.ts");
+    const stems: [string, string][] = [
+      ["is off: unsupported gateway version", dispute],
+      ["Unknown dispute delivered to the", dispute],
+      ["its unknown delivery is now relayed", dispute],
+      ["cannot be built", dispute],
+      ["HomeGateway cannot pay for new disputes", dispute],
+      ["are past their creation timeout, waiting for funds", dispute],
+      ["is held (guard", dispute],
+      ["are past their creation timeout, their creation failure held", dispute],
+      ["parked: its creation failure could never verify", dispute],
+      ["is past its creation timeout and cannot be failed yet", dispute],
+      ["needs attention", dispute],
+      ["keeps reverting", dispute],
+      ["given up", dispute],
+      ["is over its gas cap", dispute],
+      ["refused before signing", dispute],
+      ["cannot be concluded", dispute],
+      ["is missing from the ForeignGateway", dispute],
+      ["changed: the row starts over", dispute],
+      ["released to the sweep", refunds],
+      ["juror fees`", refunds],
+      ["holds its sweep: ", refunds],
+      ["unsupported gateway version", refunds],
+      ["gateway version unreadable", refunds],
+      ["the refund index is behind", refunds],
+      ["the refund reserve cannot be read", refunds],
+    ];
+    for (const [stem, source] of stems) {
+      expect(section8, stem).toContain(stem);
+      expect(source, stem).toContain(stem.replace(/`$/, ""));
+    }
+    expect(section8).toContain("Owed refunds of <pair> exceed its <symbol> juror fees");
+    expect(refunds).toContain("exceed its ${entry.asset.symbol} juror fees");
+    expect(section8).toContain("contracts/scripts/veashi/seedJurorFees.ts");
+  });
+
+  it("configures the dispute and refund sections and says how to choose homeStartBlock", () => {
+    const section3 = flat(between("## 3. Configuration", "## 4. "));
+    expect(section3).toContain('`refund`: `{ "holdDays": 30 }`');
+    expect(section3).toContain('"<pair>": { "enabled": true, "homeStartBlock": <block> }');
+    expect(section3).toContain("`homeStartBlock` is the HomeGateway proxy's deployment block");
+    expect(section3).toContain("Never pick a later block");
+    expect(section3).toContain("the lane's probe is the refund reserve's index");
+  });
+
+  it("states the two-step deploy facts: the CourtNotSupported window, re-runs, fresh proxies, read-backs", () => {
+    expect(FLAT).toContain("No mainnet redeploy is planned.");
+    expect(FLAT).toContain("The generated file is for the two-step gateways of 10.5 and always enables the lane.");
+    expect(FLAT).toContain("`arbitrationCost` and `createDispute` revert `CourtNotSupported`");
+    expect(FLAT).not.toContain("charges nothing (no juror fee, no bridging cost)");
+    expect(FLAT).not.toContain("revert `NotImplemented`");
+    expect(FLAT).toContain(
+      "a re-run sets every value the steps send back to `deploy/utils/veashi/parameters.ts`, `minThreshold` " +
+        "(steps 1 and 2) and `creationTimeout` (step 2) included"
+    );
+    expect(FLAT).toContain("The two-step gateways (`0.9.0`) are never upgraded in place from the one-step `0.8.0`");
+    expect(FLAT).toContain("Never select `VeashiMock` with these tags");
+    expect(FLAT).toContain("step 2 also reads the ForeignGateway through it (`version()` and `minThreshold`");
+    expect(FLAT).toContain("its `arbitrationCost(<Lightbulb extraData>)` does not revert and equals the juror fees");
+    expect(FLAT).toContain("the HomeGateway's `minThreshold` is at most the ForeignGateway's");
+    for (const call of ['"version()(string)"', '"minThreshold()(uint256)"', '"creationTimeout()(uint256)"']) {
+      expect(SECTION, call).toContain(call);
+    }
+    // The bot creates and executes; the executor only delivers.
+    expect(FLAT).toContain("The delivery only records the dispute");
+    expect(FLAT).toContain("then the bot creates it (`createReceivedDispute`, `dispute:base-arbitrum:home`)");
+    expect(FLAT).toContain("then the bot executes the ruling (`executeRuling`, `dispute:base-arbitrum:foreign`)");
+    expect(FLAT).not.toContain("the dispute leg reverts `InsufficientFunds` on Arbitrum");
+  });
+
+  // The review of S10: each corrected sentence, and the old wording gone.
+  const allFlat = flat(RUNBOOK);
+  const readmeFlat = flat(readFileSync(join(botRoot, "README.md"), "utf8"));
+  const disputeReadme = flat(read("dispute/README.md"));
+
+  it("says the refill goes on only for the one-step 0.8.0 pair when a version turns the dispute lane off (A9)", () => {
+    const section8 = flat(between("## 8. When the bot asks for you", "## 9. "));
+    expect(section8).toContain("Both gateways `0.8.0` (the one-step pair): the refill goes on too");
+    expect(section8).toContain(
+      "Any other answer, a mixed `0.8.0`/`0.9.0` pair included: the refill also holds the pair's sweep"
+    );
+    expect(section8).toContain("disabling the lane does not release the sweep");
+    expect(section8).toContain("Both `0.8.0`: none, the critical is expected");
+    expect(section8).not.toContain("Refills, reporter funding and rate updates go on.");
+    expect(disputeReadme).toContain("and so does the refill on the one-step `0.8.0` pair only");
+    expect(disputeReadme).not.toContain("the refill and reporter lanes go on as before");
+    expect(FLAT).toContain("there that critical is expected and needs no action");
+    expect(FLAT).toContain("A mixed pair (one gateway `0.8.0`, the other not) holds the refill's sweep as well");
+  });
+
+  it("sends the creation failure only after a decoded revert, in every summary (R7, A4)", () => {
+    const rule =
+      "with a decoded reason other than funds or a bot fault (no revert data, an RPC error or a refusal never qualifies)";
+    expect(readmeFlat).toContain(`whose last create attempt still reverts ${rule}`);
+    expect(FLAT).toContain(`whose last create still reverts ${rule}`);
+    expect(readmeFlat).not.toContain("for any reason but funds or a bot fault");
+    expect(allFlat).not.toContain("reverts for a reason other than funds or a bot fault");
+    const section8 = flat(between("## 8. When the bot asks for you", "## 9. "));
+    expect(section8).toContain("in attention nothing at all is sent for the dispute, not even a create");
+    expect(section8).toContain(
+      "c and d hold a failure the last create qualified for, a revert with a decoded reason other than funds"
+    );
+  });
+
+  it("never says funding cannot fail a dispute: past its timeout anyone can (D-B)", () => {
+    for (const [name, text] of [
+      ["RUNBOOK", allFlat],
+      ["README", readmeFlat],
+      ["dispute README", disputeReadme],
+    ]) {
+      expect(text, name).not.toMatch(/funding never fails a dispute|want of funds never fails a dispute/i);
+    }
+    expect(FLAT).toContain(
+      "The bot never fails a dispute for want of funds, but `sendCreationFailure` is permissionless: past the " +
+        "creation timeout anyone may fail a dispute still waiting, so fund the HomeGateway before then."
+    );
+    expect(FLAT).toContain("The refill reacts only when `referenceCaseCostEth` is set and the ForeignGateway has fees");
+    const section8 = flat(between("## 8. When the bot asks for you", "## 9. "));
+    expect(section8).toContain("past the creation timeout anyone else may fail a dispute still waiting");
+    expect(section8).toContain("Fund the HomeGateway before the creation timeout");
+    expect(section8).toContain("The refill tops it up only when the pair's `referenceCaseCostEth` is set");
+    expect(section8).not.toContain("The refill tops the HomeGateway up.");
+    expect(readmeFlat).toContain("past the timeout anyone else may send the failure");
+  });
+
+  it("gives changeYaho and changeYaru the gateways' own no-open-dispute condition (10.5, 10.9)", () => {
+    const contracts = join(botRoot, "..", "..", "contracts", "src", "gateway");
+    for (const gateway of ["HomeGateway.sol", "ForeignGateway.sol"]) {
+      const source = readFileSync(join(contracts, gateway), "utf8");
+      for (const setter of ["changeYaho", "changeYaru"]) {
+        const at = source.indexOf(`function ${setter}(`);
+        expect(at, `${gateway} ${setter}`).toBeGreaterThan(0);
+        const natspec = source.slice(source.lastIndexOf("/// @dev", at), at);
+        expect(natspec, `${gateway} ${setter}`).toContain(
+          "Only call it when no dispute is open (not enforced on-chain)"
+        );
+      }
+      expect(source, gateway).toContain("if (msg.sender != yaru) revert YaruOnly();");
+    }
+    expect(FLAT).toContain(
+      "So call `changeYaho` and `changeYaru` only when no dispute is open on either gateway, none between its relay " +
+        "on Base and the delivery of its ruling or creation failure back on Base"
+    );
+    expect(FLAT).toContain("a message the old Yaru still executes is rejected (`onMessage` reverts `YaruOnly`)");
+    expect(FLAT).toContain("`changeYaho` and `changeYaru` only when no dispute is open, 10.9");
+    expect(FLAT).toContain(
+      "Each dispute keeps the oracle selection it was created with (a snapshot), but its messages"
+    );
+    expect(FLAT).not.toContain("Existing disputes keep the oracles they were created with");
+  });
+
+  it("refuses a later --home-start-block than the recorded receipt (10.12)", () => {
+    expect(FLAT).toContain(
+      "With a recorded receipt the flag may only move the start earlier: a later block is refused"
+    );
+  });
+});
+
 describe("README", () => {
-  it("explains the case counts in thousands with the ETH figures ([O6])", () => {
+  it("explains the case counts in hundreds with the ETH figures of the parameters ([O6])", () => {
     const readme = readFileSync(join(botRoot, "README.md"), "utf8").replace(/\s+/g, " ");
-    expect(readme).toContain("case counts are in thousands");
-    expect(readme).toContain("0.00000039 ETH");
-    expect(readme).toContain("0.001014 ETH");
-    expect(readme).toContain("0.00312 ETH");
+    const cost = parseEther(REFERENCE_CASE_COST_ETH);
+    expect(readme).toContain("case counts are in hundreds");
+    expect(readme).toContain(`\`referenceCaseCostEth\` ${REFERENCE_CASE_COST_ETH} ETH`);
+    expect(readme).toContain(
+      `below ${REFILL.lowWaterCases} cases (${eth(cost * BigInt(REFILL.lowWaterCases))} ETH) up to ` +
+        `${REFILL.targetCases} cases (${eth(cost * BigInt(REFILL.targetCases))} ETH)`
+    );
+    expect(readme).not.toMatch(/case counts are in thousands/);
   });
 });

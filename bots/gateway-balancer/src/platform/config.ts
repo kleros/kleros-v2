@@ -40,7 +40,7 @@ export const platformConfigSchema = z
       .object({
         /** Interval of a loop with no entry in `intervalsMs`. */
         defaultIntervalMs: positiveMs.default(60_000),
-        /** Per loop id ("refill:arc-arbitrum") or loop kind ("refill", "reporter", "rate"); the id wins. */
+        /** Per loop id ("refill:arc-arbitrum") or loop kind ("refill", "reporter", "rate", "dispute"); the id wins. */
         intervalsMs: z.record(z.string(), positiveMs).default({}),
         /** Interval of a loop whose last tick returned `suspended`. */
         suspendedIntervalMs: positiveMs.default(900_000),

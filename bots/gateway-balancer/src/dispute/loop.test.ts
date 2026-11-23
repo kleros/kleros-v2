@@ -973,6 +973,23 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
+  it("tells the operator to fund before the timeout: past it anyone can fail a dispute waiting for funds", async () => {
+    const h = setup();
+    h.world.homeBalance = 0n;
+    h.dispute();
+    await h.tick();
+    const [warning] = h.ports.notifier.bySeverity("warning");
+    expect(warning.title).toContain("cannot pay for new disputes");
+    expect(warning.action).toContain("before their creation timeout: past it anyone can send their creation failure");
+    expect(warning.action).toContain("only when the pair's referenceCaseCostEth is set");
+    h.ports.clock.advance(8 * DAY_MS);
+    await h.tickHome();
+    const [critical] = h.ports.notifier.bySeverity("critical");
+    expect(critical.title).toContain("past their creation timeout, waiting for funds");
+    expect(critical.action).toContain("anyone can already send these disputes' creation failure");
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
   it("sends the creation failure past the timeout on chain time once the final create reverts in court", async () => {
     const h = setup();
     h.world.createRevert = errorString("court says no");
@@ -2454,6 +2471,34 @@ describe("dispute lane: the version gate (R2)", () => {
     expect((await restarted.tickForeign()).status).toBe("suspended");
     expect(h.ports.notifier.bySeverity("critical")).toHaveLength(1);
     expect((await h.summary()).versionGate).toMatchObject({ status: "unsupported" });
+  });
+
+  it("says in the critical that the refill goes on only for the one-step 0.8.0 pair (A9)", async () => {
+    const critical = async (home: string, foreign: string) => {
+      const h = setup();
+      h.home.versionValue = home;
+      h.foreign.versionValue = foreign;
+      expect((await h.tickHome()).status).toBe("suspended");
+      const sent = h.ports.notifier.bySeverity("critical");
+      expect(sent).toHaveLength(1);
+      return sent[0];
+    };
+    const oneStep = await critical("0.8.0", "0.8.0");
+    expect(oneStep.body).toContain("which owe no refunds: the refill, the reporter funding and the rate updates go on");
+    expect(oneStep.body).not.toContain("holds the pair's sweep");
+    expect(oneStep.action).toContain("None on the one-step pair");
+    for (const [home, foreign] of [
+      ["0.8.0", "0.9.0"],
+      ["0.9.0", "0.8.0"],
+      ["0.9.1", "0.9.0"],
+    ]) {
+      const other = await critical(home, foreign);
+      expect(other.body, `${home}/${foreign}`).toContain("the refill holds the pair's sweep");
+      expect(other.body, `${home}/${foreign}`).not.toContain("go on as before");
+      expect(other.action, `${home}/${foreign}`).toContain(
+        "disabling dispute servicing does not release the refill's sweep"
+      );
+    }
   });
 
   it("fails the tick while a version is unreadable, and reads it again", async () => {

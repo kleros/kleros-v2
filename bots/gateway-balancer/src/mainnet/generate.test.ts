@@ -262,6 +262,40 @@ describe("deploy output", () => {
     });
   });
 
+  it("refuses a homeStartBlock after the recorded deployment block, never an earlier or equal one", () => {
+    const recorded = FIXTURE_HOME.receipt.blockNumber;
+    const out = join(tempDir(), "mainnet.json");
+    expectRejected(
+      () => generateMainnetConfig({ deploymentsDir: FIXTURE_DEPLOYMENTS, homeStartBlock: recorded + 1 }),
+      /home start block after the HomeGateway's deployment[\s\S]*--home-start-block 520000001 is after receipt\.blockNumber 520000000 of .*VeashiHomeGateway\.json/
+    );
+    const errors: string[] = [];
+    const args = ["--deployments", FIXTURE_DEPLOYMENTS, "--out", out, "--home-start-block", String(recorded + 1)];
+    expect(
+      runCli(
+        args,
+        () => {},
+        (l) => errors.push(l)
+      )
+    ).toBe(1);
+    expect(errors.join("\n")).toContain("is after receipt.blockNumber 520000000");
+    expect(existsSync(out)).toBe(false);
+
+    for (const block of [recorded, recorded - 1]) {
+      expect(generateMainnetConfig({ deploymentsDir: FIXTURE_DEPLOYMENTS, homeStartBlock: block }).raw.dispute).toEqual(
+        { pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: block } } }
+      );
+    }
+    // The HomeGateway from a flag: no record is read, so there is nothing to compare with.
+    expect(
+      generateMainnetConfig({
+        deploymentsDir: FIXTURE_DEPLOYMENTS,
+        homeGateway: FIXTURE_HOME.address,
+        homeStartBlock: recorded + 1,
+      }).raw.dispute
+    ).toEqual({ pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: recorded + 1 } } });
+  });
+
   it.each([-1, 1.5, "520000000", null])("refuses a recorded receipt.blockNumber of %j", (blockNumber) => {
     const dir = tempDir();
     cpSync(FIXTURE_DEPLOYMENTS, dir, { recursive: true });

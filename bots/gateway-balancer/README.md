@@ -1,14 +1,16 @@
 # Gateway balancer bot
 
-Unattended treasury and maintenance bot for Kleros gateway pairs that use Veashi messaging. It is not the message relayer; it never relays messages and never pauses a gateway contract.
+Unattended treasury and maintenance bot for Kleros gateway pairs that use Veashi messaging. It is not the Hashi executor: it never executes a Hashi message (`Yaru.executeMessages`, decisions [O13], SPEC D-C), so nothing reaches the other chain without an external one, and it never pauses a gateway contract. The one call of the bot that dispatches a message is `sendCreationFailure`, through the HomeGateway's own Yaho, like a ruling.
 
-Three independent responsibilities, each a loop per pair or route:
+Five responsibilities, each in loops per pair or route:
 
-1. **HomeGateway refills.** When a HomeGateway's native ETH drops below the configured number of reference cases, sweep the ForeignGateway's withdrawable arbitration fees, move them to the home chain as native ETH through LI.FI, verify what arrived and deposit it.
-2. **Reporter funding.** Keep every configured Veashi reporter funded in its chain's native gas token from the ForeignGateway's bridging fees, independently of the HomeGateway refills.
-3. **Exchange-rate maintenance.** Propose a ForeignGateway currency-rate update when the median of several price sources moves by at least the configured threshold; the contract enforces its own guardrails.
+1. **HomeGateway refills.** When a HomeGateway's native ETH drops below the configured number of reference cases, or below what its disputes waiting for funds need (the dispute lane's demand), sweep the ForeignGateway's withdrawable arbitration fees, move them to the home chain as native ETH through LI.FI, verify what arrived and deposit it.
+2. **Refund reserve.** Hold back from every sweep the juror fees the ForeignGateway owes as refunds of disputes the home chain could not create (a creation failure sent, received or executed and not yet claimed), read from the chain at one block. A refund is released to the sweep `refund.holdDays` days after the bot first saw it owed (SPEC R9, D-E). Part of the refill loop (`src/refill/README.md`).
+3. **Reporter funding.** Keep every configured Veashi reporter funded in its chain's native gas token from the ForeignGateway's bridging fees, independently of the HomeGateway refills.
+4. **Exchange-rate maintenance.** Propose a ForeignGateway currency-rate update when the median of several price sources moves by at least the configured threshold; the contract enforces its own guardrails.
+5. **Dispute servicing** (two-step gateways, version 0.9.0; off unless enabled per pair). The three permissionless gateway steps nobody else is paid to call: `HomeGateway.createReceivedDispute` once a dispute is delivered on the home chain, `ForeignGateway.executeRuling` once its ruling (or creation failure) is back on the foreign chain, and `HomeGateway.sendCreationFailure` for a dispute past its creation timeout whose last create attempt still reverts with a decoded reason other than funds or a bot fault (no revert data, an RPC error or a refusal never qualifies). The bot never fails a dispute for want of funds: it waits and raises the refill's target (SPEC D-A to D-D, R7), though past the timeout anyone else may send the failure, as the call is permissionless. Every call is simulated first, capped in gas and carries no value (`src/dispute/README.md`).
 
-**Gateway requirements.** The balancer EOA must be the `keeper` of every pair's ForeignGateway: `withdrawFees(token, jurorFeeAmount, bridgingFeeAmount)` is callable by the governor or the keeper and always pays `keeper()`. The bot reads balances with `availableFees(token)` (`arbitration` is the juror fees, `bridging` the bridging fees; the native asset is the zero address) and refuses to build a withdrawal when `keeper()` is not its own address, so a wrong keeper shows as a failing refill or reporter step, not as funds sent elsewhere. It never calls a governor function. A HomeGateway is funded by a plain native transfer to its `receive()`; it has no deposit function and no keeper role (`refill.depositMethod` accepts only `nativeTransfer`).
+**Gateway requirements.** The balancer EOA must be the `keeper` of every pair's ForeignGateway: `withdrawFees(token, jurorFeeAmount, bridgingFeeAmount)` is callable by the governor or the keeper and always pays `keeper()`. The bot reads balances with `availableFees(token)` (`arbitration` is the juror fees, `bridging` the bridging fees; the native asset is the zero address) and refuses to build a withdrawal when `keeper()` is not its own address, so a wrong keeper shows as a failing refill or reporter step, not as funds sent elsewhere. It never calls a governor function. A pair whose gateways both answer `version()` `0.8.0` (the live one-step gateways) keeps its refills, reporter funding and rate updates: it owes no refunds, and its dispute lane, when enabled, stays off with a critical. Any other version the dispute lane does not support, or one that cannot be read, holds the pair's sweep (SPEC A9). A HomeGateway is funded by a plain native transfer to its `receive()`; it has no deposit function and no keeper role (`refill.depositMethod` accepts only `nativeTransfer`).
 
 ## Layout
 
@@ -16,7 +18,8 @@ Three independent responsibilities, each a loop per pair or route:
 - `src/ports`: the interfaces the components are built against (journal and ledger, executor, chain clients, gateway and reporter adapters, routing, transfers, prices, notifier).
 - `src/config`: the non-secret configuration schema; the topology (chains, pairs, reporter routes) and one section per component.
 - `src/platform`: configuration and secrets, logging, the SQLite journal, chain clients, the transaction executor, startup reconciliation, scheduling, notifications, gas monitoring, health.
-- `src/gateway`, `src/lifi`, `src/refill`: gateway adapters, LI.FI routing with the signing policy, the refill loop.
+- `src/gateway`, `src/lifi`, `src/refill`: gateway adapters (the dispute reads and calls, the version gate and the refund reserve included), LI.FI routing with the signing policy, the refill loop with its refund hold-back.
+- `src/dispute`: the dispute lane.
 - `src/reporter`: reporter funding.
 - `src/rates`: price aggregation and rate maintenance.
 - `src/testing`: in-memory fakes of every port and the journal contract suite.
@@ -56,6 +59,7 @@ Each lane documents its own section:
 | `platform` | this README              | `config/platform.example.json` (every default) |
 | `refill`   | `src/refill/README.md`   | `src/refill/example-config.json`               |
 | `refund`   | `src/refill/README.md`   | `config/example.json` (`holdDays`)             |
+| `dispute`  | `src/dispute/README.md`  | `src/dispute/example-config.json`              |
 | `lifi`     | `src/lifi/README.md`     | `src/lifi/example-config.json`                 |
 | `reporter` | `src/reporter/README.md` | `src/reporter/example-config.json`             |
 | `rates`    | `src/rates/README.md`    | `src/rates/example-config.json`                |
@@ -66,7 +70,7 @@ Each lane documents its own section:
 | ---------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `journalPath`                      | `data/journal.sqlite`       | SQLite journal; put it on a persistent volume.                                                                                                                                                   |
 | `schedule.defaultIntervalMs`       | `60000`                     | Tick interval of a loop with no entry below.                                                                                                                                                     |
-| `schedule.intervalsMs`             | `{}`                        | Per loop id (`"refill:arc-arbitrum"`) or kind (`"refill"`, `"reporter"`, `"rate"`); the id wins.                                                                                                 |
+| `schedule.intervalsMs`             | `{}`                        | Per loop id (`"refill:arc-arbitrum"`) or kind (`"refill"`, `"reporter"`, `"rate"`, `"dispute"`); the id wins.                                                                                    |
 | `schedule.suspendedIntervalMs`     | `900000`                    | Interval of a loop whose last tick returned `suspended`.                                                                                                                                         |
 | `schedule.backoff`                 | `30000`, x2, max `1800000`  | Delay after a failed or throwing tick, doubling per consecutive failure.                                                                                                                         |
 | `schedule.stopTimeoutMs`           | `60000`                     | How long shutdown waits for the in-flight tick. Must exceed `executor.waitMs`.                                                                                                                   |
@@ -118,13 +122,16 @@ gateway deploy (`contracts/deploy/1x-veashi-*.ts`, Base and Arbitrum) to the fir
 checklist, the parameters to review, the deploy commands, the read-back, funding, the test scenarios and the risks of
 the pre-audit reporters. Its configuration is generated, never hand-written: `src/mainnet/cli.ts` reads the deploy
 output and the `@kleros/veashi-sdk` getters and writes the uncommitted `config/mainnet.json`
-(`config/mainnet.example.json` is its output for a recorded deploy). Launch prerequisite: an external Hashi executor
-(the vea `relayer-cli`) for 8453→42161 and 42161→8453; the bot does not execute Hashi messages and nothing arrives
-without it. The mainnet test mocks the court at about $0.001 a case (`referenceCaseCostEth` 0.00000039 ETH), so its
-case counts are in thousands: the bot refills the HomeGateway below 2600 cases (0.001014 ETH) up to 8000 cases
-(0.00312 ETH). The values come from `src/mainnet/parameters.ts` (bridging costs and reporter thresholds derived from
-recorded live quotes, LI.FI allowlists justified by recorded quotes); RUNBOOK 10.13 seeds juror fees with one overpaid
-dispute (`contracts/scripts/veashi/seedJurorFees.ts`) so the refill and swap paths run.
+(`config/mainnet.example.json` is its output for a recorded deploy), with the pair's dispute lane enabled from the
+HomeGateway's deployment block (`receipt.blockNumber` of its deploy record, or `--home-start-block`). Launch
+prerequisite: an external Hashi executor (the vea `relayer-cli`) for 8453→42161 and 42161→8453; the bot does not
+execute Hashi messages and nothing arrives without it. The mainnet test mocks the court at about $0.001 a case
+(`referenceCaseCostEth` 0.00000039 ETH), so its case counts are in hundreds: the bot refills the HomeGateway below
+300 cases (0.000117 ETH) up to 600 cases (0.000234 ETH). The values come from `src/mainnet/parameters.ts` (bridging
+costs and reporter thresholds derived from recorded live quotes, LI.FI allowlists justified by recorded quotes);
+RUNBOOK 10.13 seeds juror fees with one overpaid dispute (`contracts/scripts/veashi/seedJurorFees.ts`) so the refill
+and swap paths run. No mainnet redeploy is planned: the live Veashi gateways are the one-step 0.8.0 ones, and a
+two-step deploy goes on fresh proxies (RUNBOOK 10.5).
 
 ## Health
 
@@ -140,7 +147,7 @@ dispute (`contracts/scripts/veashi/seedJurorFees.ts`) so the refill and swap pat
 
 ## Persistence and recovery
 
-The journal (`node:sqlite`, WAL mode) is the only durable state. Every operation's intent is recorded before any side effect; every transaction record (with its nonce, hash and signed bytes) exists before the transaction is broadcast. Idempotency keys are `op:<operationId>:step:<step>`: a repeated submit returns the recorded result and never sends twice.
+The journal (`node:sqlite`, WAL mode) is the only durable state. Every operation's intent is recorded before any side effect; every transaction record (with its nonce, hash and signed bytes) exists before the transaction is broadcast. Idempotency keys are `op:<operationId>:step:<step>`, with an attempt number when the step may be retried (the dispute lane's `op:<operationId>:step:<call>:a<n>`, one operation per attempt): a repeated submit returns the recorded result and never sends twice.
 
 **Disputes.** The `disputes` table holds one row per pair and ForeignGateway dispute ID: the foreign dispute data, what the home chain received, the delivered message bytes with their log locator (block, transaction, log index), the stage, the attempt counters and gas (`gasUsed` and `gasUsed x effectiveGasPrice`) per action, the open operation, the last error and the parked reason (both redacted), and `owedSince`, which is set once and no update changes it. Only a reorg that moves the ID to another dispute (`resetDispute` with another, non-zero hash) starts the row over, `owedSince`, attempts and gas included, and the journal refuses that reset while the row has an open operation, so the lane settles or closes it first. An ID that reads as zero is not another dispute: the journal refuses the zero hash, so the lane keeps the row, with its state, and parks it. A dispute that comes back after a reset to another one starts over too, which holds its refund back longer, never shorter; a refund is owed only after the creation timeout and a round trip through the oracles, long after any reorg of the dispute's creation. `dispute_cursors` holds the per-pair cursors (`probe`, the next foreign dispute ID; `home-log`, the next home block to scan). Both tables are created at the next writable open of a journal written before they existed; `status` on such a journal reads them as empty and creates nothing.
 
@@ -182,4 +189,4 @@ Notifications carry the pair or route, chain, operation id, explorer links (from
 
 **Deduplication.** A dedup key is recorded in the journal when the notifier first attempts delivery to an enabled provider; if every provider then fails, the record is removed again so the next occurrence is sent. Rows older than `notifications.dedupWindowSeconds` are pruned at the next recorded notification, so the table stays small. Accepted crash window: if the process dies after the key is recorded and before any provider answered, that occurrence may be lost and later ones are suppressed for the rest of the window; `reconcile` re-raises nothing by itself. After a crash, read `status` (open and `attention` operations, `gas:*`, `suspended:*`) rather than relying on notifications having arrived.
 
-Loops raise their own notifications (refill, reporter, rates); their actions are documented in each lane's README linked above.
+Loops raise their own notifications (refill and its refund hold-back, reporter, rates, dispute); their actions are documented in each lane's README linked above, and `RUNBOOK.md` section 8 tables the ones that need you.

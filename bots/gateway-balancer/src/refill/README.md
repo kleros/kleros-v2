@@ -8,7 +8,8 @@ and deposits exactly what arrived. Bridging fees are never touched: they belong 
 
 Code: `planner.ts` (pure trigger and sweep decision), `loop.ts` (the journaled operation), `refunds.ts` (the refund
 hold-back), `config.ts` (the `refill` and `refund` sections' schemas). The gateway adapters are in `src/gateway`
-(the refund reserve in `src/gateway/refundReserve.ts`); their pending contract signatures are in `src/gateway/abi/`.
+(the refund reserve in `src/gateway/refundReserve.ts`); the gateway ABIs are generated from the contract sources into
+`src/contracts/abi.ts` (`src/gateway/abi/` holds only WETH's `withdraw`).
 
 ## Refund hold-back (SPEC R9, D-E)
 
@@ -62,7 +63,9 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
   reading succeeds.
 
 The notifications that fire once (a release, the version, index and read-error warnings, the daily critical) keep their
-state in the `refund:<pair>` and `refund:<pair>:<symbol>` observations, so a restart repeats none of them.
+state in the `refund:<pair>` and `refund:<pair>:<symbol>` observations, so a restart repeats none of them. The four
+"holds its sweep" warnings are raised only for a pair that can sweep (`enabled`, with a `referenceCaseCostEth`): for
+one that only records observations, `refund:<pair>` still shows the block and its reason, with no warning.
 
 **Reads per tick.** For each collected asset: both versions, the index check and `availableFees` (4). Each indexed
 dispute costs its hash and data reads, plus one hash read at the probe's depth (`atBlock − confirmations + 1`, the
