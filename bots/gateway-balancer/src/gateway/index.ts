@@ -1,6 +1,7 @@
 import type {
   CorePorts,
   CreateGatewayAdapters,
+  CreateRefundReserve,
   DisputeGateways,
   ForeignDisputeGateway,
   ForeignGatewayTreasury,
@@ -11,6 +12,7 @@ import { ForeignDisputeGatewayAdapter } from "./foreignDisputes";
 import { ForeignGatewayTreasuryAdapter } from "./foreignGateway";
 import { HomeDisputeGatewayAdapter } from "./homeDisputes";
 import { HomeGatewayFundingAdapter } from "./homeGateway";
+import { RefundReserveAdapter, type RefundReservePair } from "./refundReserve";
 
 export { ForeignGatewayTreasuryAdapter } from "./foreignGateway";
 export { HomeGatewayFundingAdapter, unwrapTx, type DepositMethod } from "./homeGateway";
@@ -26,6 +28,7 @@ export {
 } from "./disputeMessage";
 export { decodeRevert, describeRevert, readRevertSuffix, type DecodedRevert, type RevertSuffix } from "./revert";
 export { checkGatewayVersions, readGatewayVersion } from "./versionGate";
+export { ONE_STEP_GATEWAY_VERSION, RefundReserveAdapter, type RefundReservePair } from "./refundReserve";
 
 /** Refill lane: ForeignGateway treasury and HomeGateway funding adapters over the compiled contracts. */
 export const createGatewayAdapters: CreateGatewayAdapters = (ports) => {
@@ -60,3 +63,30 @@ export function createDisputeGateways(ports: Pick<CorePorts, "config" | "chains"
   }
   return { home, foreign };
 }
+
+/**
+ * The refund reserve (R9) of every pair, over the dispute gateways and the journal's probe cursor. Only the refill
+ * reads it: the reporter lane's `balances()` is left as it was. It confirms at the depth of the pair's probe (the
+ * dispute lane's `confirmations`, else the foreign chain's). No chain I/O here.
+ */
+export const createRefundReserve: CreateRefundReserve = (ports, { gateways }) => {
+  const pairs = new Map<string, RefundReservePair>();
+  for (const pair of ports.config.topology.pairs) {
+    const home = gateways.home.get(pair.id);
+    const foreign = gateways.foreign.get(pair.id);
+    const foreignChain = ports.chains.get(pair.foreignChainId);
+    const homeChain = ports.chains.get(pair.homeChainId);
+    if (!home || !foreign) throw new Error(`refund reserve: no dispute gateways for ${pair.id}`);
+    if (!foreignChain || !homeChain) throw new Error(`refund reserve: no chain client for one of ${pair.id}'s chains`);
+    const confirmations =
+      ports.config.dispute.pairs[pair.id]?.confirmations ??
+      ports.config.topology.chains.find((chain) => chain.id === pair.foreignChainId)?.confirmations ??
+      1;
+    pairs.set(pair.id, { home, foreign, foreignChain, homeChain, foreignGateway: pair.foreignGateway, confirmations });
+  }
+  return new RefundReserveAdapter({
+    journal: ports.journal,
+    pairs,
+    supportedVersions: ports.config.dispute.supportedGatewayVersions,
+  });
+};

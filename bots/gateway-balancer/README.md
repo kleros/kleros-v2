@@ -55,6 +55,7 @@ Each lane documents its own section:
 | ---------- | ------------------------ | ---------------------------------------------- |
 | `platform` | this README              | `config/platform.example.json` (every default) |
 | `refill`   | `src/refill/README.md`   | `src/refill/example-config.json`               |
+| `refund`   | `src/refill/README.md`   | `config/example.json` (`holdDays`)             |
 | `lifi`     | `src/lifi/README.md`     | `src/lifi/example-config.json`                 |
 | `reporter` | `src/reporter/README.md` | `src/reporter/example-config.json`             |
 | `rates`    | `src/rates/README.md`    | `src/rates/example-config.json`                |
@@ -130,7 +131,7 @@ dispute (`contracts/scripts/veashi/seedJurorFees.ts`) so the refill and swap pat
 `GET /healthz` (and `status`) return JSON read from the journal only. The endpoint is unauthenticated: it serves journal state only, never a key, RPC URL or webhook, but that state (balances, operations, addresses) is still operational detail, so it binds to `127.0.0.1` by default and the load refuses a non-loopback `health.host` unless `health.allowNonLoopback` is `true`. Expose it beyond the host only on a private network or behind your own authenticating proxy.
 
 - `status`: `ok`, or `attention` when an operation needs the operator or the ledger audit found the ledger holding more than the chain (`ledger:*` with `state: "over"`). The endpoint answers 200 either way (a restart would not fix an attention state) and 500 when the journal cannot be read.
-- `observations`, grouped by prefix: `capacity` (HomeGateway capacity per pair), `withdrawable` (ForeignGateway balances per category), `reporter` (reporter balances), `price`, `rate`, `in-transit`, `transfer-delta` (received versus credited), `gas` (`gas:<chainId>`: block, balance, ledger-held, in-flight, reserve, minimum, `low`), `ledger` (`ledger:<chainId>:<asset>`: the ledger's `eoa` total, the on-chain balance and `state`, see "Ledger audit"), `suspended` (loops that suspended themselves and why), and `other`.
+- `observations`, grouped by prefix: `capacity` (HomeGateway capacity per pair), `withdrawable` (ForeignGateway balances per category), `reporter` (reporter balances), `price`, `rate`, `in-transit`, `transfer-delta` (received versus credited), `gas` (`gas:<chainId>`: block, balance, ledger-held, in-flight, reserve, minimum, `low`), `ledger` (`ledger:<chainId>:<asset>`: the ledger's `eoa` total, the on-chain balance and `state`, see "Ledger audit"), `suspended` (loops that suspended themselves and why), `dispute` (`dispute:<pair>`: the dispute lane's stages, version gate, disputes waiting for funds and their `demandWei`; `dispute:<pair>:home`: the lane's memory), `refund` (`refund:<pair>`: whether the refill's sweep is held and why; `refund:<pair>:<symbol>`: the owed, released and held refunds, the juror fees and `underfunded`), and `other`.
 - `holdings`: the ledger per scope, chain, asset and location (`eoa` or `in-transit`).
 - `operations.open` and `operations.attention`, with step, attempts and `lastError`.
 - `transactions`: every record not yet final (`prepared`, `signed`, `broadcast`, `unknown`) with nonce and hash.

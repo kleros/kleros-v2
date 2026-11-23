@@ -55,7 +55,9 @@ fields are errors.
 - **Probe (work index).** `ForeignGateway.disputeIDtoHash(id)` from ID 1, no gaps, read with
   `disputeHashtoDisputeData`, `receivedRulings` and `pendingRefunds` at one confirmed block (`head - confirmations +
   1`). The first ID with no hash stops the tick; the next ID is the `probe` cursor in the journal. Each dispute gets one
-  row in the `disputes` table.
+  row in the `disputes` table. The refill's refund reserve (R9) uses this cursor as its index, and the same depth to
+  confirm what it no longer reads: while `disputeIDtoHash(cursor)` is not zero at the refill's block, the pair sweeps
+  nothing (`src/refill/README.md`).
 - **Scan (payload).** `DisputeReceived` logs from `homeStartBlock` (the `home-log` cursor afterwards) up to the
   confirmed home block, in `logChunkBlocks` chunks. The exact `abi.encode(DisputeMessage)` bytes and the log locator
   (block, transaction, log index) are stored on the row, in a column the journal's redactor never touches (an
@@ -138,7 +140,8 @@ reverting attempts the dispute is parked as "the arbitrable reverts", with one w
 - **Waiting for funds.** A create reverting `InsufficientFunds(required, available)` puts the dispute in
   `waiting-funds` and retries it every tick, with no time limit. The pair's observation publishes
   `waitingFunds {count, demandWei, oldest, pastDeadline}` (`demandWei`: the sum of `required` over the waiting
-  disputes) for the refill (S8). One warning when disputes start waiting; while any waiting dispute is past its
+  disputes); the refill reads it as published, while the pair's lane is enabled, and triggers below
+  `max(lowWater, demandWei)` (`src/refill/README.md`). One warning when disputes start waiting; while any waiting dispute is past its
   creation timeout, a critical, raised again daily. Funding never fails a dispute. A dispute leaves `waiting-funds`
   only when funds no longer block it: a create pre-simulation passes (even if the executor then refuses to sign), the
   court reverts the create with a decoded reason, or the dispute moves on. A tick that proves nothing (an RPC error,

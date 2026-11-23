@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDisputeLoops } from "./dispute";
 import { classify, type ClassifyStates } from "./dispute/classify";
-import { createDisputeGateways, createGatewayAdapters } from "./gateway";
+import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "./gateway";
 import { ABORTED } from "./platform/executor/executor";
 import { createRatesLoops, createPriceOracle } from "./rates";
 import { ABORTED_PREFIX } from "./rates/loop";
@@ -26,11 +26,13 @@ describe("wiring", () => {
     const routeProvider = new FakeRouteProvider();
     const transfers = new FakeTransfers();
     const gateways = createGatewayAdapters(ports);
+    const disputeGateways = createDisputeGateways(ports);
+    const refundReserve = createRefundReserve(ports, { gateways: disputeGateways });
     const loops = [
-      ...createRefillLoops(ports, { gateways, transfers, priceOracle }),
+      ...createRefillLoops(ports, { gateways, transfers, priceOracle, refundReserve }),
       ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
       ...createRatesLoops(ports, { priceOracle }),
-      ...createDisputeLoops(ports, { gateways: createDisputeGateways(ports) }),
+      ...createDisputeLoops(ports, { gateways: disputeGateways }),
     ];
     const ids = loops.map((loop) => loop.id);
     expect(new Set(ids).size).toBe(ids.length);

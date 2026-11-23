@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createGatewayAdapters } from "../gateway";
+import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "../gateway";
 import { assertValidLifiConfig } from "../lifi/validate";
 import { loadConfigFile } from "../platform/config/load";
 import { createRatesLoops } from "../rates";
@@ -74,7 +74,12 @@ describe("mainnet configuration generator", () => {
     const gateways = createGatewayAdapters(ports);
     const priceOracle = new FakePriceOracle();
     const ids = [
-      ...createRefillLoops(ports, { gateways, transfers: new FakeTransfers(), priceOracle }),
+      ...createRefillLoops(ports, {
+        gateways,
+        transfers: new FakeTransfers(),
+        priceOracle,
+        refundReserve: createRefundReserve(ports, { gateways: createDisputeGateways(ports) }),
+      }),
       ...createReporterLoops(ports, {
         gateways,
         transfers: new FakeTransfers(),

@@ -39,6 +39,7 @@ beforeAll(async () => {
     ["ledger:42161:native", { ledgerEoa: 1n, onChain: 2n, state: "ok" }],
     ["suspended:refill:arc-arbitrum", { reason: `limit hit talking to ${RPC}` }],
     ["dispute:arc-arbitrum", { stages: { received: 1 }, waitingFunds: { count: 1, demandWei: 5n * 10n ** 17n } }],
+    ["refund:arc-arbitrum:USDC", { status: "owed", owed: 7n, released: 0n, held: 7n, jurorFees: 9n }],
     ["misc", "unrelated"],
   ];
   for (const [key, value] of observations) await journal.recordObservation(key, value as never, NOW);

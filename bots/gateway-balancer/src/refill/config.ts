@@ -45,6 +45,20 @@ export const refillConfigSchema = z
   })
   .default({});
 export type RefillConfig = z.infer<typeof refillConfigSchema>;
+
+/**
+ * The `refund` section (SPEC R9, D-E), read by the refill lane: a refund the ForeignGateway owes (sets (i)-(iii)) is
+ * held back from the sweep for `holdDays` days after the bot first saw it owed (`owedSince` on the dispute row), then
+ * released to it. `"refund": {}` (or no section) parses to the defaults.
+ */
+export const refundConfigSchema = z
+  .object({
+    /** Whole days an owed refund stays out of the sweep before it is released (one info notification each). */
+    holdDays: z.number().int().positive().default(30),
+  })
+  .strict()
+  .default({});
+export type RefundConfig = z.infer<typeof refundConfigSchema>;
 export type DepositMethodConfig = z.infer<typeof depositMethodSchema>;
 
 export interface PairRefillSettings {

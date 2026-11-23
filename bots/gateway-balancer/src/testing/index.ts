@@ -7,6 +7,7 @@ export * from "./fakeJournal";
 export * from "./fakeLogger";
 export * from "./fakeNotifier";
 export * from "./fakePrices";
+export * from "./fakeRefunds";
 export * from "./fakeReporter";
 export * from "./fakeRouting";
 export * from "./ports";

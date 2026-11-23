@@ -4,7 +4,7 @@
  * `reconcile` (startup reconciliation only, then exit).
  */
 import { createDisputeLoops } from "./dispute";
-import { createDisputeGateways, createGatewayAdapters } from "./gateway";
+import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "./gateway";
 import { createRouteProvider, createTransfers } from "./lifi";
 import { createPlatform } from "./platform";
 import { createRatesLoops, createPriceOracle } from "./rates";
@@ -20,8 +20,9 @@ async function main(): Promise<number> {
   const routeProvider = createRouteProvider(ports, { priceOracle });
   const transfers = createTransfers(ports, { routeProvider, priceOracle });
   const disputeGateways = createDisputeGateways(ports);
+  const refundReserve = createRefundReserve(ports, { gateways: disputeGateways });
   const loops = [
-    ...createRefillLoops(ports, { gateways, transfers, priceOracle }),
+    ...createRefillLoops(ports, { gateways, transfers, priceOracle, refundReserve }),
     ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
     ...createRatesLoops(ports, { priceOracle }),
     ...createDisputeLoops(ports, { gateways: disputeGateways }),

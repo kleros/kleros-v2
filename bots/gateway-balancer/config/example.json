@@ -38,6 +38,7 @@
   },
   "platform": {},
   "refill": { "depositMethod": "nativeTransfer" },
+  "refund": { "holdDays": 30 },
   "lifi": {},
   "reporter": {},
   "rates": {},

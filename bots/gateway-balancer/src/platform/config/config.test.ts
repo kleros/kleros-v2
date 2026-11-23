@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { zeroAddress } from "viem";
 import type { Loop } from "../../domain";
 import { createDisputeLoops } from "../../dispute";
-import { createDisputeGateways, createGatewayAdapters } from "../../gateway";
+import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "../../gateway";
 import { createRouteProvider, createTransfers } from "../../lifi";
 import type { PriceOracle, RouteProvider, Transfers } from "../../ports";
 import { createRatesLoops, createPriceOracle } from "../../rates";
@@ -311,11 +311,13 @@ describe("status without secrets", () => {
     const transfers = seedOr<Transfers>(() => createTransfers(ports, { routeProvider, priceOracle }), {
       run: async () => ({ status: "deferred", reason: "stub" }),
     });
+    const disputeGateways = createDisputeGateways(ports);
+    const refundReserve = createRefundReserve(ports, { gateways: disputeGateways });
     const loops: Loop[] = [
-      ...createRefillLoops(ports, { gateways, transfers, priceOracle: priceOracle as PriceOracle }),
+      ...createRefillLoops(ports, { gateways, transfers, priceOracle: priceOracle as PriceOracle, refundReserve }),
       ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
       ...createRatesLoops(ports, { priceOracle }),
-      ...createDisputeLoops(ports, { gateways: createDisputeGateways(ports) }),
+      ...createDisputeLoops(ports, { gateways: disputeGateways }),
     ];
     expect(Array.isArray(loops)).toBe(true);
 

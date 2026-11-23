@@ -17,6 +17,11 @@ export const OBSERVATION_GROUPS = [
   "suspended",
   /** The dispute lane: `dispute:<pair>` (stages, waiting for funds, parked) and `dispute:<pair>:home` (its memory). */
   "dispute",
+  /**
+   * The refill's refund hold-back (R9): `refund:<pair>` (whether the sweep is held, and why) and
+   * `refund:<pair>:<symbol>` (owed, released and held refunds, the juror fees, underfunded).
+   */
+  "refund",
 ] as const;
 
 const NON_FINAL: TxStatus[] = ["prepared", "signed", "broadcast", "unknown"];

@@ -9,6 +9,7 @@ export * from "./journal";
 export * from "./logger";
 export * from "./notifier";
 export * from "./prices";
+export * from "./refund";
 export * from "./reporter";
 export * from "./routing";
 export * from "./transfers";

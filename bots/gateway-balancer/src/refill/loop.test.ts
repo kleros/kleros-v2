@@ -8,6 +8,7 @@ import {
   FakeForeignGatewayTreasury,
   FakeHomeGatewayFunding,
   FakePriceOracle,
+  FakeRefundReserve,
   FakeTransfers,
   exampleConfig,
   fakeHash,
@@ -61,8 +62,9 @@ function setup(options: { usdc?: boolean; config?: object; ports?: FakePorts; tr
     );
   }
   const oracle = new FakePriceOracle().set("ETH", 3000n * ETH).set("USDC", ETH);
-  const loop = new RefillLoop({ ports, pair, treasury, home, transfers, priceOracle: oracle });
-  return { ports, pair, treasury, home, transfers, oracle, loop };
+  const refundReserve = new FakeRefundReserve();
+  const loop = new RefillLoop({ ports, pair, treasury, home, transfers, priceOracle: oracle, refundReserve });
+  return { ports, pair, treasury, home, transfers, oracle, refundReserve, loop };
 }
 
 async function holdings(ports: FakePorts) {
@@ -472,6 +474,7 @@ describe("refill loop", () => {
       home: arcHome,
       transfers: eth.transfers,
       priceOracle: eth.oracle,
+      refundReserve: new FakeRefundReserve(),
     });
     await arcLoop.tick(ctx);
     await eth.loop.tick(ctx);
@@ -562,6 +565,7 @@ describe("refill loop: suspension clears itself, deferral codes ([L20], S-8, S-9
         home: env.home,
         transfers,
         priceOracle: env.oracle,
+        refundReserve: env.refundReserve,
       });
     return { ...env, transfers, set: (outcome: TransferOutcome) => (next = outcome), restart };
   }

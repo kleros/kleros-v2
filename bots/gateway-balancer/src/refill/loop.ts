@@ -8,6 +8,7 @@ import {
   type ForeignGatewayTreasury,
   type HomeGatewayFunding,
   type PriceOracle,
+  type RefundReserve,
   type SubmitOutcome,
   type TransferOutcome,
   type Transfers,
@@ -28,7 +29,8 @@ import {
 import { convertAtPrices, priceSymbol } from "../lifi/slippage";
 import { neverSigned } from "../lifi/transfers";
 import { pairRefillSettings, type PairRefillSettings } from "./config";
-import { arbitrationClaimKey, capacityOf, planRefill, type SweepItem } from "./planner";
+import { arbitrationClaimKey, capacityOf, planRefill, sweepBase, type Capacity, type SweepItem } from "./planner";
+import { RefundHoldBack, type AssetRefunds, type RefundHold } from "./refunds";
 
 /**
  * One HomeGateway refill loop per pair. Each refill is one journaled operation that walks its swept assets one
@@ -36,6 +38,14 @@ import { arbitrationClaimKey, capacityOf, planRefill, type SweepItem } from "./p
  * to `Transfers` (which owns the ledger moves to the home chain), then deposit exactly the `receivedByScope`
  * amount persisted in the step payload. Ledger writes are bracketed by step markers (`*:debiting`,
  * `*:crediting`); a resume at a marker is `attention`.
+ *
+ * Refunds the ForeignGateway owes (SPEC R9) are held back: each tick reads the refund reserve at the block of the
+ * balances (`RefundHoldBack`), planning sweeps the arbitration balance (never above the reserve's juror fees at that
+ * block) less the held refunds, its claim step claims no more, and a withdrawal not yet submitted under its key is
+ * checked against the same tick's hold-back (an item that now exceeds it is skipped, its claim released). When the
+ * reserve cannot be read, planning sweeps nothing and the claim step waits, while open operations' withdrawals,
+ * transfers and deposits go on. The trigger is the low-water mark or the HomeGateway's demand
+ * (`waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation) when that is higher.
  */
 
 interface RefillPayload {
@@ -93,6 +103,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** An amount of wei in reference cases, two decimals, as `Capacity.cases` counts them. */
+function casesOf(wei: bigint, capacity: Pick<Capacity, "referenceCaseCost">): number {
+  return Number((wei * 100n) / capacity.referenceCaseCost) / 100;
+}
+
 export interface RefillLoopDeps {
   ports: CorePorts;
   pair: PairConfig;
@@ -100,6 +115,8 @@ export interface RefillLoopDeps {
   home: HomeGatewayFunding;
   transfers: Transfers;
   priceOracle: PriceOracle;
+  /** Required: a refill that cannot read the reserve sweeps nothing. */
+  refundReserve: RefundReserve;
 }
 
 export class RefillLoop implements Loop {
@@ -107,6 +124,7 @@ export class RefillLoop implements Loop {
   private readonly scope: AccountingScope;
   private readonly settings: PairRefillSettings;
   private readonly homeNative: Asset;
+  private readonly refunds: RefundHoldBack;
 
   constructor(private readonly deps: RefillLoopDeps) {
     this.id = `refill:${deps.pair.id}`;
@@ -119,6 +137,12 @@ export class RefillLoop implements Loop {
       symbol: homeChain?.nativeSymbol ?? "ETH",
       decimals: homeChain?.nativeDecimals ?? 18,
     };
+    this.refunds = new RefundHoldBack({
+      ports: deps.ports,
+      pair: deps.pair,
+      reserve: deps.refundReserve,
+      sweeps: this.settings.enabled && this.settings.referenceCaseCostWei !== null,
+    });
   }
 
   private get ports(): CorePorts {
@@ -142,13 +166,38 @@ export class RefillLoop implements Loop {
     const now = this.ports.clock.now();
     const availableNative = await this.deps.home.availableNative();
     const balances = await this.deps.treasury.balances();
-    await this.observe(availableNative, balances, now);
+    // Never throws: a reserve that cannot be read blocks planning and the claim step only (R9).
+    const hold = await this.refunds.read(balances, now);
+    const demandWei = await this.demandWei();
+    await this.observe(availableNative, balances, hold, demandWei, now);
 
     const suspension = await this.evaluateSuspension();
     const [open] = await this.journal.listOperations({ kind: "refill", pairId: pair.id, status: "open" });
-    if (open) return this.afterAdvance(open.id, await this.advance(open, balances));
+    if (open) return this.afterAdvance(open.id, await this.advance(open, balances, hold));
     if (suspension.active) return { status: "suspended", summary: `suspended: ${suspension.reason}` };
-    return this.plan(availableNative, balances, now);
+    return this.plan(availableNative, balances, hold, demandWei, now);
+  }
+
+  /**
+   * The HomeGateway's demand (D-B): `waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation, read
+   * as published (S7), never recomputed. Only while the pair's dispute lane is enabled: the observation outlives a lane
+   * that was switched off. 0 when absent or malformed.
+   */
+  private async demandWei(): Promise<bigint> {
+    const { pair } = this.deps;
+    if (this.ports.config.dispute.pairs[pair.id]?.enabled !== true) return 0n;
+    const key = `dispute:${pair.id}`;
+    try {
+      const summary = (await this.journal.observations(key)).find((entry) => entry.key === key)?.value;
+      if (!summary || typeof summary !== "object" || Array.isArray(summary)) return 0n;
+      const waiting = (summary as Record<string, unknown>).waitingFunds;
+      if (!waiting || typeof waiting !== "object" || Array.isArray(waiting)) return 0n;
+      const demand = (waiting as Record<string, unknown>).demandWei;
+      return typeof demand === "bigint" && demand > 0n ? demand : 0n;
+    } catch (error) {
+      this.ports.logger.warn("refill could not read the HomeGateway demand", { pairId: pair.id, error });
+      return 0n;
+    }
   }
 
   /**
@@ -168,14 +217,22 @@ export class RefillLoop implements Loop {
     return { status: after?.status === "completed" ? "acted" : "deferred", summary };
   }
 
-  private async observe(availableNative: bigint, balances: ForeignGatewayBalance[], now: Date): Promise<void> {
+  private async observe(
+    availableNative: bigint,
+    balances: ForeignGatewayBalance[],
+    hold: RefundHold,
+    demandWei: bigint,
+    now: Date
+  ): Promise<void> {
     const { pair } = this.deps;
-    const capacity = capacityOf(availableNative, this.settings);
+    const capacity = capacityOf(availableNative, this.settings, demandWei);
     await this.journal.recordObservation(
       `capacity:${pair.id}`,
       json({
         availableNative,
         lowWater: capacity?.lowWater ?? null,
+        demandWei,
+        trigger: capacity?.trigger ?? null,
         target: capacity?.target ?? null,
         cases: capacity?.cases ?? null,
         referenceCaseCost: this.settings.referenceCaseCostWei,
@@ -184,6 +241,8 @@ export class RefillLoop implements Loop {
       now
     );
     for (const balance of balances) {
+      // Null when the reserve could not be read for this asset this tick.
+      const refunds = hold.assets.get(arbitrationClaimKey(pair.id, balance.asset));
       await this.journal.recordObservation(
         `withdrawable:${pair.id}:${balance.asset.symbol}`,
         json({
@@ -193,6 +252,8 @@ export class RefillLoop implements Loop {
           arbitration: balance.arbitration,
           bridging: balance.bridging,
           atBlock: balance.atBlock,
+          refundsOwed: refunds?.owed ?? null,
+          refundsReleased: refunds?.released ?? null,
         }),
         now
       );
@@ -291,7 +352,13 @@ export class RefillLoop implements Loop {
 
   // --- planning ---
 
-  private async plan(availableNative: bigint, balances: ForeignGatewayBalance[], now: Date): Promise<TickResult> {
+  private async plan(
+    availableNative: bigint,
+    balances: ForeignGatewayBalance[],
+    hold: RefundHold,
+    demandWei: bigint,
+    now: Date
+  ): Promise<TickResult> {
     const { pair } = this.deps;
     const openClaims = new Map<string, bigint>();
     for (const balance of balances) {
@@ -302,6 +369,19 @@ export class RefillLoop implements Loop {
         claims.reduce((acc, c) => acc + c.amount, 0n)
       );
     }
+    const refundsHeld = new Map<string, bigint>();
+    const reserveJurorFees = new Map<string, bigint>();
+    for (const [key, refunds] of hold.assets) {
+      refundsHeld.set(key, refunds.held);
+      if (refunds.jurorFees !== null) reserveJurorFees.set(key, refunds.jurorFees);
+    }
+    const unread = balances.filter((b) => !hold.assets.has(arbitrationClaimKey(pair.id, b.asset)));
+    const sweepBlocked =
+      hold.kind === "blocked"
+        ? hold.reason
+        : unread.length > 0
+          ? `no refund reading for ${unread.map((b) => b.asset.symbol).join(", ")}`
+          : null;
     const ethValue = await this.ethValuer(balances.map((b) => b.asset));
     const plan = planRefill({
       pairId: pair.id,
@@ -310,6 +390,10 @@ export class RefillLoop implements Loop {
       balances,
       openClaims,
       ethValue,
+      refundsHeld,
+      reserveJurorFees,
+      demandWei,
+      sweepBlocked,
     });
     switch (plan.kind) {
       case "not-configured":
@@ -319,14 +403,30 @@ export class RefillLoop implements Loop {
           status: "idle",
           summary: `refill ${pair.id}: ${plan.capacity.cases} cases available, not below the trigger`,
         };
-      case "nothing-to-sweep":
+      case "sweep-blocked":
+        // Fails nothing (R9): the next tick reads again. A read error still fails the tick, for the backoff.
+        return {
+          status: hold.kind === "blocked" && hold.code === "error" ? "failed" : "deferred",
+          summary: `refill ${pair.id}: below the trigger, no sweep this tick: ${plan.reason}`,
+        };
+      case "nothing-to-sweep": {
+        const byDemand = plan.capacity.trigger > plan.capacity.lowWater;
         await this.notify({
           severity: "warning",
-          title: `HomeGateway ${pair.id} below low water, nothing to sweep`,
+          title: byDemand
+            ? `HomeGateway ${pair.id} below its demand, nothing to sweep`
+            : `HomeGateway ${pair.id} below low water, nothing to sweep`,
           body:
             `Available ${plan.capacity.availableNative} wei (${plan.capacity.cases} cases) is under the ` +
-            `low-water mark ${plan.capacity.lowWater}; the ForeignGateway holds no withdrawable arbitration ` +
-            `funds above the economic minimum` +
+            (byDemand
+              ? `HomeGateway's demand ${plan.capacity.trigger} (low water ${plan.capacity.lowWater})`
+              : `low-water mark ${plan.capacity.lowWater}`) +
+            "; the ForeignGateway holds no withdrawable arbitration funds above the economic minimum" +
+            (plan.heldBack.length
+              ? ` once the refunds it owes are held back (${plan.heldBack
+                  .map((h) => `${h.amount} ${h.asset.symbol}`)
+                  .join(", ")}, released after refund.holdDays)`
+              : "") +
             (plan.deferred.length
               ? ` (deferred: ${plan.deferred.map((d) => `${d.amount} ${d.asset.symbol}`).join(", ")})`
               : "") +
@@ -341,6 +441,7 @@ export class RefillLoop implements Loop {
           status: "deferred",
           summary: `refill ${pair.id}: below the trigger, nothing above the economic minimum`,
         };
+      }
       case "sweep": {
         const payload: RefillPayload = {
           pairId: pair.id,
@@ -365,7 +466,12 @@ export class RefillLoop implements Loop {
             body:
               `Available ${availableNative} wei; the sweep brings about ` +
               `${plan.expectedEth ?? "an unknown amount of"} wei ` +
-              `against a target of ${plan.capacity.target} (${this.settings.targetCases} cases)` +
+              `against a target of ${plan.capacity.target} wei (${casesOf(plan.capacity.target, plan.capacity)} cases` +
+              (plan.capacity.target > plan.capacity.referenceCaseCost * BigInt(this.settings.targetCases)
+                ? `, raised from ${this.settings.targetCases} by the HomeGateway's demand ` +
+                  `${plan.capacity.demandWei} wei`
+                : "") +
+              ")" +
               (plan.partial === null ? "; the value could not be priced" : "") +
               ".",
             dedupKey: `refill-partial:${op.id}`,
@@ -375,7 +481,7 @@ export class RefillLoop implements Loop {
               "No action required; the bot refills what the ForeignGateway holds. Top up manually if cases run short.",
           });
         }
-        return this.afterAdvance(op.id, await this.advance(op, balances));
+        return this.afterAdvance(op.id, await this.advance(op, balances, hold));
       }
     }
   }
@@ -406,7 +512,7 @@ export class RefillLoop implements Loop {
 
   // --- the operation's step machine ---
 
-  private async advance(op: Operation, balances: ForeignGatewayBalance[]): Promise<string> {
+  private async advance(op: Operation, balances: ForeignGatewayBalance[], hold: RefundHold): Promise<string> {
     const payload = op.payload as unknown as RefillPayload;
     if (op.step.endsWith(":debiting") || op.step.endsWith(":crediting")) {
       await this.markAttention(
@@ -438,10 +544,10 @@ export class RefillLoop implements Loop {
       } else {
         switch (step) {
           case "claim":
-            result = await this.claim(op, item, state, balances);
+            result = await this.claim(op, item, state, balances, hold);
             break;
           case "withdraw":
-            result = await this.withdraw(op, payload, item, state);
+            result = await this.withdraw(op, payload, item, state, balances, hold);
             break;
           case "transfer":
             result = await this.transfer(op, item, state);
@@ -502,24 +608,35 @@ export class RefillLoop implements Loop {
     await this.suspend("attention", `operation(s) ${op.id} need attention`);
   }
 
+  /**
+   * Claims no more than the sweep base (the arbitration balance, or the reserve's juror fees at its block when lower)
+   * less the refunds held back this tick (R9). While the refund reserve cannot be read the step waits, changing
+   * nothing; the claim already made by this operation stays (the withdrawal step checks it again before submitting).
+   */
   private async claim(
     op: Operation,
     item: SweepItem,
     state: RefillState,
-    balances: ForeignGatewayBalance[]
+    balances: ForeignGatewayBalance[],
+    hold: RefundHold
   ): Promise<StepResult> {
+    if (hold.kind === "blocked") {
+      return { kind: "wait", summary: `claim of ${item.asset.symbol} waits: ${hold.reason}` };
+    }
+    const refunds = hold.assets.get(item.claimKey);
+    if (!refunds) return { kind: "wait", summary: `claim of ${item.asset.symbol} waits: no refund reading` };
     const ledger = this.journal.ledger;
     const existing = (await ledger.openClaims(item.claimKey)).find((c) => c.operationId === op.id);
     if (existing) {
       state.claimId = existing.id;
     } else {
-      const balance = balances.find((b) => b.asset.address.toLowerCase() === item.asset.address.toLowerCase());
+      const claimable = this.claimableOf(item, balances, refunds);
       try {
         const claim = await ledger.claim({
           key: item.claimKey,
           amount: item.amount,
           operationId: op.id,
-          onchainAvailable: balance?.arbitration ?? 0n,
+          onchainAvailable: claimable,
         });
         state.claimId = claim.id;
       } catch (error) {
@@ -534,23 +651,67 @@ export class RefillLoop implements Loop {
     return { kind: "continue" };
   }
 
+  /** The sweep base less the refunds held back this tick, never below 0 (R9). */
+  private claimableOf(item: SweepItem, balances: ForeignGatewayBalance[], refunds: AssetRefunds): bigint {
+    const balance = balances.find((b) => b.asset.address.toLowerCase() === item.asset.address.toLowerCase());
+    const base = sweepBase(balance?.arbitration ?? 0n, refunds.jurorFees);
+    return base > refunds.held ? base - refunds.held : 0n;
+  }
+
+  /**
+   * Before a withdrawal is first submitted under its key (a retry after `aborted:`, a resume after a crash, or right
+   * after the claim): the amount above what this tick's hold-back leaves, less the open claims of other operations;
+   * 0 when it fits. Null when nothing is checked: the reserve could not be read this tick (R9 fails closed only at
+   * planning and the claim step, so the withdrawal of a claim already made goes on), or a record exists under the key
+   * (it may be signed or in flight: its outcome is resolved as before, never second-guessed).
+   */
+  private async excessOverHoldBack(
+    op: Operation,
+    item: SweepItem,
+    key: string,
+    balances: ForeignGatewayBalance[],
+    hold: RefundHold
+  ): Promise<bigint | null> {
+    if (hold.kind !== "ok") return null;
+    const refunds = hold.assets.get(item.claimKey);
+    if (!refunds) return null;
+    if (await this.journal.getTransaction(key)) return null;
+    const others = (await this.journal.ledger.openClaims(item.claimKey))
+      .filter((claim) => claim.operationId !== op.id)
+      .reduce((sum, claim) => sum + claim.amount, 0n);
+    const fits = this.claimableOf(item, balances, refunds) - others;
+    return item.amount > fits ? item.amount - (fits > 0n ? fits : 0n) : 0n;
+  }
+
   private async withdraw(
     op: Operation,
     payload: RefillPayload,
     item: SweepItem,
-    state: RefillState
+    state: RefillState,
+    balances: ForeignGatewayBalance[],
+    hold: RefundHold
   ): Promise<StepResult> {
     const ledger = this.journal.ledger;
+    const key = this.key(op, `withdraw-${state.index}`, state.attempt);
+    const excess = await this.excessOverHoldBack(op, item, key, balances, hold);
+    if (excess !== null && excess > 0n) {
+      // A refund became owed since the claim (e.g. while an aborted withdrawal waited): nothing is signed under this
+      // key, so the claim is released and the item skipped; the next plan sweeps what the hold-back leaves.
+      if (state.claimId) await ledger.releaseClaim(state.claimId);
+      state.skipped.push(
+        `${item.asset.symbol}: ${item.amount} exceeds by ${excess} what the refunds held back now leave; claim released`
+      );
+      this.nextItem(state);
+      await this.save(op, "claim", state);
+      return { kind: "continue" };
+    }
     const tx = await this.deps.treasury.withdrawTx({
       category: "arbitration",
       asset: item.asset,
       amount: item.amount,
       recipient: this.ports.signer,
     });
-    const outcome = await this.ports.executor.submit(tx, {
-      idempotencyKey: this.key(op, `withdraw-${state.index}`, state.attempt),
-      operationId: op.id,
-    });
+    const outcome = await this.ports.executor.submit(tx, { idempotencyKey: key, operationId: op.id });
     switch (outcome.status) {
       case "confirmed": {
         state.txHashes.push(outcome.hash);

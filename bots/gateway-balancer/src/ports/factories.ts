@@ -3,6 +3,7 @@ import type { CorePorts } from "./core";
 import type { DisputeGateways } from "./disputes";
 import type { GatewayAdapters } from "./gateway";
 import type { PriceOracle } from "./prices";
+import type { RefundReserve } from "./refund";
 import type { RouteProvider } from "./routing";
 import type { Transfers } from "./transfers";
 
@@ -26,9 +27,11 @@ export type CreateTransfers = (
   ports: CorePorts,
   deps: { routeProvider: RouteProvider; priceOracle: PriceOracle }
 ) => Transfers;
+/** The refund reserve (R9) over the dispute gateways; the refill alone reads it, never the reporter lane. */
+export type CreateRefundReserve = (ports: CorePorts, deps: { gateways: DisputeGateways }) => RefundReserve;
 export type CreateRefillLoops = (
   ports: CorePorts,
-  deps: { gateways: GatewayAdapters; transfers: Transfers; priceOracle: PriceOracle }
+  deps: { gateways: GatewayAdapters; transfers: Transfers; priceOracle: PriceOracle; refundReserve: RefundReserve }
 ) => Loop[];
 export type CreateReporterLoops = (
   ports: CorePorts,
