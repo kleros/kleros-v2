@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { createDisputeLoops } from "../dispute";
 import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "../gateway";
 import { assertValidLifiConfig } from "../lifi/validate";
 import { loadConfigFile } from "../platform/config/load";
@@ -74,6 +75,7 @@ describe("mainnet configuration generator", () => {
     const gateways = createGatewayAdapters(ports);
     const priceOracle = new FakePriceOracle();
     const ids = [
+      ...createDisputeLoops(ports, { gateways: createDisputeGateways(ports) }),
       ...createRefillLoops(ports, {
         gateways,
         transfers: new FakeTransfers(),
@@ -87,6 +89,10 @@ describe("mainnet configuration generator", () => {
       }),
       ...createRatesLoops(ports, { priceOracle }),
     ].map((loop) => loop.id);
+    expect(ids.filter((id) => id.startsWith("dispute:"))).toEqual([
+      `dispute:${PAIR_ID}:foreign`,
+      `dispute:${PAIR_ID}:home`,
+    ]);
     expect(ids.filter((id) => id.startsWith("reporter:"))).toHaveLength(6);
     expect(ids).toContain(`rate:${PAIR_ID}:USDC`);
     expect(ids.some((id) => id.endsWith(":homeNative"))).toBe(false);
@@ -137,6 +143,16 @@ describe("mainnet configuration generator", () => {
     expect(pair).toMatchObject({ id: PAIR_ID, foreignChainId: 8453, homeChainId: 42161 });
     expect(pair.foreignGateway).toBe(FIXTURE_FOREIGN.address);
     expect(pair.homeGateway).toBe(FIXTURE_HOME.address);
+  });
+
+  it("enables the dispute lane from the HomeGateway's deployment block, every other field at its default", () => {
+    const { raw, config } = generated();
+    expect(raw.dispute).toEqual({
+      pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: FIXTURE_HOME.receipt.blockNumber } },
+    });
+    expect(FIXTURE_HOME.receipt.blockNumber).toBe(520_000_000);
+    expect(config.dispute.pairs[PAIR_ID]).toMatchObject({ enabled: true, homeStartBlock: 520_000_000 });
+    expect(config.dispute.supportedGatewayVersions).toEqual(["0.9.0"]);
   });
 
   it("collects ETH and USDC on Base, keeps one USDC rate target and no homeNative loop", () => {
@@ -214,6 +230,47 @@ describe("deploy output", () => {
     cpSync(FIXTURE_DEPLOYMENTS, dir, { recursive: true });
     writeFileSync(join(dir, "arbitrum", ".chainId"), "421614");
     expectRejected(() => generateMainnetConfig({ deploymentsDir: dir }), /expected chain id 42161, found 421614/);
+  });
+
+  it("takes homeStartBlock over the record's receipt; without either the lane is off and nothing is written", () => {
+    expect(generateMainnetConfig({ deploymentsDir: FIXTURE_DEPLOYMENTS, homeStartBlock: 7 }).raw.dispute).toEqual({
+      pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: 7 } },
+    });
+    expect(generateMainnetConfig({ deploymentsDir: FIXTURE_DEPLOYMENTS, homeStartBlock: 0 }).raw.dispute).toEqual({
+      pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: 0 } },
+    });
+
+    // The HomeGateway from a flag: its record is not read, so the block must be given too.
+    const flag = { deploymentsDir: FIXTURE_DEPLOYMENTS, homeGateway: FIXTURE_HOME.address };
+    expect(generateMainnetConfig({ ...flag, homeStartBlock: 9 }).config.dispute.pairs[PAIR_ID]).toMatchObject({
+      enabled: true,
+      homeStartBlock: 9,
+    });
+    const off = generateMainnetConfig(flag);
+    expect(off.raw.dispute).toEqual({ pairs: { [PAIR_ID]: { enabled: false } } });
+    const out = join(tempDir(), "mainnet.json");
+    expectRejected(() => writeMainnetConfig(out, off.raw), /dispute lane is off[\s\S]*--home-start-block/);
+    expect(existsSync(out)).toBe(false);
+
+    // A record without a receipt is the same.
+    const dir = tempDir();
+    cpSync(FIXTURE_DEPLOYMENTS, dir, { recursive: true });
+    const { receipt: _, ...bare } = FIXTURE_HOME;
+    writeFileSync(join(dir, "arbitrum", "VeashiHomeGateway.json"), JSON.stringify(bare));
+    expect(generateMainnetConfig({ deploymentsDir: dir }).raw.dispute).toEqual({
+      pairs: { [PAIR_ID]: { enabled: false } },
+    });
+  });
+
+  it.each([-1, 1.5, "520000000", null])("refuses a recorded receipt.blockNumber of %j", (blockNumber) => {
+    const dir = tempDir();
+    cpSync(FIXTURE_DEPLOYMENTS, dir, { recursive: true });
+    const file = join(dir, "arbitrum", "VeashiHomeGateway.json");
+    writeFileSync(file, JSON.stringify({ ...FIXTURE_HOME, receipt: { blockNumber } }));
+    expectRejected(
+      () => generateMainnetConfig({ deploymentsDir: dir }),
+      /invalid deploy output[\s\S]*receipt\.blockNumber .* is not a block number/
+    );
   });
 
   it("uses an explicit gateway flag instead of the deploy-output file of its side", () => {
@@ -327,6 +384,43 @@ describe("mainnet configuration CLI", () => {
     expect(code).toBe(1);
     expect(errors.join("\n")).toContain(join(dir, "none", "base", "VeashiForeignGateway.json"));
     expect(existsSync(out)).toBe(false);
+  });
+
+  it("takes --home-start-block, and exits 2 on one that is not a block number", () => {
+    const out = join(tempDir(), "mainnet.json");
+    const args = ["--deployments", FIXTURE_DEPLOYMENTS, "--home-gateway", FIXTURE_HOME.address, "--out", out];
+    const errors: string[] = [];
+    expect(
+      runCli(
+        args,
+        () => {},
+        (l) => errors.push(l)
+      )
+    ).toBe(1);
+    expect(errors.join("\n")).toContain("--home-start-block");
+    expect(existsSync(out)).toBe(false);
+
+    expect(
+      runCli(
+        [...args, "--home-start-block", "123"],
+        () => {},
+        () => {}
+      )
+    ).toBe(0);
+    expect(JSON.parse(readFileSync(out, "utf8")).dispute).toEqual({
+      pairs: { [PAIR_ID]: { enabled: true, homeStartBlock: 123 } },
+    });
+
+    for (const bad of ["-1", "1.5", "0x10", "", "01", "9007199254740993"]) {
+      expect(
+        runCli(
+          [...args, "--home-start-block", bad],
+          () => {},
+          () => {}
+        ),
+        bad
+      ).toBe(2);
+    }
   });
 
   it("exits 2 on an unknown argument", () => {

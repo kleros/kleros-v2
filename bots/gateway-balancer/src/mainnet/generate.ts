@@ -1,8 +1,9 @@
 /**
  * Generates the bot's mainnet configuration (decisions [O14]): gateway addresses from the operator's deploy output
  * (`contracts/deployments/{base,arbitrum}`) or explicit flags, every reporter address from the `@kleros/veashi-sdk`
- * getters, the operator values from `./parameters`. The result is validated with the bot's full loader and schema
- * plus the mainnet checks below before anything is written. Reads no chain and no secret.
+ * getters, the operator values from `./parameters`, and the dispute lane enabled from the HomeGateway's deployment
+ * block (SPEC R13: the deploy output's `receipt.blockNumber`). The result is validated with the bot's full loader and
+ * schema plus the mainnet checks below before anything is written. Reads no chain and no secret.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -49,6 +50,17 @@ export class MainnetConfigError extends Error {
 export interface GatewayAddresses {
   foreignGateway: string;
   homeGateway: string;
+  /**
+   * The HomeGateway proxy's deployment block, where the dispute lane's `DisputeReceived` scan starts
+   * (`dispute.pairs.<pair>.homeStartBlock`). Absent, the dispute lane stays off and `writeMainnetConfig` refuses.
+   */
+  homeStartBlock?: number;
+}
+
+interface RecordedDeployment {
+  address: string;
+  /** `receipt.blockNumber`: for a proxy, hardhat-deploy keeps the proxy's own deployment receipt across upgrades. */
+  blockNumber?: number;
 }
 
 /** The deploy-output file of one Veashi deployment, e.g. `<dir>/base/VeashiForeignGateway.json`. */
@@ -57,7 +69,7 @@ export function deploymentFile(deploymentsDir: string, side: "foreign" | "home")
   return join(deploymentsDir, DEPLOYMENT_NETWORKS[side], `${name}.json`);
 }
 
-function readDeployedAddress(deploymentsDir: string, side: "foreign" | "home"): string {
+function readDeployment(deploymentsDir: string, side: "foreign" | "home"): RecordedDeployment {
   const file = deploymentFile(deploymentsDir, side);
   if (!existsSync(file)) {
     throw new MainnetConfigError("missing deploy output", [
@@ -71,8 +83,15 @@ function readDeployedAddress(deploymentsDir: string, side: "foreign" | "home"): 
   } catch (error) {
     throw new MainnetConfigError("unreadable deploy output", [`${file}: ${(error as Error).message}`]);
   }
-  const address = (parsed as { address?: unknown } | null)?.address;
+  const record = parsed as { address?: unknown; receipt?: { blockNumber?: unknown } } | null;
+  const address = record?.address;
   if (typeof address !== "string") throw new MainnetConfigError("invalid deploy output", [`${file}: no address`]);
+  const blockNumber = record?.receipt?.blockNumber;
+  if (blockNumber !== undefined && !(Number.isSafeInteger(blockNumber) && (blockNumber as number) >= 0)) {
+    throw new MainnetConfigError("invalid deploy output", [
+      `${file}: receipt.blockNumber ${JSON.stringify(blockNumber)} is not a block number`,
+    ]);
+  }
   // hardhat-deploy records the network's chain id next to the deployments; a copy from another network is refused.
   const chainIdFile = join(dirname(file), ".chainId");
   const expected = side === "foreign" ? FOREIGN_CHAIN_ID : HOME_CHAIN_ID;
@@ -81,18 +100,27 @@ function readDeployedAddress(deploymentsDir: string, side: "foreign" | "home"): 
       `${chainIdFile}: expected chain id ${expected}, found ${readFileSync(chainIdFile, "utf8").trim()}`,
     ]);
   }
-  return address;
+  return { address, blockNumber: blockNumber as number | undefined };
 }
 
-/** Gateway addresses from the deploy output; a flag replaces the file of its side (that file is then not read). */
+/**
+ * Gateway addresses from the deploy output; a flag replaces the file of its side (that file is then not read). The
+ * HomeGateway's deployment block is `homeStartBlock` when given, else its file's `receipt.blockNumber` (none when the
+ * HomeGateway comes from a flag).
+ */
 export function resolveGateways(options: {
   deploymentsDir: string;
   foreignGateway?: string;
   homeGateway?: string;
+  homeStartBlock?: number;
 }): GatewayAddresses {
+  const foreignGateway = options.foreignGateway ?? readDeployment(options.deploymentsDir, "foreign").address;
+  const home = options.homeGateway === undefined ? readDeployment(options.deploymentsDir, "home") : null;
+  const homeStartBlock = options.homeStartBlock ?? home?.blockNumber;
   return {
-    foreignGateway: options.foreignGateway ?? readDeployedAddress(options.deploymentsDir, "foreign"),
-    homeGateway: options.homeGateway ?? readDeployedAddress(options.deploymentsDir, "home"),
+    foreignGateway,
+    homeGateway: options.homeGateway ?? home!.address,
+    ...(homeStartBlock === undefined ? {} : { homeStartBlock }),
   };
 }
 
@@ -167,6 +195,13 @@ export function buildMainnetConfig(gateways: GatewayAddresses): Record<string, u
     feeds: CHAINLINK_FEEDS[chain.id],
   });
 
+  // The dispute lane (SPEC R12) is the refill's refund index too: off, a two-step pair sweeps nothing once its first
+  // dispute exists. On a one-step (0.8.0) pair it only raises its unsupported-version critical.
+  const dispute =
+    gateways.homeStartBlock === undefined
+      ? { enabled: false }
+      : { enabled: true, homeStartBlock: gateways.homeStartBlock };
+
   return {
     _comment:
       "Generated by src/mainnet/cli.ts from the Veashi deploy output, the @kleros/veashi-sdk getters and " +
@@ -228,6 +263,7 @@ export function buildMainnetConfig(gateways: GatewayAddresses): Record<string, u
       minSources: MIN_PRICE_SOURCES,
       pairs: { [PAIR_ID]: { targets: [{ token: USDC_BASE.symbol }] } },
     },
+    dispute: { pairs: { [PAIR_ID]: dispute } },
   };
 }
 
@@ -360,6 +396,7 @@ export function generateMainnetConfig(options: {
   deploymentsDir: string;
   foreignGateway?: string;
   homeGateway?: string;
+  homeStartBlock?: number;
 }): { raw: Record<string, unknown>; config: AppConfig } {
   const raw = buildMainnetConfig(resolveGateways(options));
   return { raw, config: validateMainnetConfig(raw) };
@@ -369,9 +406,19 @@ export function serializeConfig(raw: unknown): string {
   return `${JSON.stringify(raw, null, 2)}\n`;
 }
 
-/** Validates, then writes atomically (temporary file, then rename). */
+/**
+ * Validates, then writes atomically (temporary file, then rename). A file to run with also needs the pair's dispute
+ * lane on (`--check` prints one without it): without the HomeGateway's deployment block it refuses.
+ */
 export function writeMainnetConfig(path: string, raw: unknown): void {
-  validateMainnetConfig(raw);
+  const config = validateMainnetConfig(raw);
+  if (!config.dispute.pairs[PAIR_ID]?.enabled) {
+    throw new MainnetConfigError("the dispute lane is off", [
+      `dispute.pairs.${PAIR_ID}: the HomeGateway's deployment block is unknown (no receipt.blockNumber in the ` +
+        "deploy output, or the HomeGateway came from --home-gateway): pass --home-start-block <block>. The lane " +
+        "creates and executes the pair's disputes, and its probe is the refill's refund index",
+    ]);
+  }
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, serializeConfig(raw));

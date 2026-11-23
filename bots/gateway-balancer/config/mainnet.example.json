@@ -281,5 +281,13 @@
         ]
       }
     }
+  },
+  "dispute": {
+    "pairs": {
+      "base-arbitrum": {
+        "enabled": true,
+        "homeStartBlock": 520000000
+      }
+    }
   }
 }

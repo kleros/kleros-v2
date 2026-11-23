@@ -6,7 +6,8 @@ the network's `.chainId`. Nothing here was deployed. The addresses are the CREAT
 (`0x78e1A05a2dA552905C1526ec3C631D48239981e8`, the last 20 bytes of
 `keccak256("veashi mainnet deploy-output fixture deployer")`): on Base the ForeignGateway implementation (nonce 0)
 and proxy (nonce 1); on Arbitrum the ruler implementation and proxy (nonces 0, 1), then the HomeGateway implementation
-(nonce 2) and proxy (nonce 3).
+(nonce 2) and proxy (nonce 3). The HomeGateway's `receipt.blockNumber` (520000000, made up too) is the block the
+generator gives the dispute lane as `homeStartBlock`: hardhat-deploy records a proxy with its own deployment receipt.
 
 `config/mainnet.example.json` is the generator's output for this deploy output (checked by `generate.test.ts`).
 

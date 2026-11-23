@@ -6,6 +6,8 @@
  *     [--deployments <dir>]        default: ../../contracts/deployments (relative to bots/gateway-balancer)
  *     [--foreign-gateway 0x…]      instead of <dir>/base/VeashiForeignGateway.json
  *     [--home-gateway 0x…]         instead of <dir>/arbitrum/VeashiHomeGateway.json
+ *     [--home-start-block <n>]     the HomeGateway's deployment block (dispute.pairs.<pair>.homeStartBlock), instead
+ *                                  of that file's receipt.blockNumber; needed with --home-gateway to write a file
  *     [--out <path>]               default: config/mainnet.json (never committed, see .gitignore)
  *     [--check]                    validate and print the configuration, write nothing
  *
@@ -18,12 +20,13 @@ import { generateMainnetConfig, serializeConfig, writeMainnetConfig } from "./ge
 export const DEFAULT_DEPLOYMENTS_DIR = "../../contracts/deployments";
 export const DEFAULT_OUT = "config/mainnet.json";
 
-const VALUE_FLAGS = ["--deployments", "--foreign-gateway", "--home-gateway", "--out"] as const;
+const VALUE_FLAGS = ["--deployments", "--foreign-gateway", "--home-gateway", "--home-start-block", "--out"] as const;
 
 export interface CliOptions {
   deploymentsDir: string;
   foreignGateway?: string;
   homeGateway?: string;
+  homeStartBlock?: number;
   out: string;
   check: boolean;
 }
@@ -37,10 +40,15 @@ export function parseArgs(argv: string[]): CliOptions {
     else if ((VALUE_FLAGS as readonly string[]).includes(arg) && argv[i + 1] !== undefined) values.set(arg, argv[++i]);
     else throw new UsageError(`unknown or incomplete argument ${arg}`);
   }
+  const startBlock = values.get("--home-start-block");
+  if (startBlock !== undefined && !(/^(0|[1-9][0-9]*)$/.test(startBlock) && Number.isSafeInteger(Number(startBlock)))) {
+    throw new UsageError(`--home-start-block ${startBlock} is not a block number`);
+  }
   return {
     deploymentsDir: values.get("--deployments") ?? DEFAULT_DEPLOYMENTS_DIR,
     foreignGateway: values.get("--foreign-gateway"),
     homeGateway: values.get("--home-gateway"),
+    homeStartBlock: startBlock === undefined ? undefined : Number(startBlock),
     out: values.get("--out") ?? DEFAULT_OUT,
     check,
   };
@@ -61,6 +69,7 @@ export function runCli(argv: string[], out: (line: string) => void, err: (line: 
       deploymentsDir: resolve(options.deploymentsDir),
       foreignGateway: options.foreignGateway,
       homeGateway: options.homeGateway,
+      homeStartBlock: options.homeStartBlock,
     });
     if (options.check) {
       out(serializeConfig(raw).trimEnd());
