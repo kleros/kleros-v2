@@ -3,21 +3,33 @@ import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import {
+  applyDisputeUpdate,
+  checkDisputeCursor,
+  checkDisputeFilter,
+  newDisputeRecord,
   parseJson,
   parseScopeKey,
   scopeKey,
   stringifyJson,
+  type DisputeCursorName,
+  type DisputeFilter,
+  type DisputeRecord,
+  type DisputeUpdate,
   type JsonValue,
+  type NewDisputeRecord,
   type Operation,
   type OperationFilter,
   type OperationId,
   type OperationIntent,
   type OperationUpdate,
+  type PairId,
 } from "../../domain";
 import {
+  DuplicateDispute,
   DuplicateTransaction,
   InsufficientClaimable,
   InsufficientHolding,
+  RefusedDisputeReset,
   UnknownRecord,
   type Claim,
   type Holding,
@@ -113,10 +125,30 @@ CREATE TABLE IF NOT EXISTS notifications (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entry TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS disputes (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  pair_id TEXT NOT NULL,
+  foreign_id INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  next_check_at INTEGER,
+  message_data TEXT,
+  record TEXT NOT NULL,
+  UNIQUE (pair_id, foreign_id)
+);
+CREATE TABLE IF NOT EXISTS dispute_cursors (
+  pair_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (pair_id, name)
+);
 CREATE INDEX IF NOT EXISTS operations_status ON operations (status);
 CREATE INDEX IF NOT EXISTS transactions_status ON transactions (status, chain_id);
 CREATE INDEX IF NOT EXISTS claims_key ON claims (key, state);
 CREATE INDEX IF NOT EXISTS holding_entries_key ON holding_entries (scope, chain_id, asset_key, location);
+CREATE INDEX IF NOT EXISTS disputes_hash ON disputes (pair_id, hash);
+CREATE INDEX IF NOT EXISTS disputes_stage ON disputes (pair_id, stage, next_check_at);
 `;
 
 export class OwnershipConflict extends Error {
@@ -177,7 +209,11 @@ export interface Ownership {
 
 export interface SqliteJournalOptions {
   now?: () => Date;
-  /** Applied to every string stored (errors, observation values, notification entries, payloads). */
+  /**
+   * Applied to every free-text string stored (errors, descriptions, observation values, notification entries,
+   * payloads, a dispute's last error, class and parked reason). Bytes and hashes are stored exactly: a transaction's
+   * data and signed bytes, and a dispute's delivered message, which has its own `message_data` column.
+   */
   redactor: Pick<Redactor, "text" | "json">;
   /** How long the read-only `status` open waits on a transient lock before it reports it (default 2000 ms). */
   readOnlyBusyTimeoutMs?: number;
@@ -229,6 +265,11 @@ function statusSql(column: string, wanted: string | string[] | undefined, clause
  * `domain/json`); claims, holding entries and spends are append-only rows with decimal TEXT amounts, totalled in
  * JS bigint inside one `BEGIN IMMEDIATE` transaction, never with SQL `SUM()`. WAL mode keeps readers unblocked;
  * single-instance ownership is the `owner` row.
+ *
+ * The schema is only ever extended with `CREATE ... IF NOT EXISTS`, so `open` brings a journal written by an
+ * older version up to date in place (the `disputes` and `dispute_cursors` tables came later); a field added to a
+ * JSON record later needs no migration, only a default when an older row is decoded. `openReadOnly` never creates
+ * anything: a table it does not find reads as empty.
  */
 export class SqliteJournal implements Journal {
   readonly ledger: Ledger;
@@ -504,6 +545,152 @@ export class SqliteJournal implements Journal {
     return this.all(`SELECT record FROM transactions ${where} ORDER BY seq`, ...args).map((r) =>
       decodeTransaction(String(r.record))
     );
+  }
+
+  // ---- disputes --------------------------------------------------------------------------------------------
+
+  async recordDispute(record: NewDisputeRecord): Promise<DisputeRecord> {
+    const stored = newDisputeRecord(record, this.now());
+    return this.immediate(() => {
+      if (this.disputeRow(record.pairId, record.foreignId)) {
+        throw new DuplicateDispute(record.pairId, record.foreignId);
+      }
+      const encoded = encodeDispute(stored);
+      this.writer()
+        .prepare(
+          `INSERT INTO disputes (pair_id, foreign_id, hash, stage, next_check_at, message_data, record)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          stored.pairId,
+          stored.foreignId,
+          stored.hash.toLowerCase(),
+          stored.stage,
+          encoded.nextCheckAt,
+          encoded.messageData,
+          encoded.record
+        );
+      return decodeDispute(encoded.record, encoded.messageData);
+    });
+  }
+
+  async getDispute(pairId: PairId, foreignId: bigint): Promise<DisputeRecord | undefined> {
+    const row = this.disputeRow(pairId, foreignId);
+    return row ? decodeDisputeRow(row) : undefined;
+  }
+
+  async listDisputes(filter: DisputeFilter = {}): Promise<DisputeRecord[]> {
+    checkDisputeFilter(filter);
+    const clauses: string[] = [];
+    const args: SQLInputValue[] = [];
+    if (filter.pairId !== undefined) {
+      clauses.push("pair_id = ?");
+      args.push(filter.pairId);
+    }
+    statusSql("stage", filter.stage, clauses, args);
+    if (filter.hash !== undefined) {
+      clauses.push("hash = ?");
+      args.push(filter.hash.toLowerCase());
+    }
+    if (filter.dueBy !== undefined) {
+      clauses.push("(next_check_at IS NULL OR next_check_at <= ?)");
+      args.push(filter.dueBy.getTime());
+    }
+    if (filter.afterForeignId !== undefined) {
+      clauses.push("foreign_id > ?");
+      args.push(filter.afterForeignId);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    let limit = "";
+    if (filter.limit !== undefined) {
+      limit = "LIMIT ?";
+      args.push(filter.limit);
+    }
+    return this.all(
+      `SELECT record, message_data FROM disputes ${where} ORDER BY pair_id, foreign_id ${limit}`,
+      ...args
+    ).map(decodeDisputeRow);
+  }
+
+  async updateDispute(pairId: PairId, foreignId: bigint, update: DisputeUpdate): Promise<DisputeRecord> {
+    const redact = this.options.redactor.text;
+    const redacted: DisputeUpdate = { ...update };
+    for (const field of ["lastClass", "lastError", "parkedReason"] as const) {
+      const value = update[field];
+      if (typeof value === "string") redacted[field] = redact(value);
+    }
+    return this.immediate(() => {
+      const row = this.disputeRow(pairId, foreignId);
+      if (!row) throw new UnknownRecord("dispute", `${pairId}#${foreignId}`);
+      return this.writeDispute(applyDisputeUpdate(decodeDisputeRow(row), redacted, this.now()));
+    });
+  }
+
+  async resetDispute(record: NewDisputeRecord): Promise<DisputeRecord> {
+    const fresh = newDisputeRecord(record, this.now());
+    return this.immediate(() => {
+      const row = this.disputeRow(record.pairId, record.foreignId);
+      if (!row) throw new UnknownRecord("dispute", `${record.pairId}#${record.foreignId}`);
+      const stored = decodeDisputeRow(row);
+      if (stored.hash.toLowerCase() === record.hash.toLowerCase()) {
+        throw new RefusedDisputeReset(record.pairId, record.foreignId, stored.hash, "same-hash");
+      }
+      if (stored.openOperationId !== null) {
+        throw new RefusedDisputeReset(
+          record.pairId,
+          record.foreignId,
+          stored.hash,
+          "open-operation",
+          stored.openOperationId
+        );
+      }
+      return this.writeDispute(fresh);
+    });
+  }
+
+  async getDisputeCursor(pairId: PairId, name: DisputeCursorName): Promise<bigint | undefined> {
+    const row = this.get("SELECT value FROM dispute_cursors WHERE pair_id = ? AND name = ?", pairId, name);
+    return row ? BigInt(String(row.value)) : undefined;
+  }
+
+  async setDisputeCursor(pairId: PairId, name: DisputeCursorName, value: bigint): Promise<void> {
+    checkDisputeCursor(name, value);
+    this.immediate(() =>
+      this.writer()
+        .prepare(
+          `INSERT INTO dispute_cursors (pair_id, name, value, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (pair_id, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+        )
+        .run(pairId, name, value.toString(), this.now().getTime())
+    );
+  }
+
+  private disputeRow(pairId: PairId, foreignId: bigint): Row | undefined {
+    return this.get(
+      "SELECT record, message_data FROM disputes WHERE pair_id = ? AND foreign_id = ?",
+      pairId,
+      foreignId
+    );
+  }
+
+  /** Rewrites an existing row (same pair and foreign ID); call inside `immediate`. */
+  private writeDispute(record: DisputeRecord): DisputeRecord {
+    const encoded = encodeDispute(record);
+    this.writer()
+      .prepare(
+        `UPDATE disputes SET hash = ?, stage = ?, next_check_at = ?, message_data = ?, record = ?
+         WHERE pair_id = ? AND foreign_id = ?`
+      )
+      .run(
+        record.hash.toLowerCase(),
+        record.stage,
+        encoded.nextCheckAt,
+        encoded.messageData,
+        encoded.record,
+        record.pairId,
+        record.foreignId
+      );
+    return decodeDispute(encoded.record, encoded.messageData);
   }
 
   // ---- observations and notifications ----------------------------------------------------------------------
@@ -859,4 +1046,66 @@ function encodeTransaction(record: TransactionRecord): string {
 function decodeTransaction(text: string): TransactionRecord {
   const raw = parseJson(text) as unknown as TransactionRecord & { createdAt: string; updatedAt: string };
   return { ...raw, createdAt: new Date(raw.createdAt), updatedAt: new Date(raw.updatedAt) };
+}
+
+interface EncodedDispute {
+  record: string;
+  /** The delivered message bytes, exactly as given: never redacted, never part of the JSON record. */
+  messageData: string | null;
+  nextCheckAt: number | null;
+}
+
+/**
+ * Dates as ISO strings and bigints through `domain/json`. The message's bytes go to `message_data` and only its
+ * locator stays in the record. Nothing here redacts: the free-text fields were redacted before (`updateDispute`).
+ */
+function encodeDispute(record: DisputeRecord): EncodedDispute {
+  const { message, owedSince, nextCheckAt, createdAt, updatedAt, ...rest } = record;
+  const locator = message && {
+    blockNumber: message.blockNumber,
+    transactionHash: message.transactionHash,
+    logIndex: message.logIndex,
+  };
+  return {
+    record: stringifyJson({
+      ...rest,
+      message: locator,
+      owedSince: owedSince && iso(owedSince),
+      nextCheckAt: nextCheckAt && iso(nextCheckAt),
+      createdAt: iso(createdAt),
+      updatedAt: iso(updatedAt),
+    } as unknown as JsonValue),
+    messageData: message ? message.data : null,
+    nextCheckAt: nextCheckAt ? nextCheckAt.getTime() : null,
+  };
+}
+
+type StoredDispute = Omit<DisputeRecord, "message" | "owedSince" | "nextCheckAt" | "createdAt" | "updatedAt"> & {
+  message: Omit<NonNullable<DisputeRecord["message"]>, "data"> | null;
+  owedSince: string | null;
+  nextCheckAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function decodeDispute(text: string, messageData: string | null): DisputeRecord {
+  const raw = parseJson(text) as unknown as StoredDispute;
+  if ((raw.message === null) !== (messageData === null)) {
+    throw new Error(
+      `the journal's dispute ${raw.pairId} #${raw.foreignId} has ${raw.message ? "a locator" : "message bytes"} ` +
+        `without ${raw.message ? "message bytes" : "a locator"}`
+    );
+  }
+  return {
+    ...raw,
+    message: raw.message && { data: messageData as DisputeRecord["hash"], ...raw.message },
+    owedSince: raw.owedSince === null ? null : new Date(raw.owedSince),
+    nextCheckAt: raw.nextCheckAt === null ? null : new Date(raw.nextCheckAt),
+    createdAt: new Date(raw.createdAt),
+    updatedAt: new Date(raw.updatedAt),
+  };
+}
+
+function decodeDisputeRow(row: Row): DisputeRecord {
+  return decodeDispute(String(row.record), row.message_data === null ? null : String(row.message_data));
 }

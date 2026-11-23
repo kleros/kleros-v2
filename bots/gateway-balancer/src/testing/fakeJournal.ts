@@ -1,16 +1,29 @@
 import {
+  applyDisputeUpdate,
+  checkDisputeCursor,
+  checkDisputeFilter,
   cloneJson,
+  copyDisputeRecord,
+  newDisputeRecord,
   scopeKey,
+  type DisputeCursorName,
+  type DisputeFilter,
+  type DisputeRecord,
+  type DisputeUpdate,
+  type NewDisputeRecord,
   type Operation,
   type OperationFilter,
   type OperationId,
   type OperationIntent,
   type OperationUpdate,
+  type PairId,
 } from "../domain";
 import {
+  DuplicateDispute,
   DuplicateTransaction,
   InsufficientClaimable,
   InsufficientHolding,
+  RefusedDisputeReset,
   UnknownRecord,
   type Claim,
   type Holding,
@@ -37,6 +50,26 @@ interface StoredClaim extends Claim {
 
 function holdingKey(entry: Pick<HoldingEntry, "scope" | "chainId" | "asset" | "location">): string {
   return `${scopeKey(entry.scope)}|${entry.chainId}|${entry.asset.toLowerCase()}|${entry.location}`;
+}
+
+function disputeKey(pairId: PairId, foreignId: bigint): string {
+  return `${pairId}#${foreignId}`;
+}
+
+/** Pair, then foreign ID in numeric order: what the SQLite journal's `ORDER BY pair_id, foreign_id` gives. */
+function compareDisputes(a: DisputeRecord, b: DisputeRecord): number {
+  if (a.pairId !== b.pairId) return a.pairId < b.pairId ? -1 : 1;
+  return a.foreignId < b.foreignId ? -1 : a.foreignId > b.foreignId ? 1 : 0;
+}
+
+function matchesDispute(record: DisputeRecord, filter: DisputeFilter): boolean {
+  if (filter.pairId !== undefined && record.pairId !== filter.pairId) return false;
+  if (!matchesStatus(record.stage, filter.stage)) return false;
+  if (filter.hash !== undefined && record.hash.toLowerCase() !== filter.hash.toLowerCase()) return false;
+  if (filter.dueBy !== undefined && record.nextCheckAt && record.nextCheckAt.getTime() > filter.dueBy.getTime()) {
+    return false;
+  }
+  return filter.afterForeignId === undefined || record.foreignId > filter.afterForeignId;
 }
 
 function matchesStatus<T extends string>(status: T, wanted: T | T[] | undefined): boolean {
@@ -172,6 +205,8 @@ export class FakeJournal implements Journal {
   readonly observationMap = new Map<string, Observation>();
   readonly notificationLog: NotificationLogEntry[] = [];
   readonly notificationHits = new Map<string, Date>();
+  readonly disputes = new Map<string, DisputeRecord>();
+  readonly disputeCursors = new Map<string, bigint>();
   closed = false;
   private seq = 0;
 
@@ -251,6 +286,65 @@ export class FakeJournal implements Journal {
       .filter((tx) => matchesStatus(tx.status, filter.status))
       .filter((tx) => filter.chainId === undefined || tx.chainId === filter.chainId)
       .map((tx) => ({ ...tx }));
+  }
+
+  // Values are checked before the row, as the SQLite journal does, so both throw the same error for the same call.
+  async recordDispute(record: NewDisputeRecord): Promise<DisputeRecord> {
+    const stored = newDisputeRecord(record, this.now());
+    const key = disputeKey(record.pairId, record.foreignId);
+    if (this.disputes.has(key)) throw new DuplicateDispute(record.pairId, record.foreignId);
+    this.disputes.set(key, stored);
+    return copyDisputeRecord(stored);
+  }
+
+  async getDispute(pairId: PairId, foreignId: bigint): Promise<DisputeRecord | undefined> {
+    const stored = this.disputes.get(disputeKey(pairId, foreignId));
+    return stored ? copyDisputeRecord(stored) : undefined;
+  }
+
+  async listDisputes(filter: DisputeFilter = {}): Promise<DisputeRecord[]> {
+    checkDisputeFilter(filter);
+    const rows = [...this.disputes.values()].filter((r) => matchesDispute(r, filter)).sort(compareDisputes);
+    return (filter.limit === undefined ? rows : rows.slice(0, filter.limit)).map(copyDisputeRecord);
+  }
+
+  async updateDispute(pairId: PairId, foreignId: bigint, update: DisputeUpdate): Promise<DisputeRecord> {
+    const key = disputeKey(pairId, foreignId);
+    const stored = this.disputes.get(key);
+    if (!stored) throw new UnknownRecord("dispute", key);
+    const next = applyDisputeUpdate(stored, update, this.now());
+    this.disputes.set(key, next);
+    return copyDisputeRecord(next);
+  }
+
+  async resetDispute(record: NewDisputeRecord): Promise<DisputeRecord> {
+    const next = newDisputeRecord(record, this.now());
+    const key = disputeKey(record.pairId, record.foreignId);
+    const stored = this.disputes.get(key);
+    if (!stored) throw new UnknownRecord("dispute", key);
+    if (stored.hash.toLowerCase() === record.hash.toLowerCase()) {
+      throw new RefusedDisputeReset(record.pairId, record.foreignId, stored.hash, "same-hash");
+    }
+    if (stored.openOperationId !== null) {
+      throw new RefusedDisputeReset(
+        record.pairId,
+        record.foreignId,
+        stored.hash,
+        "open-operation",
+        stored.openOperationId
+      );
+    }
+    this.disputes.set(key, next);
+    return copyDisputeRecord(next);
+  }
+
+  async getDisputeCursor(pairId: PairId, name: DisputeCursorName): Promise<bigint | undefined> {
+    return this.disputeCursors.get(`${pairId}|${name}`);
+  }
+
+  async setDisputeCursor(pairId: PairId, name: DisputeCursorName, value: bigint): Promise<void> {
+    checkDisputeCursor(name, value);
+    this.disputeCursors.set(`${pairId}|${name}`, value);
   }
 
   async recordObservation(key: string, value: Observation["value"], at: Date): Promise<void> {

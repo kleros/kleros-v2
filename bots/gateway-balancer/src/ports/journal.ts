@@ -3,14 +3,20 @@ import type {
   Address,
   AssetAddress,
   ChainId,
+  DisputeCursorName,
+  DisputeFilter,
+  DisputeRecord,
+  DisputeUpdate,
   Hex,
   JsonValue,
+  NewDisputeRecord,
   Notification,
   Operation,
   OperationFilter,
   OperationId,
   OperationIntent,
   OperationUpdate,
+  PairId,
 } from "../domain";
 
 /**
@@ -19,6 +25,9 @@ import type {
  * - a transaction record exists (with its signed bytes and hash) before the transaction is broadcast;
  * - returned objects are copies; mutating them never changes the store;
  * - nothing secret is ever stored (no keys, no credentials, no webhook URLs).
+ * Free text is redacted on the way in (errors, descriptions, payloads, observations, notifications). Bytes and hashes
+ * are stored exactly: a transaction's data and signed bytes, and a dispute's delivered message
+ * (`DisputeRecord.message`), whose hash the HomeGateway checks.
  */
 
 export type TxStatus =
@@ -163,6 +172,45 @@ export class DuplicateTransaction extends Error {
   }
 }
 
+export class DuplicateDispute extends Error {
+  constructor(
+    public readonly pairId: PairId,
+    public readonly foreignId: bigint
+  ) {
+    super(`dispute already recorded: ${pairId} #${foreignId}`);
+    this.name = "DuplicateDispute";
+  }
+}
+
+/**
+ * Why `resetDispute` refused, the row left as it was:
+ * - `same-hash`: the row already holds that hash, so it is the same dispute and its own state (its refund age above
+ *   all) is kept;
+ * - `open-operation`: the row has an operation in flight (`openOperationId`); the lane settles or closes it, and
+ *   clears it from the row, before the reset, so a transaction already sent for the old dispute is never orphaned.
+ */
+export type DisputeResetRefusal = "same-hash" | "open-operation";
+
+export class RefusedDisputeReset extends Error {
+  constructor(
+    public readonly pairId: PairId,
+    public readonly foreignId: bigint,
+    /** The hash the row holds. */
+    public readonly hash: Hex,
+    public readonly reason: DisputeResetRefusal,
+    /** The row's open operation, for `open-operation`. */
+    public readonly openOperationId: OperationId | null = null
+  ) {
+    super(
+      reason === "same-hash"
+        ? `refused to reset dispute ${pairId} #${foreignId}: it already holds ${hash}; a reset is for another hash`
+        : `refused to reset dispute ${pairId} #${foreignId} (${hash}): operation ${openOperationId} is still open; ` +
+            "settle or close it and clear it from the row first"
+    );
+    this.name = "RefusedDisputeReset";
+  }
+}
+
 export class UnknownRecord extends Error {
   constructor(what: string, id: string) {
     super(`unknown ${what}: ${id}`);
@@ -212,6 +260,32 @@ export interface Journal {
   listTransactions(filter?: TransactionFilter): Promise<TransactionRecord[]>;
 
   readonly ledger: Ledger;
+
+  /**
+   * The dispute lane's rows (domain/dispute), one per pair and foreign dispute ID. Records a new row with nothing
+   * received, no message, no attempt and no gas; throws `DuplicateDispute` when the pair already has that ID.
+   */
+  recordDispute(record: NewDisputeRecord): Promise<DisputeRecord>;
+  getDispute(pairId: PairId, foreignId: bigint): Promise<DisputeRecord | undefined>;
+  /** In order of pair, then foreign ID. */
+  listDisputes(filter?: DisputeFilter): Promise<DisputeRecord[]>;
+  /** One atomic read-modify-write (counters and gas add up inside it). Throws `UnknownRecord` for an unknown row. */
+  updateDispute(pairId: PairId, foreignId: bigint, update: DisputeUpdate): Promise<DisputeRecord>;
+  /**
+   * A reorg moved the foreign ID to another dispute (R1): the row starts over as `recordDispute` would make it, with
+   * no `owedSince`, attempts or gas. The values are checked first, as `recordDispute` checks them (the zero hash is
+   * refused: an ID the ForeignGateway no longer has is not another dispute, so the lane keeps the row, and its state,
+   * and parks it). Then it throws `UnknownRecord` for an unknown row, and `RefusedDisputeReset` for the hash the row
+   * already holds (compared ignoring case; reason `same-hash`) or while the row has an open operation (reason
+   * `open-operation`). A dispute that comes back after a reset to another one (A, then B, then A) is not recognised:
+   * it starts over too, so its refund is held back longer, never released early. In practice a refund is owed only
+   * after the creation timeout and a round trip through the oracles, long after any reorg of the dispute's creation.
+   */
+  resetDispute(record: NewDisputeRecord): Promise<DisputeRecord>;
+  /** The pair's cursor, `undefined` until first set. */
+  getDisputeCursor(pairId: PairId, name: DisputeCursorName): Promise<bigint | undefined>;
+  /** Throws on a value below 0. */
+  setDisputeCursor(pairId: PairId, name: DisputeCursorName, value: bigint): Promise<void>;
 
   /** Latest value per key (health and status read these: capacities, gas reserves, stale prices, suspensions). */
   recordObservation(key: string, value: JsonValue, at: Date): Promise<void>;

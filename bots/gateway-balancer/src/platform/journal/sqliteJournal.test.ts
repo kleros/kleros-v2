@@ -2,8 +2,18 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  decodeAbiParameters,
+  encodeAbiParameters,
+  getAbiItem,
+  getAddress,
+  keccak256,
+  toHex,
+  type AbiEvent,
+} from "viem";
 import { afterAll, describe, expect, it } from "vitest";
-import type { AccountingScope } from "../../domain";
+import { homeGatewayAbi } from "../../contracts/abi";
+import type { AccountingScope, DisputeRecord, Hex, NewDisputeRecord } from "../../domain";
 import type { Journal, NewTransactionRecord } from "../../ports";
 import { describeJournalContract } from "../../testing/journalContract";
 import { Redactor } from "../redact";
@@ -47,9 +57,27 @@ function txRecord(operationId: string, overrides: Partial<NewTransactionRecord> 
   };
 }
 
+const PAIR = "usdc-home";
+
+function disputeProbe(
+  foreignId: bigint,
+  hash: Hex = `0x${foreignId.toString(16).padStart(64, "0")}`
+): NewDisputeRecord {
+  return {
+    pairId: PAIR,
+    foreignId,
+    hash,
+    arbitrable: "0x00000000000000000000000000000000000000c0",
+    feeToken: "0x0000000000000000000000000000000000000000",
+    feesForJurors: 10n ** 18n,
+    relayed: true,
+    stage: "awaiting-delivery",
+  };
+}
+
 const opened: Journal[] = [];
-describeJournalContract("SqliteJournal", () => {
-  const journal = openWriter();
+describeJournalContract("SqliteJournal", (now) => {
+  const journal = openWriter(freshPath(), ownership(), now);
   opened.push(journal);
   return journal;
 });
@@ -145,6 +173,7 @@ describe("SqliteJournal persistence and ownership", () => {
     const op = await paused.createOperation({ kind: "refill", description: "d", scopes: [], payload: null });
     await paused.recordTransaction(txRecord(op.id));
     const claimed = await paused.ledger.claim({ key: "fg:p", amount: 1n, operationId: op.id, onchainAvailable: 5n });
+    await paused.recordDispute(disputeProbe(1n));
     now = new Date(now.getTime() + 120_000);
     const successor = openWriter(path, ownership({ staleAfterMs: 60_000 }), clock);
 
@@ -169,6 +198,10 @@ describe("SqliteJournal persistence and ownership", () => {
             suppressed: null,
           }),
       ],
+      ["recordDispute", () => paused.recordDispute(disputeProbe(2n))],
+      ["updateDispute", () => paused.updateDispute(PAIR, 1n, { stage: "done", incrementAttempts: "create" })],
+      ["resetDispute", () => paused.resetDispute(disputeProbe(1n, `0x${"ee".repeat(32)}`))],
+      ["setDisputeCursor", () => paused.setDisputeCursor(PAIR, "probe", 2n)],
       ["claim", () => paused.ledger.claim({ key: "fg:p", amount: 1n, operationId: op.id, onchainAvailable: 5n })],
       ["releaseClaim", () => paused.ledger.releaseClaim(claimed.id)],
       ["settleClaim", () => paused.ledger.settleClaim(claimed.id, 1n)],
@@ -204,6 +237,10 @@ describe("SqliteJournal persistence and ownership", () => {
     expect(await successor.ledger.holdings()).toEqual([]);
     expect(await successor.ledger.openClaims("fg:p")).toHaveLength(1);
     expect(await successor.listNotifications()).toEqual([]);
+    expect((await successor.listDisputes()).map((d) => [d.foreignId, d.hash, d.stage, d.attempts.create])).toEqual([
+      [1n, disputeProbe(1n).hash, "awaiting-delivery", 0],
+    ]);
+    expect(await successor.getDisputeCursor(PAIR, "probe")).toBeUndefined();
     expect(await successor.shouldNotify("k", 60, now)).toBe(true);
     await paused.close();
     await successor.close();
@@ -426,5 +463,171 @@ describe("SqliteJournal persistence and ownership", () => {
     });
     expect(await journal.ledger.spentSince({ since: at })).toBe(2n * huge);
     await journal.close();
+  });
+});
+
+describe("SqliteJournal disputes", () => {
+  const disputeReceived = getAbiItem({ abi: homeGatewayAbi, name: "DisputeReceived" }) as AbiEvent;
+  const tuple = disputeReceived.inputs.find((input) => input.name === "_message")!;
+  const TEMPLATE_URI = "https://ipfs.example.org/ipfs/QmTemplate/template.json";
+  const message = {
+    foreignArbitrable: getAddress("0x000000000000000000000000000000000000c0de"),
+    foreignDisputeID: 7n,
+    choices: 2n,
+    extraData: "0x0102" as Hex,
+    externalDisputeID: 11n,
+    templateId: 3n,
+    templateUri: TEMPLATE_URI,
+    oracleIDs: [0n, 1n, 2n],
+    threshold: 2n,
+  };
+
+  it("stores the delivered message bytes exactly, outside the redactor, while its free text is redacted", async () => {
+    const messageData = encodeAbiParameters([tuple], [message]);
+    // A redactor that would change the bytes if they went through it: one of its secrets is the hex of "https://".
+    const hostile = new Redactor([RPC_URL, toHex("https://")]);
+    expect(messageData).toContain(toHex("https://").slice(2));
+    expect(hostile.text(messageData)).not.toBe(messageData);
+    // The decoded struct would not survive it either: the reason the bytes are stored, not the struct (R1).
+    expect(hostile.json({ templateUri: TEMPLATE_URI })).toEqual({ templateUri: "[redacted-url]" });
+
+    const path = freshPath();
+    const journal = SqliteJournal.open(path, ownership(), { redactor: hostile });
+    const hash: Hex = `0x${"ab".repeat(32)}`;
+    await journal.recordDispute(disputeProbe(1n, hash));
+    const leak = `request to ${RPC_URL} failed`;
+    const stored = {
+      data: messageData,
+      blockNumber: 900n,
+      transactionHash: `0x${"cd".repeat(32)}` as Hex,
+      logIndex: 3,
+    };
+    const updated = await journal.updateDispute(PAIR, 1n, {
+      message: stored,
+      stage: "parked",
+      lastError: leak,
+      lastClass: `unexpected ${RPC_URL}`,
+      parkedReason: `bot bug: ${leak}`,
+    });
+    const check = (record: DisputeRecord | undefined) => {
+      expect(record?.message).toEqual(stored);
+      expect(record?.message?.data).toBe(messageData);
+      const [decoded] = decodeAbiParameters([tuple], record!.message!.data);
+      expect(decoded).toEqual(message);
+      expect((decoded as typeof message).templateUri).toBe(TEMPLATE_URI);
+      expect(keccak256(record!.message!.data)).toBe(keccak256(messageData));
+      expect(record?.lastError).toBe("request to [redacted] failed");
+      expect(record?.lastClass).toBe("unexpected [redacted]");
+      expect(record?.parkedReason).toBe("bot bug: request to [redacted] failed");
+    };
+    check(updated);
+    check(await journal.getDispute(PAIR, 1n));
+    check((await journal.listDisputes({ hash }))[0]);
+    // A later update of other fields leaves the bytes as they are.
+    check(await journal.updateDispute(PAIR, 1n, { incrementAttempts: "create", nextCheckAt: new Date() }));
+    await journal.close();
+
+    // At rest: the column holds the bytes as given, the JSON record does not repeat them, and no secret is stored.
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const row = db.prepare("SELECT message_data, record FROM disputes").get() as {
+        message_data: string;
+        record: string;
+      };
+      expect(row.message_data).toBe(messageData);
+      expect(row.record).not.toContain(messageData.slice(2, 66));
+      expect(row.record).not.toContain("SECRETKEY");
+    } finally {
+      db.close();
+    }
+    expect(readFileSync(path).toString("latin1")).not.toContain("SECRETKEY");
+
+    // Reopened for writing, and read-only as `status` does.
+    const reopened = SqliteJournal.open(path, ownership(), { redactor: hostile });
+    check(await reopened.getDispute(PAIR, 1n));
+    await reopened.close();
+    const reader = SqliteJournal.openReadOnly(path, { redactor: hostile });
+    check(await reader.getDispute(PAIR, 1n));
+    await reader.close();
+  });
+
+  it("upgrades a journal written before the dispute tables in place; read-only, it reads as empty", async () => {
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const schema = (path: string) => {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        return (db.prepare("SELECT name FROM sqlite_master ORDER BY name").all() as Array<{ name: string }>).map(
+          (r) => r.name
+        );
+      } finally {
+        db.close();
+      }
+    };
+    const path = freshPath();
+    const old = openWriter(path);
+    const op = await old.createOperation({
+      kind: "refill",
+      description: "before",
+      scopes: [],
+      payload: { amount: 1n },
+    });
+    await old.recordObservation("gas:1003", { reserveWei: 5n }, new Date());
+    await old.close();
+    // What a journal written before the dispute store holds: every other table, none of the dispute ones.
+    const raw = new DatabaseSync(path);
+    raw.exec("DROP TABLE disputes; DROP TABLE dispute_cursors;");
+    raw.close();
+    const before = schema(path);
+    expect(before).toContain("operations");
+    expect(before.filter((name) => name.includes("dispute"))).toEqual([]);
+
+    // `status` on the old file: the dispute reads are empty, the writes refused, and nothing is created.
+    const reader = SqliteJournal.openReadOnly(path, { redactor });
+    expect(await reader.listDisputes()).toEqual([]);
+    expect(
+      await reader.listDisputes({ pairId: PAIR, stage: ["received", "ruled"], dueBy: new Date(), limit: 3 })
+    ).toEqual([]);
+    expect(await reader.getDispute(PAIR, 1n)).toBeUndefined();
+    expect(await reader.getDisputeCursor(PAIR, "probe")).toBeUndefined();
+    await expect(reader.recordDispute(disputeProbe(1n))).rejects.toBeInstanceOf(ReadOnlyJournal);
+    await expect(reader.setDisputeCursor(PAIR, "probe", 1n)).rejects.toBeInstanceOf(ReadOnlyJournal);
+    expect((await reader.listOperations()).map((o) => o.id)).toEqual([op.id]);
+    await reader.close();
+    expect(schema(path)).toEqual(before);
+
+    // The writer adds the tables and their indexes and keeps everything that was there.
+    const upgraded = openWriter(path);
+    expect(schema(path)).toEqual(
+      expect.arrayContaining([...before, "disputes", "dispute_cursors", "disputes_hash", "disputes_stage"])
+    );
+    expect((await upgraded.getOperation(op.id))?.payload).toEqual({ amount: 1n });
+    expect((await upgraded.observations()).map((o) => o.key)).toEqual(["gas:1003"]);
+    await upgraded.recordDispute(disputeProbe(1n));
+    await upgraded.updateDispute(PAIR, 1n, {
+      owedSince: new Date("2026-03-01T00:00:00Z"),
+      incrementAttempts: "execute",
+    });
+    await upgraded.setDisputeCursor(PAIR, "probe", 2n);
+    await upgraded.setDisputeCursor(PAIR, "home-log", 123n);
+    await upgraded.close();
+
+    // Opening again runs the same schema over the new tables: nothing is lost or duplicated.
+    const again = openWriter(path);
+    const row = await again.getDispute(PAIR, 1n);
+    expect(row?.owedSince).toEqual(new Date("2026-03-01T00:00:00Z"));
+    expect(row?.attempts.execute).toBe(1);
+    expect(await again.listDisputes()).toHaveLength(1);
+    expect(await again.getDisputeCursor(PAIR, "probe")).toBe(2n);
+    expect(await again.getDisputeCursor(PAIR, "home-log")).toBe(123n);
+    await again.close();
+
+    // A missing file reads as empty too, and is not created.
+    const missing = join(dir, `missing-${randomUUID()}.sqlite`);
+    const none = SqliteJournal.openReadOnly(missing, { redactor });
+    expect(await none.listDisputes({ pairId: PAIR })).toEqual([]);
+    expect(await none.getDisputeCursor(PAIR, "home-log")).toBeUndefined();
+    await none.close();
+    expect(existsSync(missing)).toBe(false);
   });
 });
