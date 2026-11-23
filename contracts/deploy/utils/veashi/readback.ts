@@ -1,12 +1,15 @@
-import { getAddress } from "ethers";
+import { Contract, getAddress, Interface, isHexString, Provider } from "ethers";
+import { GatewayLightbulb__factory } from "../../../typechain-types";
 import type { ForeignGateway, HomeGateway, KlerosCoreRuler } from "../../../typechain-types";
+import { lightbulbExtraData } from "./network";
 import type { VeashiParameters } from "./parameters";
 
 /**
  * Read-back of the deployed Veashi gateways (decisions [O7]): what each gateway stores, compared with the parameter
  * set and with the other gateway. The two oracle lists must mirror each other, same IDs in the same order: the home
  * oracle i's inbound adapter is the foreign oracle i's outbound adapter and the other way round. Nothing enforces it
- * on-chain, and a mismatch makes `onMessage` revert on the other chain.
+ * on-chain, and a mismatch makes `onMessage` revert on the other chain. The HomeGateway's `minThreshold` must not
+ * exceed the ForeignGateway's either (nothing enforces it on-chain).
  */
 
 export interface OracleSnapshot {
@@ -26,10 +29,16 @@ export interface ForeignSnapshot {
   oracles: Array<OracleSnapshot & { enabled: boolean }>;
   defaultOracleIds: bigint[];
   defaultThreshold: bigint;
+  minThreshold: bigint;
   feeForJuror: bigint;
   bridgingCosts: bigint[];
   usdc: { accepted: boolean; rateInEth: bigint; rateDecimals: bigint };
   homeNativeRate: bigint;
+  /**
+   * `arbitrationCost(bytes)` for the Lightbulb's extraData, or why it reverts: a court without a mirrored juror fee
+   * reverts `CourtNotSupported`, and so does every `createDispute` the Lightbulb makes.
+   */
+  lightbulbCost: { cost: bigint } | { error: string };
 }
 
 export interface HomeSnapshot {
@@ -41,9 +50,89 @@ export interface HomeSnapshot {
   yaho: string;
   yaru: string;
   oracles: OracleSnapshot[];
+  minThreshold: bigint;
+  creationTimeout: bigint;
 }
 
 const same = (a: string, b: string) => getAddress(a) === getAddress(b);
+
+/**
+ * The gateway versions these scripts deploy and configure: the two-step gateways (`version` in ForeignGateway.sol and
+ * HomeGateway.sol). The live one-step gateways answer "0.8.0": the scripts never send them a transaction, and a proxy
+ * is never upgraded in place from them (contracts/README.md, "Veashi gateways").
+ */
+export const SUPPORTED_GATEWAY_VERSIONS: readonly string[] = ["0.9.0"];
+
+const VERSION_ABI = ["function version() view returns (string)"];
+
+/**
+ * Why the gateway at `address` is not one these scripts may touch, or nothing: its `version()` must be in
+ * `SUPPORTED_GATEWAY_VERSIONS`. Fails closed: no code, or a `version()` that reverts or does not decode, is a problem.
+ */
+export async function gatewayVersionProblems(name: string, address: string, provider: Provider): Promise<string[]> {
+  if ((await provider.getCode(address)) === "0x") return [`${name} ${address} has no code`];
+  let version: string;
+  try {
+    version = await new Contract(address, VERSION_ABI, provider).version();
+  } catch (error) {
+    return [`${name} ${address}: version() fails (${(error as { shortMessage?: string }).shortMessage ?? error})`];
+  }
+  if (SUPPORTED_GATEWAY_VERSIONS.includes(version)) return [];
+  return [
+    `${name} ${address} is version ${version}, expected ${SUPPORTED_GATEWAY_VERSIONS.join(" or ")}: an older ` +
+      "gateway is never upgraded in place or configured by these scripts; move its records out of deployments/",
+  ];
+}
+
+/** What the deployed GatewayLightbulb was built with; all of it is fixed at construction. */
+export interface LightbulbSnapshot {
+  address: string;
+  gateway: string;
+  arbitratorExtraData: string;
+  templateId: bigint;
+  templateUri: string;
+}
+
+/** Reads the GatewayLightbulb at `address`; throws when it has no code. */
+export async function readLightbulb(address: string, provider: Provider): Promise<LightbulbSnapshot> {
+  if ((await provider.getCode(address)) === "0x") throw new Error(`Veashi: GatewayLightbulb ${address} has no code`);
+  const lightbulb = GatewayLightbulb__factory.connect(address, provider);
+  return {
+    address: getAddress(address),
+    gateway: await lightbulb.gateway(),
+    arbitratorExtraData: await lightbulb.arbitratorExtraData(),
+    templateId: await lightbulb.templateId(),
+    templateUri: await lightbulb.templateUri(),
+  };
+}
+
+/**
+ * The GatewayLightbulb against the parameter set and the ForeignGateway it must call. Step 1 deploys it through
+ * `getContractOrDeploy`, which reuses any existing record without comparing its constructor arguments, so a record
+ * left from an earlier deploy (the 0.8.0 one-step gateway's, or another court or template) is caught here or nowhere.
+ * Its `arbitratorExtraData` equal to `lightbulbExtraData(p)` also makes the ForeignGateway read-back's `lightbulbCost`
+ * the cost of the Lightbulb's own disputes.
+ */
+export function lightbulbProblems(s: LightbulbSnapshot, p: VeashiParameters, expected: { gateway: string }): string[] {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string) => ok || problems.push(`GatewayLightbulb ${s.address}: ${message}`);
+  check(
+    same(s.gateway, expected.gateway),
+    `gateway ${s.gateway}, expected the ForeignGateway ${expected.gateway} (an earlier deploy's Lightbulb: move its ` +
+      "record out of deployments/ with the gateway records)"
+  );
+  const extraData = lightbulbExtraData(p);
+  check(
+    s.arbitratorExtraData.toLowerCase() === extraData.toLowerCase(),
+    `arbitratorExtraData ${s.arbitratorExtraData}, expected ${extraData} (court ${p.court.id}, ${p.court.minJurors} jurors)`
+  );
+  check(s.templateId === p.lightbulb.templateId, `templateId ${s.templateId}, expected ${p.lightbulb.templateId}`);
+  check(
+    s.templateUri === p.lightbulb.templateUri,
+    `templateUri ${JSON.stringify(s.templateUri)}, expected ${JSON.stringify(p.lightbulb.templateUri)}`
+  );
+  return problems;
+}
 
 export async function readForeignGateway(gateway: ForeignGateway, p: VeashiParameters): Promise<ForeignSnapshot> {
   const count = Number(await gateway.oracleCount());
@@ -61,6 +150,12 @@ export async function readForeignGateway(gateway: ForeignGateway, p: VeashiParam
   }
   const defaults = await gateway.getDefaultOracles();
   const usdc = await gateway.currencyRates(p.usdc.address);
+  let lightbulbCost: ForeignSnapshot["lightbulbCost"];
+  try {
+    lightbulbCost = { cost: await gateway["arbitrationCost(bytes)"](lightbulbExtraData(p)) };
+  } catch (error) {
+    lightbulbCost = { error: revertReason(error, gateway.interface) };
+  }
   return {
     address: await gateway.getAddress(),
     governor: await gateway.governor(),
@@ -72,6 +167,7 @@ export async function readForeignGateway(gateway: ForeignGateway, p: VeashiParam
     oracles,
     defaultOracleIds: [...defaults.oracleIDs],
     defaultThreshold: defaults.threshold,
+    minThreshold: await gateway.minThreshold(),
     feeForJuror: await gateway.feeForJuror(p.court.id),
     bridgingCosts,
     usdc: {
@@ -80,7 +176,23 @@ export async function readForeignGateway(gateway: ForeignGateway, p: VeashiParam
       rateDecimals: usdc.rateDecimals,
     },
     homeNativeRate: await gateway.homeNativeRate(),
+    lightbulbCost,
   };
+}
+
+/**
+ * A call's revert as `Name(args)` when the ABI decodes it (ethers' decoded `revert` from an RPC, or the raw `data` the
+ * in-process hardhat network attaches), else the error's own message.
+ */
+function revertReason(error: unknown, abi: Interface): string {
+  const e = error as { revert?: { name: string; args: unknown[] }; data?: unknown; shortMessage?: string };
+  const format = (name: string, args: ArrayLike<unknown>) => `${name}(${Array.from(args).map(String).join(", ")})`;
+  if (e.revert) return format(e.revert.name, e.revert.args);
+  if (typeof e.data === "string" && isHexString(e.data) && e.data.length >= 10) {
+    const parsed = abi.parseError(e.data);
+    if (parsed) return format(parsed.name, parsed.args);
+  }
+  return e.shortMessage ?? (error instanceof Error ? error.message : String(error));
 }
 
 export async function readHomeGateway(gateway: HomeGateway): Promise<HomeSnapshot> {
@@ -103,6 +215,8 @@ export async function readHomeGateway(gateway: HomeGateway): Promise<HomeSnapsho
     yaho: await gateway.yaho(),
     yaru: await gateway.yaru(),
     oracles,
+    minThreshold: await gateway.minThreshold(),
+    creationTimeout: await gateway.creationTimeout(),
   };
 }
 
@@ -147,9 +261,28 @@ export function foreignProblems(
     `default oracles [${ids}] threshold ${s.defaultThreshold}, expected [${p.defaultOracleIds}] threshold ${p.defaultThreshold}`
   );
   check(
+    s.minThreshold === BigInt(p.minThreshold.foreign),
+    `minThreshold ${s.minThreshold}, expected ${p.minThreshold.foreign}`
+  );
+  check(
     s.feeForJuror === p.court.feeForJuror,
     `feeForJuror(${p.court.id}) ${s.feeForJuror}, expected ${p.court.feeForJuror}`
   );
+  if ("error" in s.lightbulbCost) {
+    check(
+      false,
+      `arbitrationCost(Lightbulb extraData) reverts ${s.lightbulbCost.error}: the court ${p.court.id} needs its juror fee (changeCourtJurorFee)`
+    );
+  } else {
+    const bridging = p.oracles
+      .filter((o) => p.defaultOracleIds.includes(o.id))
+      .reduce((sum, o) => sum + o.bridgingCost, 0n);
+    const expected = (p.court.feeForJuror * p.court.minJurors * p.homeNativeRate) / 10n ** 18n + bridging;
+    check(
+      s.lightbulbCost.cost === expected,
+      `arbitrationCost(Lightbulb extraData) ${s.lightbulbCost.cost}, expected ${expected} (juror fees plus the default oracles' bridging costs)`
+    );
+  }
   p.oracles.forEach((o) =>
     check(
       s.bridgingCosts[o.id] === o.bridgingCost,
@@ -187,10 +320,18 @@ export function homeProblems(
   check(same(s.yaho, p.addresses.home.yaho), `yaho ${s.yaho}, expected ${p.addresses.home.yaho}`);
   check(same(s.yaru, p.addresses.home.yaru), `yaru ${s.yaru}, expected ${p.addresses.home.yaru}`);
   checkOracleAddresses(problems, "HomeGateway", s.oracles, p.addresses.home.oracles);
+  check(
+    s.minThreshold === BigInt(p.minThreshold.home),
+    `minThreshold ${s.minThreshold}, expected ${p.minThreshold.home}`
+  );
+  check(s.creationTimeout === p.creationTimeout, `creationTimeout ${s.creationTimeout}, expected ${p.creationTimeout}`);
   return problems;
 }
 
-/** The two gateways against each other: they name each other, and their oracle lists mirror (same IDs, same order). */
+/**
+ * The two gateways against each other: they name each other, their oracle lists mirror (same IDs, same order), and
+ * the HomeGateway's `minThreshold` is at most the ForeignGateway's.
+ */
 export function mirrorProblems(foreign: ForeignSnapshot, home: HomeSnapshot): string[] {
   const problems: string[] = [];
   if (!same(foreign.homeGateway, home.address)) {
@@ -198,6 +339,12 @@ export function mirrorProblems(foreign: ForeignSnapshot, home: HomeSnapshot): st
   }
   if (!same(home.foreignGateway, foreign.address)) {
     problems.push(`HomeGateway.foreignGateway ${home.foreignGateway} is not the ForeignGateway ${foreign.address}`);
+  }
+  if (home.minThreshold > foreign.minThreshold) {
+    problems.push(
+      `HomeGateway.minThreshold ${home.minThreshold} is above ForeignGateway.minThreshold ${foreign.minThreshold}: ` +
+        "a dispute relayed with a threshold in between would never be delivered"
+    );
   }
   if (foreign.oracles.length !== home.oracles.length) {
     problems.push(`oracle count: ForeignGateway ${foreign.oracles.length}, HomeGateway ${home.oracles.length}`);

@@ -58,6 +58,36 @@ export function veashiParameters(hre: Pick<HardhatRuntimeEnvironment, "network">
   return isInProcessHardhat(hre.network) ? standInParameters() : mainnetParameters();
 }
 
+/**
+ * Deployments that only `deploy/03-veashi-mock.ts` (tag `VeashiMock`) makes. That script deploys its gateways and
+ * Lightbulb under the same names as these scripts (`DEPLOYMENT_NAMES`), on the in-process hardhat network too, so a
+ * run that selects both would have these scripts adopt its contracts: hardhat-deploy reuses a proxy without calling
+ * `initialize`, and `getContractOrDeploy` reuses the Lightbulb.
+ */
+export const VEASHI_MOCK_MARKERS = ["Hashi", "ForeignYaho"] as const;
+
+/**
+ * Refuses to run on the in-process hardhat network when its hardhat-deploy memory holds a 03-veashi-mock deployment.
+ * Checked before any transaction. Live networks are not checked: 03-veashi-mock skips every chain but 31337, where
+ * these scripts skip.
+ */
+export async function assertNoVeashiMock(
+  hre: Pick<HardhatRuntimeEnvironment, "network" | "deployments">,
+  script: string
+): Promise<void> {
+  if (!isInProcessHardhat(hre.network)) return;
+  for (const name of VEASHI_MOCK_MARKERS) {
+    if (await hre.deployments.getOrNull(name)) {
+      throw new Error(
+        `Veashi: ${script} refused: the deployments hold ${name} from 03-veashi-mock (tag VeashiMock), which deploys ` +
+          `its gateways and Lightbulb under the same names (${DEPLOYMENT_NAMES.foreignGateway}, ` +
+          `${DEPLOYMENT_NAMES.homeGateway}, ${DEPLOYMENT_NAMES.lightbulb}). Run the Veashi tags without ` +
+          "VeashiMock, always with --tags."
+      );
+    }
+  }
+}
+
 export async function deployerAddress(hre: HardhatRuntimeEnvironment): Promise<string> {
   return (await hre.getNamedAccounts()).deployer ?? (await hre.ethers.getSigners())[0].address;
 }

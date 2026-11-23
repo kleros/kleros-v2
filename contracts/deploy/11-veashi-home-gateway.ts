@@ -1,14 +1,17 @@
 import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { DeployFunction } from "hardhat-deploy/types";
-import { HomeGateway__factory } from "../typechain-types";
+import { ForeignGateway__factory, HomeGateway__factory } from "../typechain-types";
 import { deployUpgradable } from "./utils/deployUpgradable";
 import {
   assertCaseCost,
   assertNoProblems,
+  assertNoVeashiMock,
   counterpartDeployment,
+  counterpartProvider,
   DEPLOYMENT_NAMES,
   deployerAddress,
   deployOrReuseRuler,
+  gatewayVersionProblems,
   homeProblems,
   readHomeGateway,
   setManualRuling,
@@ -18,16 +21,50 @@ import {
 } from "./utils/veashi";
 
 // Veashi, step 2 of 3, on Arbitrum: the mock arbitrator (KlerosCoreRuler), the HomeGateway proxy with the
-// ForeignGateway's oracles mirrored, then the ruler's manual mode for the HomeGateway, from the deployer, in this run.
-// Needs deployments/base/VeashiForeignGateway.json from step 1.
+// ForeignGateway's oracles mirrored, then the ruler's manual mode for the HomeGateway, from the deployer, in this run,
+// then the HomeGateway's minThreshold and creationTimeout. Needs deployments/base/VeashiForeignGateway.json from step 1,
+// a fresh one: the two-step gateways (0.9.0) are never upgraded in place from 0.8.0 proxies. Needs the base RPC
+// (BASE_RPC) too: before any transaction it reads the ForeignGateway's version() and live minThreshold.
 
 const SCRIPT = "11-veashi-home-gateway";
 
 const deployVeashiHomeGateway: DeployFunction = async (hre: HardhatRuntimeEnvironment) => {
   const p = veashiParameters(hre, "home");
+  await assertNoVeashiMock(hre, SCRIPT);
   const deployer = await deployerAddress(hre);
   console.log("Veashi %s: %s parameters, deployer %s", SCRIPT, p.set, deployer);
   const foreignGateway = await counterpartDeployment(hre, "home", DEPLOYMENT_NAMES.foreignGateway);
+
+  // Before any transaction. The ForeignGateway on Base must be a two-step gateway, and its live minThreshold at least
+  // the HomeGateway's parameter: a HomeGateway minimum above it makes the delivery of a dispute relayed with a
+  // threshold in between revert. A recorded HomeGateway proxy, which deployUpgradable would upgrade in place, must be a
+  // two-step gateway too.
+  const foreignProvider = await counterpartProvider(hre, "home");
+  assertNoProblems(
+    "ForeignGateway",
+    await gatewayVersionProblems("ForeignGateway", foreignGateway.address, foreignProvider)
+  );
+  const foreignMinThreshold = await ForeignGateway__factory.connect(
+    foreignGateway.address,
+    foreignProvider
+  ).minThreshold();
+  assertNoProblems(
+    "gateway mirror",
+    BigInt(p.minThreshold.home) <= foreignMinThreshold
+      ? []
+      : [
+          `ForeignGateway ${foreignGateway.address} has minThreshold ${foreignMinThreshold}, below minThreshold.home ` +
+            `${p.minThreshold.home}: a dispute relayed with a threshold in between would never be delivered. Run ` +
+            `step 1 (${VEASHI_TAGS.foreign}) first, or lower minThreshold.home`,
+        ]
+  );
+  const recordedGateway = await hre.deployments.getOrNull(DEPLOYMENT_NAMES.homeGateway);
+  if (recordedGateway) {
+    assertNoProblems(
+      "HomeGateway",
+      await gatewayVersionProblems("HomeGateway", recordedGateway.address, hre.ethers.provider)
+    );
+  }
 
   const ruler = await deployOrReuseRuler(hre, p, deployer);
   await assertCaseCost(ruler, p);
@@ -51,11 +88,26 @@ const deployVeashiHomeGateway: DeployFunction = async (hre: HardhatRuntimeEnviro
     log: true,
   });
 
-  // The first caller of changeRulingModeToManual becomes the HomeGateway's ruler, and a dispute arriving before it
-  // reverts RulingModeNotSet: done now, by the deployer.
+  assertNoProblems("HomeGateway", await gatewayVersionProblems("HomeGateway", deployment.address, hre.ethers.provider));
+
+  // The first caller of changeRulingModeToManual becomes the HomeGateway's ruler, and until it is set every
+  // createReceivedDispute reverts RulingModeNotSet (a delivery is still recorded): done now, by the deployer, before
+  // any other transaction of this run.
   await setManualRuling(ruler, deployment.address, deployer);
 
-  const gateway = HomeGateway__factory.connect(deployment.address, hre.ethers.provider);
+  // Each sent only when it differs: initialize leaves minThreshold at 0 and creationTimeout at 7 days. The
+  // ForeignGateway's live minThreshold, which this one must not exceed, was checked above (and again by step 3's mirror
+  // read-back).
+  const gateway = HomeGateway__factory.connect(deployment.address, await hre.ethers.getSigner(deployer));
+  if ((await gateway.minThreshold()) !== BigInt(p.minThreshold.home)) {
+    await (await gateway.changeMinThreshold(p.minThreshold.home)).wait();
+    console.log("Veashi %s: changeMinThreshold(%s)", SCRIPT, p.minThreshold.home);
+  }
+  if ((await gateway.creationTimeout()) !== p.creationTimeout) {
+    await (await gateway.changeCreationTimeout(p.creationTimeout)).wait();
+    console.log("Veashi %s: changeCreationTimeout(%s)", SCRIPT, p.creationTimeout);
+  }
+
   const expected = {
     governor: deployer,
     arbitrator: await ruler.getAddress(),

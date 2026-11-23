@@ -10,9 +10,11 @@
  *     yarn workspace @kleros/kleros-v2-contracts hardhat run --network base scripts/veashi/seedJurorFees.ts
  *
  * The signer (`PRIVATE_KEY`) calls `createDispute(2, abi.encode(1, 3))` itself, with the default oracles. The script
- * never relays the dispute, and nobody else can (the dispute hash includes the creator): a relayed dispute created by
- * an EOA would carry a ruling back whose message fails forever on Base, because `onMessage` calls `rule` on the EOA.
- * Never call `relayDispute` for it.
+ * never relays the dispute, and nobody else can (the dispute hash includes the creator). Relayed, it would cost the
+ * HomeGateway a case whose outcome never lands on Base: `onMessage` only records the ruling (or the creation failure),
+ * and `executeRuling` then calls `rule` (or `onDisputeCreationFailed`) on the arbitrable, which reverts forever for an
+ * EOA, so a refund could never be claimed either. Never call `relayDispute` for it. Unrelayed, it never owes a refund:
+ * its whole overpayment stays juror fees.
  *
  * Guards, in this order: the network (`base`, or the in-process `hardhat` of the tests) before any read or signer
  * lookup; the amount (from the environment only, at most `SEED_CAPS`); then, after reading the gateway, an amount at or
@@ -70,10 +72,19 @@ export interface SeedResult extends SeedRequest {
   disputeId: bigint;
   /** What the dispute credits to juror fees: `amount - bridgingCharge`. */
   jurorCredit: bigint;
-  /** `bridgingCost(default oracles)`, converted into USDC for a USDC seed. */
+  /** `bridgingCost(default oracles)`, converted into USDC (rounded up, as the gateway books it) for a USDC seed. */
   bridgingCharge: bigint;
   availableFees: { total: bigint; jurorFees: bigint; bridgingFees: bigint };
   txHash: string;
+}
+
+/**
+ * The ForeignGateway's bridging charge of a token-paid dispute: `convertEthToTokenAmount`, rounded up as
+ * `_createDispute` books it (`_convertEthToTokenAmountRoundedUp`, not public), so `jurorCredit` is exact at any rate.
+ */
+export function ethToTokenRoundedUp(amountInEth: bigint, rateInEth: bigint, rateDecimals: bigint): bigint {
+  const scaled = amountInEth * 10n ** rateDecimals;
+  return scaled / rateInEth + (scaled % rateInEth === 0n ? 0n : 1n);
 }
 
 /** Refuses every network but Base (8453) and the in-process hardhat network, before anything is read. */
@@ -153,7 +164,8 @@ export async function seedJurorFees(
       throw new Error(`Veashi seed: the ForeignGateway ${address} does not accept USDC ${feeToken}`);
     }
     cost = await gateway["arbitrationCost(bytes,address)"](SEED_EXTRA_DATA, feeToken);
-    bridgingCharge = await gateway.convertEthToTokenAmount(feeToken, bridgingCost);
+    const rate = await gateway.currencyRates(feeToken);
+    bridgingCharge = ethToTokenRoundedUp(bridgingCost, rate.rateInEth, rate.rateDecimals);
   }
   if (amount <= cost) {
     throw new Error(`Veashi seed: ${format(amount)} is at or below arbitrationCost(extraData) ${format(cost)}`);
@@ -210,8 +222,8 @@ export async function seedJurorFees(
       `bridgingFees ${format(bridgingFees)}`
   );
   log(
-    "  Never relay this dispute: its creator is an EOA, so its ruling message would fail forever on Base " +
-      "(onMessage calls rule on the EOA)."
+    "  Never relay this dispute: its creator is an EOA, so executeRuling (which calls rule on the arbitrable) " +
+      "would revert forever on Base, after the HomeGateway paid for the case."
   );
   return {
     asset,

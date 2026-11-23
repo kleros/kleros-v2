@@ -6,6 +6,7 @@ import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { ForeignGateway, ForeignGateway__factory, GatewayLightbulb__factory } from "../../typechain-types";
 import { DEPLOYMENT_NAMES, MAINNET_DEFAULTS } from "../../deploy/utils/veashi";
 import {
+  ethToTokenRoundedUp,
   SEED_CAPS,
   SEED_ECONOMIC_MINIMUMS,
   SEED_ENV,
@@ -13,7 +14,17 @@ import {
   SEED_USDC,
   seedJurorFees,
 } from "../../scripts/veashi/seedJurorFees";
-import { ALL_TAGS, installStandIn, isolate, REPO_ROOT, runTags, Spies, StandIn, syntheticHre } from "./fixture";
+import {
+  ALL_TAGS,
+  installStandIn,
+  installTokenCode,
+  isolate,
+  REPO_ROOT,
+  runTags,
+  Spies,
+  StandIn,
+  syntheticHre,
+} from "./fixture";
 
 /**
  * The juror-fee seeding script (decisions [O5], [O13], [O14], [L4], [L12]) on the in-process hardhat network, against
@@ -92,11 +103,7 @@ async function expectNothingRelayed(standIn: StandIn, fromBlock: number, reporte
 /** [L4]: TestERC20's runtime code at the Base USDC address, and `amount` in the signer's `_balances` slot (slot 0). */
 async function installUsdc(amount: bigint): Promise<void> {
   const [signer] = await ethers.getSigners();
-  const token = await (await ethers.getContractFactory("TestERC20")).deploy("USD Coin", "USDC");
-  await network.provider.send("hardhat_setCode", [
-    SEED_USDC.address,
-    await ethers.provider.getCode(await token.getAddress()),
-  ]);
+  await installTokenCode(SEED_USDC.address); // already there from installStandIn; kept so the helper stands alone
   const slot = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["address", "uint256"], [signer.address, 0]));
   await network.provider.send("hardhat_setStorageAt", [SEED_USDC.address, slot, ethers.toBeHex(amount, 32)]);
   const usdc = await ethers.getContractAt("TestERC20", SEED_USDC.address);
@@ -185,6 +192,35 @@ describe("Veashi juror-fee seeding script", function () {
     expect(await usdc.allowance(signer.address, await gateway.getAddress())).to.equal(0n);
     expect(await usdc.balanceOf(await gateway.getAddress())).to.equal(amount);
     await expectNothingRelayed(standIn, fromBlock, reporters);
+  });
+
+  it("at a USDC rate that does not divide the bridging cost, credits what the gateway books: the charge rounded up", async () => {
+    const gateway = await foreignGateway();
+    const [governor] = await ethers.getSigners();
+    const amount = 10_000_000n; // 10 USDC
+    await installUsdc(amount);
+    const rate = (MAINNET_DEFAULTS.usdc.rateInEth * 104n) / 100n; // 4.16e14 wei per unit: 0.00057 ETH is 1370192.3 units
+    await (await gateway.connect(governor).changeCurrencyRates(SEED_USDC.address, rate, 6)).wait();
+    const bridgingCost = await gateway.bridgingCost([...(await gateway.getDefaultOracles()).oracleIDs]);
+    const roundedDown = await gateway.convertEthToTokenAmount(SEED_USDC.address, bridgingCost);
+    expect(roundedDown).to.equal(1_370_192n);
+    const before = await sendState();
+
+    const result = await seedJurorFees(hre, { [SEED_ENV.token]: "usdc", [SEED_ENV.amountUsdc]: "10" }, quiet);
+
+    const after = await sendState();
+    expect(result.bridgingCharge).to.equal(roundedDown + 1n);
+    expect(after.usdc.bridgingFees - before.usdc.bridgingFees).to.equal(result.bridgingCharge);
+    expect(after.usdc.jurorFees - before.usdc.jurorFees).to.equal(result.jurorCredit);
+    expect(result.jurorCredit).to.equal(amount - roundedDown - 1n);
+  });
+
+  it("rounds a token conversion up only when it is not exact", () => {
+    const rate = MAINNET_DEFAULTS.usdc.rateInEth; // 4e14
+    expect(ethToTokenRoundedUp(ethers.parseEther("0.00057"), rate, 6n)).to.equal(1_425_000n); // exact
+    expect(ethToTokenRoundedUp(ethers.parseEther("0.00057") + 1n, rate, 6n)).to.equal(1_425_001n);
+    expect(ethToTokenRoundedUp(0n, rate, 6n)).to.equal(0n);
+    expect(ethToTokenRoundedUp(1n, rate, 6n)).to.equal(1n);
   });
 
   it("refuses every network but base and the in-process hardhat before any read or signer lookup", async () => {

@@ -33,10 +33,36 @@ export type RulerChoice =
     }
   | { kind: "existing"; address: string };
 
+/** `HomeGateway.creationTimeout` after `initialize`: 7 days, in seconds. */
+export const DEFAULT_CREATION_TIMEOUT = 7n * 24n * 60n * 60n;
+
+/**
+ * The shortest `creationTimeout` the parameters accept: 1 day, in seconds. Below it a units slip (7 meaning 7 days)
+ * would let anyone fail a dispute before the bot creates it, including one only waiting for the HomeGateway's refill.
+ */
+export const MIN_CREATION_TIMEOUT = 24n * 60n * 60n;
+
 export interface VeashiDefaults {
   oracles: OracleParameter[];
   defaultOracleIds: number[];
   defaultThreshold: number;
+  /**
+   * `changeMinThreshold` on each gateway: the lowest threshold a dispute's oracle selection may have (0 or 1 for
+   * none). Kept `home <= foreign <= defaultThreshold`: the ForeignGateway refuses a minimum above its default
+   * selection's threshold, and a HomeGateway minimum above the ForeignGateway's makes a delivery of a dispute relayed
+   * with a threshold in between revert. Set on the ForeignGateway in step 1 and on the HomeGateway in step 2, so the
+   * HomeGateway's never exceeds the ForeignGateway's while the first deploy runs.
+   */
+  minThreshold: { foreign: number; home: number };
+  /**
+   * `HomeGateway.changeCreationTimeout`, in seconds, at least `MIN_CREATION_TIMEOUT` (1 day): how long after its
+   * delivery a dispute not created yet can be closed by `sendCreationFailure` (by anyone, the bot included). Optional:
+   * omitted, it is the `initialize` value, `DEFAULT_CREATION_TIMEOUT` (7 days), so a first deploy sends nothing for it.
+   * Like `minThreshold`, a re-run of step 2 sets it back to the parameter if the governor has changed it since, and a
+   * shorter timeout applies to the disputes already received too: after the governor lengthens it, write the new value
+   * here before any re-run.
+   */
+  creationTimeout?: bigint;
   /** The court the Lightbulb's extraData names; its juror fee is set on the ForeignGateway and, deployed, on the ruler. */
   court: { id: bigint; minJurors: bigint; feeForJuror: bigint };
   /** Base ETH per Arbitrum ETH, scaled by 1e18: both chains use ETH, so fixed at 1e18 with no keeper loop. */
@@ -73,6 +99,9 @@ export const MAINNET_DEFAULTS: VeashiDefaults = {
   ],
   defaultOracleIds: [0, 1, 2],
   defaultThreshold: 2,
+  // One compromised oracle can then forge neither a dispute nor a ruling on either gateway.
+  minThreshold: { foreign: 2, home: 2 },
+  // creationTimeout: omitted, the HomeGateway keeps its `initialize` value (DEFAULT_CREATION_TIMEOUT, 7 days).
   // General court (1), 3 jurors, 1.3e11 wei per juror: a Lightbulb case costs the HomeGateway 3.9e11 wei
   // (0.00000039 ETH, about $0.001 at USDC_PER_ETH), the bot's `referenceCaseCostEth` (checked by
   // contracts/test/veashi-deploy against config/mainnet.example.json, [L7], [O6]). The deployed ruler gets the same fee.
@@ -120,6 +149,8 @@ export interface VeashiParameters extends VeashiDefaults {
   homeChainId: number;
   keeper: string;
   addresses: VeashiAddresses;
+  /** Always resolved: the parameter, or `DEFAULT_CREATION_TIMEOUT` when it is omitted. */
+  creationTimeout: bigint;
 }
 
 function sdkAddress(value: string | undefined, what: string): string {
@@ -193,6 +224,32 @@ export function parameterProblems(p: VeashiParameters): string[] {
   if (!Number.isInteger(p.defaultThreshold) || p.defaultThreshold < 1 || p.defaultThreshold > length) {
     problems.push(`defaultThreshold ${p.defaultThreshold} is outside 1..${length}`);
   }
+  const { foreign: foreignMin, home: homeMin } = p.minThreshold;
+  for (const [side, value] of [
+    ["foreign", foreignMin],
+    ["home", homeMin],
+  ] as const) {
+    if (!Number.isInteger(value) || value < 0) problems.push(`minThreshold.${side} ${value} is not an integer >= 0`);
+  }
+  if (foreignMin > p.defaultThreshold) {
+    problems.push(
+      `minThreshold.foreign ${foreignMin} is above defaultThreshold ${p.defaultThreshold} (changeMinThreshold reverts)`
+    );
+  }
+  if (homeMin > foreignMin) {
+    problems.push(
+      `minThreshold.home ${homeMin} is above minThreshold.foreign ${foreignMin} ` +
+        "(a dispute relayed with a threshold in between would never be delivered)"
+    );
+  }
+  if (p.creationTimeout <= 0n) {
+    problems.push("creationTimeout must be non-zero (anyone could fail a dispute as soon as it is delivered)");
+  } else if (p.creationTimeout < MIN_CREATION_TIMEOUT) {
+    problems.push(
+      `creationTimeout ${p.creationTimeout} s is below ${MIN_CREATION_TIMEOUT} s (1 day): it is in seconds, and anyone ` +
+        "could fail a dispute not created within it"
+    );
+  }
   if (p.court.id < 1n) problems.push("court.id: the forking court (0) is not a court the Lightbulb can name");
   if (p.court.minJurors < 1n) problems.push("court.minJurors must be at least 1");
   if (p.court.feeForJuror <= 0n) problems.push("court.feeForJuror must be non-zero (the keeper cannot move a zero)");
@@ -226,6 +283,7 @@ export function assertValidParameters(p: VeashiParameters): VeashiParameters {
 export function mainnetParameters(env: NodeJS.ProcessEnv = process.env, defaults = MAINNET_DEFAULTS): VeashiParameters {
   return assertValidParameters({
     ...defaults,
+    creationTimeout: defaults.creationTimeout ?? DEFAULT_CREATION_TIMEOUT,
     set: "mainnet",
     foreignChainId: MAINNET_CHAINS.foreign,
     homeChainId: MAINNET_CHAINS.home,
@@ -266,9 +324,10 @@ export function standInParameters(env: NodeJS.ProcessEnv = process.env): VeashiP
     throw new Error("Veashi: no hardhat stand-in installed (the test fixture in contracts/test/veashi-deploy does it)");
   }
   const { overrides, ...standIn } = installed;
+  const defaults: VeashiDefaults = { ...MAINNET_DEFAULTS, ...overrides };
   return assertValidParameters({
-    ...MAINNET_DEFAULTS,
-    ...overrides,
+    ...defaults,
+    creationTimeout: defaults.creationTimeout ?? DEFAULT_CREATION_TIMEOUT,
     set: "hardhat-stand-in",
     foreignChainId: standIn.foreignChainId,
     homeChainId: standIn.homeChainId,

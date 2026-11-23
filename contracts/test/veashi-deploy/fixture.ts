@@ -1,11 +1,12 @@
 import fs from "fs";
 import path from "path";
-import { deployments, ethers, network } from "hardhat";
+import { artifacts, deployments, ethers, network } from "hardhat";
 import { HardhatRuntimeEnvironment, Network } from "hardhat/types";
 import { DeploymentsExtension } from "hardhat-deploy/types";
 import {
   HardhatStandIn,
   KEEPER_ENV,
+  MAINNET_DEFAULTS,
   OracleAddresses,
   setHardhatStandIn,
   VEASHI_TAGS,
@@ -16,8 +17,8 @@ import {
  * The in-process hardhat stand-in of the Veashi contracts (decisions [G7], [L5]): Yaho and AxelarReporters deployed
  * from the frozen SDK fixture (bots/gateway-balancer/fixtures/veashi-sdk-0.1.0.json, compiled from the SDK's own
  * sources), the Axelar gateway and gas service as accounts whose code is a single STOP (they accept any call), and
- * adapters and Yaru as plain addresses (nothing calls them before a ruling). Never the mainnet SDK addresses, never
- * new Solidity.
+ * adapters and Yaru as plain addresses (nothing calls them before a ruling), and TestERC20's code at the USDC address
+ * (the ForeignGateway refuses to accept a fee token without code). Never the mainnet SDK addresses, never new Solidity.
  */
 
 export const REPO_ROOT = path.join(__dirname, "..", "..", "..");
@@ -74,9 +75,23 @@ async function deployReporters(yaho: string, targetChainId: number, side: string
   return reporters;
 }
 
-/** Deploys the stand-in contracts and installs the stand-in parameter set (mainnet defaults plus `overrides`). */
+/**
+ * [L4]: TestERC20's runtime code at `address`, without running its constructor (no name, symbol, supply or balance;
+ * OZ's `_balances` is slot 0). Sends no transaction.
+ */
+export async function installTokenCode(address: string): Promise<void> {
+  const { deployedBytecode } = await artifacts.readArtifact("TestERC20");
+  await network.provider.send("hardhat_setCode", [address, deployedBytecode]);
+}
+
+/**
+ * Deploys the stand-in contracts, puts token code at the USDC address and installs the stand-in parameter set
+ * (mainnet defaults plus `overrides`).
+ */
 export async function installStandIn(overrides?: Partial<VeashiDefaults>, oracleCount = 3): Promise<StandIn> {
   const [deployer, , , , , keeper] = await ethers.getSigners();
+  const usdc = overrides?.usdc?.address ?? MAINNET_DEFAULTS.usdc.address;
+  if (ethers.isAddress(usdc)) await installTokenCode(usdc); // an invalid one is a parameter-validation case
   const { Yaho } = sdkFixture();
   const yahoFactory = new ethers.ContractFactory(Yaho.abi, Yaho.bytecode, deployer);
   const deployYaho = async () => {

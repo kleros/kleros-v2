@@ -4,22 +4,30 @@ import { DeployFunction } from "hardhat-deploy/types";
 import { ForeignGateway__factory, HomeGateway__factory } from "../typechain-types";
 import {
   assertNoProblems,
+  assertNoVeashiMock,
   counterpartDeployment,
   counterpartProvider,
   DEPLOYMENT_NAMES,
   deployerAddress,
   foreignProblems,
+  gatewayVersionProblems,
+  lightbulbProblems,
   mirrorProblems,
   readForeignGateway,
   readHomeGateway,
+  readLightbulb,
   skipUnlessVeashiChain,
   VEASHI_TAGS,
   veashiParameters,
 } from "./utils/veashi";
 
 // Veashi, step 3 of 3, on Base: point the ForeignGateway at the HomeGateway, set the juror fee of the Lightbulb's
-// court, the bridging cost of every oracle, accept USDC at a non-zero rate, then read both gateways back.
-// Needs deployments/arbitrum/VeashiHomeGateway.json from step 2 and the arbitrum RPC (ARBITRUM_RPC) for the read-back.
+// court, the bridging cost of every oracle, accept USDC at a non-zero rate, then read both gateways back (including
+// minThreshold, home at most foreign, and the Lightbulb's arbitrationCost, which must not revert).
+// Needs deployments/arbitrum/VeashiHomeGateway.json from step 2 and the arbitrum RPC (ARBITRUM_RPC) for the checks.
+// Before any transaction it refuses a gateway whose version() is not a two-step one (a leftover 0.8.0 record would
+// otherwise have the live one-step ForeignGateway repointed by changeHomeGateway) and a GatewayLightbulb not bound to
+// this ForeignGateway with the parameters' court and template.
 // Every call is made by the governor (the deployer) and skipped when the value is already set: re-running is safe.
 // The USDC rate is the exception: the keeper (the bot) maintains it after launch, so the parameter is only its initial
 // value, set while the rate is still 0; a re-run keeps whatever rate the gateway holds and only reports the difference.
@@ -28,10 +36,28 @@ const SCRIPT = "12-veashi-foreign-configure";
 
 const configureVeashiForeignGateway: DeployFunction = async (hre: HardhatRuntimeEnvironment) => {
   const p = veashiParameters(hre, "foreign");
+  await assertNoVeashiMock(hre, SCRIPT);
+  // changeAcceptedFeeTokens reverts InvalidFeeToken for an address without code: refused here, before any transaction.
+  if ((await hre.ethers.provider.getCode(p.usdc.address)) === "0x") {
+    throw new Error(`Veashi: usdc.address ${p.usdc.address} has no code on ${hre.network.name}; it is not a token`);
+  }
   const deployer = await deployerAddress(hre);
   console.log("Veashi %s: %s parameters, deployer %s", SCRIPT, p.set, deployer);
   const foreignDeployment = await hre.deployments.get(DEPLOYMENT_NAMES.foreignGateway);
   const homeDeployment = await counterpartDeployment(hre, "foreign", DEPLOYMENT_NAMES.homeGateway);
+  // Before any transaction: both gateways are two-step ones, and the Lightbulb (fixed at construction) is bound to this
+  // ForeignGateway with the parameters' court and template.
+  const homeProvider = await counterpartProvider(hre, "foreign");
+  assertNoProblems(
+    "ForeignGateway",
+    await gatewayVersionProblems("ForeignGateway", foreignDeployment.address, hre.ethers.provider)
+  );
+  assertNoProblems("HomeGateway", await gatewayVersionProblems("HomeGateway", homeDeployment.address, homeProvider));
+  const lightbulb = await readLightbulb(
+    (await hre.deployments.get(DEPLOYMENT_NAMES.lightbulb)).address,
+    hre.ethers.provider
+  );
+  assertNoProblems("GatewayLightbulb", lightbulbProblems(lightbulb, p, { gateway: foreignDeployment.address }));
   const gateway = ForeignGateway__factory.connect(foreignDeployment.address, await hre.ethers.getSigner(deployer));
   const send = async (what: string, tx: Promise<{ wait: () => Promise<unknown> }>) => {
     await (await tx).wait();
@@ -41,7 +67,8 @@ const configureVeashiForeignGateway: DeployFunction = async (hre: HardhatRuntime
   if (getAddress(await gateway.homeGateway()) !== getAddress(homeDeployment.address)) {
     await send(`changeHomeGateway(${homeDeployment.address})`, gateway.changeHomeGateway(homeDeployment.address));
   }
-  // A court whose fee is 0 falls back to court 0 in the gateway: the Lightbulb's court gets its own fee.
+  // Required: a court without a mirrored juror fee reverts CourtNotSupported (no fallback to another court), so until
+  // this is set the Lightbulb's createDispute reverts. The read-back checks its arbitrationCost.
   if ((await gateway.feeForJuror(p.court.id)) !== p.court.feeForJuror) {
     await send(
       `changeCourtJurorFee(${p.court.id}, ${p.court.feeForJuror})`,
@@ -88,7 +115,7 @@ const configureVeashiForeignGateway: DeployFunction = async (hre: HardhatRuntime
       homeGateway: homeDeployment.address,
     })
   );
-  const homeGateway = HomeGateway__factory.connect(homeDeployment.address, await counterpartProvider(hre, "foreign"));
+  const homeGateway = HomeGateway__factory.connect(homeDeployment.address, homeProvider);
   assertNoProblems("gateway mirror", mirrorProblems(foreign, await readHomeGateway(homeGateway)));
   console.log("Veashi %s: ForeignGateway %s configured and read back; oracle lists mirror", SCRIPT, foreign.address);
 };

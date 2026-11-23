@@ -213,6 +213,19 @@ The deployed addresses should be displayed to the screen after the deployment is
 
 Same steps as above but append `Devnet` to the `--network` parameter.
 
+#### Veashi gateways (Base and Arbitrum One)
+
+Three tagged steps, with every parameter in `deploy/utils/veashi/parameters.ts`. The full procedure is in `bots/gateway-balancer/RUNBOOK.md`, "Mainnet launch".
+
+```bash
+export VEASHI_KEEPER_ADDRESS=0x… # the gateway balancer bot's address
+yarn deploy --network base --tags VeashiForeign              # ForeignGateway, its minThreshold, GatewayLightbulb
+yarn deploy --network arbitrum --tags VeashiHome             # KlerosCoreRuler, HomeGateway, manual ruling, minThreshold, creationTimeout
+yarn deploy --network base --tags VeashiForeignConfigure     # home gateway, court juror fee, bridging costs, USDC, read-back
+```
+
+The two-step gateways (version 0.9.0) always go on fresh proxies: never upgrade a 0.8.0 `VeashiForeignGateway` or `VeashiHomeGateway` proxy in place. The ForeignGateway's `disputeIDtoHash` is new storage, so an upgraded proxy reads 0 for every older dispute and the bot's dispute probe never gets past ID 1. The HomeGateway's `ReceivedDispute` layout changed too. If `deployments/{base,arbitrum}` still hold 0.8.0 `Veashi*` records, archive them all under other names first (never `--reset`). Before any transaction, each step refuses a recorded gateway whose `version()` is not 0.9.0 (left in place, hardhat-deploy would try `upgradeToAndCall(initialize)` on the old proxy, and step 3 would repoint the live ForeignGateway with `changeHomeGateway`). Steps 1 and 3 also refuse a `VeashiGatewayLightbulb` record not bound to the ForeignGateway they use, with the parameters' court and template: hardhat-deploy reuses a recorded Lightbulb as is. Step 2 reads the ForeignGateway on Base (`BASE_RPC`) and step 3 the HomeGateway on Arbitrum (`ARBITRUM_RPC`). Never select `VeashiMock` in the same run: it deploys under the same names, and the Veashi steps refuse to run next to it.
+
 #### Running Test Fixtures
 
 **Shell 1: the node**

@@ -11,6 +11,7 @@ import {
   KlerosCoreRuler__factory,
 } from "../../typechain-types";
 import {
+  DEFAULT_CREATION_TIMEOUT,
   DEPLOYMENT_NAMES,
   foreignProblems,
   homeProblems,
@@ -21,13 +22,17 @@ import {
   readHomeGateway,
   setManualRuling,
   standInParameters,
+  VEASHI_TAGS,
   VeashiParameters,
 } from "../../deploy/utils/veashi";
 import { deployUpgradable } from "../../deploy/utils/deployUpgradable";
+import deployVeashiForeignGateway from "../../deploy/10-veashi-foreign-gateway";
+import deployVeashiHomeGateway from "../../deploy/11-veashi-home-gateway";
 import configureVeashiForeignGateway from "../../deploy/12-veashi-foreign-configure";
 import { ALL_TAGS, installStandIn, isolate, REPO_ROOT, runTags, STAND_IN_AXELAR_FEE, StandIn } from "./fixture";
 
 const NATIVE = ethers.ZeroAddress;
+const DAY = 24n * 60n * 60n;
 
 async function contracts() {
   const [deployer] = await ethers.getSigners();
@@ -64,8 +69,10 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
   describe("deploys through the three tags", () => {
     let standIn: StandIn;
     let p: VeashiParameters;
+    let fromBlock: number;
 
     beforeEach(async () => {
+      fromBlock = (await ethers.provider.getBlockNumber()) + 1;
       standIn = await installStandIn();
       p = standInParameters();
       await runTags(ALL_TAGS);
@@ -167,6 +174,97 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
       expect(await ruler.governor()).to.equal(deployer.address);
     });
 
+    it("sets minThreshold 2 on both gateways and keeps the HomeGateway's 7-day creationTimeout, each change sent once", async () => {
+      const { foreign, home } = await contracts();
+      expect(MAINNET_DEFAULTS.minThreshold).to.deep.equal({ foreign: 2, home: 2 });
+      expect(await foreign.minThreshold()).to.equal(2n);
+      expect(await home.minThreshold()).to.equal(2n);
+      expect(DEFAULT_CREATION_TIMEOUT).to.equal(7n * DAY);
+      expect(await home.creationTimeout()).to.equal(DEFAULT_CREATION_TIMEOUT);
+      const changes = async () => [
+        (await foreign.queryFilter(foreign.filters.MinThresholdChanged(), fromBlock)).map((e) => e.args._minThreshold),
+        (await home.queryFilter(home.filters.MinThresholdChanged(), fromBlock)).map((e) => e.args._minThreshold),
+        (await home.queryFilter(home.filters.CreationTimeoutChanged(), fromBlock)).length,
+      ];
+      expect(await changes()).to.deep.equal([[2n], [2n], 0]); // the timeout already is initialize's 7 days
+
+      // A re-run of steps 1 and 2 finds both values set and sends neither again.
+      await deployVeashiForeignGateway(hre);
+      await deployVeashiHomeGateway(hre);
+      expect(await changes()).to.deep.equal([[2n], [2n], 0]);
+    });
+
+    it("reads back the Lightbulb's arbitrationCost: juror fees plus the default oracles' bridging costs", async () => {
+      const { foreign } = await contracts();
+      const snapshot = await readForeignGateway(foreign, p);
+      const jurorFees = MAINNET_DEFAULTS.court.feeForJuror * MAINNET_DEFAULTS.court.minJurors;
+      const bridgingFees = MAINNET_DEFAULTS.oracles.reduce((sum, o) => sum + o.bridgingCost, 0n);
+      expect(snapshot.lightbulbCost).to.deep.equal({ cost: jurorFees + bridgingFees });
+      expect(snapshot.minThreshold).to.equal(2n);
+    });
+
+    it("the read-back flags a minThreshold or creationTimeout changed since, and a re-run of steps 1 and 2 restores them", async () => {
+      const { deployer, foreign, home } = await contracts();
+      await (await home.changeMinThreshold(1)).wait();
+      await (await foreign.changeMinThreshold(1)).wait();
+      await (await home.changeCreationTimeout(DAY)).wait();
+      const expected = { governor: deployer.address, homeGateway: await home.getAddress() };
+      expect(foreignProblems(await readForeignGateway(foreign, p), p, expected)).to.deep.equal([
+        "ForeignGateway: minThreshold 1, expected 2",
+      ]);
+      const homeExpected = {
+        governor: deployer.address,
+        arbitrator: await home.arbitrator(),
+        foreignGateway: await foreign.getAddress(),
+      };
+      expect(homeProblems(await readHomeGateway(home), p, homeExpected)).to.deep.equal([
+        "HomeGateway: minThreshold 1, expected 2",
+        `HomeGateway: creationTimeout ${DAY}, expected ${DEFAULT_CREATION_TIMEOUT}`,
+      ]);
+
+      await deployVeashiForeignGateway(hre);
+      await deployVeashiHomeGateway(hre);
+      expect([await foreign.minThreshold(), await home.minThreshold(), await home.creationTimeout()]).to.deep.equal([
+        2n,
+        2n,
+        DEFAULT_CREATION_TIMEOUT,
+      ]);
+      expect(foreignProblems(await readForeignGateway(foreign, p), p, expected)).to.deep.equal([]);
+      expect(homeProblems(await readHomeGateway(home), p, homeExpected)).to.deep.equal([]);
+    });
+
+    it("the mirror read-back refuses a HomeGateway minThreshold above the ForeignGateway's", async () => {
+      const { foreign, home } = await contracts();
+      await (await home.changeMinThreshold(3)).wait();
+      const problems = mirrorProblems(await readForeignGateway(foreign, p), await readHomeGateway(home));
+      expect(problems).to.have.length(1);
+      expect(problems[0]).to.match(/^HomeGateway.minThreshold 3 is above ForeignGateway.minThreshold 2: /);
+      await expect(configureVeashiForeignGateway(hre)).to.be.rejectedWith(
+        /Veashi read-back failed \(gateway mirror\):\n {2}- HomeGateway.minThreshold 3 is above/
+      );
+    });
+
+    it("step 2 refuses before any transaction to put the HomeGateway's minThreshold above the ForeignGateway's live one", async () => {
+      const { deployer, foreign, home } = await contracts();
+      // The governor lowered both after launch; the parameters still say 2/2.
+      await (await foreign.changeMinThreshold(1)).wait();
+      await (await home.changeMinThreshold(1)).wait();
+      const nonce = await ethers.provider.getTransactionCount(deployer.address);
+      await expect(deployVeashiHomeGateway(hre)).to.be.rejectedWith(
+        new RegExp(
+          `Veashi read-back failed \\(gateway mirror\\):\\n {2}- ForeignGateway ${await foreign.getAddress()} has ` +
+            "minThreshold 1, below minThreshold.home 2: a dispute relayed with a threshold in between would never be delivered"
+        )
+      );
+      expect(await ethers.provider.getTransactionCount(deployer.address)).to.equal(nonce);
+      expect(await home.minThreshold()).to.equal(1n);
+
+      // Step 1 restores the ForeignGateway's first, then step 2 may restore the HomeGateway's.
+      await deployVeashiForeignGateway(hre);
+      await deployVeashiHomeGateway(hre);
+      expect([await foreign.minThreshold(), await home.minThreshold()]).to.deep.equal([2n, 2n]);
+    });
+
     it("a Lightbulb requestSwitch creates a dispute whose fees appear in availableFees, split into juror and bridging fees", async () => {
       const { foreign, lightbulb } = await contracts();
       const [, user] = await ethers.getSigners();
@@ -234,6 +332,90 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
         address: bad.address,
       });
       await expect(configureVeashiForeignGateway(hre)).to.be.rejectedWith(/Veashi read-back failed \(gateway mirror\)/);
+    });
+  });
+
+  describe("minThreshold, creationTimeout, the court fee and USDC across the steps", () => {
+    it("step 1 sets the ForeignGateway's minThreshold before the HomeGateway exists, step 2 the HomeGateway's", async () => {
+      await installStandIn();
+      await runTags([VEASHI_TAGS.foreign]);
+      const [deployer] = await ethers.getSigners();
+      const foreign = ForeignGateway__factory.connect(
+        (await deployments.get(DEPLOYMENT_NAMES.foreignGateway)).address,
+        deployer
+      );
+      expect(await foreign.minThreshold()).to.equal(2n);
+      expect(await deployments.getOrNull(DEPLOYMENT_NAMES.homeGateway)).to.not.exist;
+
+      await runTags([VEASHI_TAGS.home]);
+      const { home } = await contracts();
+      expect([await home.minThreshold(), await home.creationTimeout()]).to.deep.equal([2n, DEFAULT_CREATION_TIMEOUT]);
+    });
+
+    it("a non-default minThreshold and creationTimeout land on chain and read back clean", async () => {
+      await installStandIn({ minThreshold: { foreign: 2, home: 1 }, creationTimeout: 3n * DAY });
+      const p = standInParameters();
+      expect([p.minThreshold, p.creationTimeout]).to.deep.equal([{ foreign: 2, home: 1 }, 3n * DAY]);
+      const fromBlock = (await ethers.provider.getBlockNumber()) + 1;
+      await runTags(ALL_TAGS);
+      const { deployer, foreign, home, ruler } = await contracts();
+      expect([await foreign.minThreshold(), await home.minThreshold(), await home.creationTimeout()]).to.deep.equal([
+        2n,
+        1n,
+        3n * DAY,
+      ]);
+      const changed = await home.queryFilter(home.filters.CreationTimeoutChanged(), fromBlock);
+      expect(changed.map((e) => e.args._creationTimeout)).to.deep.equal([3n * DAY]);
+      const [foreignSnapshot, homeSnapshot] = [await readForeignGateway(foreign, p), await readHomeGateway(home)];
+      expect(
+        foreignProblems(foreignSnapshot, p, { governor: deployer.address, homeGateway: await home.getAddress() })
+      ).to.deep.equal([]);
+      expect(
+        homeProblems(homeSnapshot, p, {
+          governor: deployer.address,
+          arbitrator: await ruler.getAddress(),
+          foreignGateway: await foreign.getAddress(),
+        })
+      ).to.deep.equal([]);
+      expect(mirrorProblems(foreignSnapshot, homeSnapshot)).to.deep.equal([]);
+    });
+
+    it("between step 1 and step 3 the Lightbulb's court has no fee: its disputes revert and the read-back names the revert", async () => {
+      await installStandIn();
+      const p = standInParameters();
+      await runTags([VEASHI_TAGS.foreign]);
+      const [deployer, user] = await ethers.getSigners();
+      const foreign = ForeignGateway__factory.connect(
+        (await deployments.get(DEPLOYMENT_NAMES.foreignGateway)).address,
+        deployer
+      );
+      const lightbulb = GatewayLightbulb__factory.connect(
+        (await deployments.get(DEPLOYMENT_NAMES.lightbulb)).address,
+        user
+      );
+      await expect(lightbulb["requestSwitch()"]({ value: ethers.parseEther("0.01") })).to.be.revertedWithCustomError(
+        foreign,
+        "CourtNotSupported"
+      );
+      const snapshot = await readForeignGateway(foreign, p);
+      expect(snapshot.lightbulbCost).to.deep.equal({ error: `CourtNotSupported(${p.court.id})` });
+      const problems = foreignProblems(snapshot, p, { governor: deployer.address, homeGateway: ethers.ZeroAddress });
+      expect(problems).to.include(
+        `ForeignGateway: arbitrationCost(Lightbulb extraData) reverts CourtNotSupported(${p.court.id}): ` +
+          `the court ${p.court.id} needs its juror fee (changeCourtJurorFee)`
+      );
+    });
+
+    it("step 3 refuses before any transaction when the USDC address has no code (InvalidFeeToken)", async () => {
+      await installStandIn();
+      await runTags([VEASHI_TAGS.foreign, VEASHI_TAGS.home]);
+      await network.provider.send("hardhat_setCode", [MAINNET_DEFAULTS.usdc.address, "0x"]);
+      const [deployer] = await ethers.getSigners();
+      const nonce = await ethers.provider.getTransactionCount(deployer.address);
+      await expect(runTags([VEASHI_TAGS.foreignConfigure])).to.be.rejectedWith(
+        new RegExp(`usdc.address ${MAINNET_DEFAULTS.usdc.address} has no code on hardhat; it is not a token`)
+      );
+      expect(await ethers.provider.getTransactionCount(deployer.address)).to.equal(nonce);
     });
   });
 
