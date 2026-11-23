@@ -1,6 +1,7 @@
 export * from "./chain";
 export * from "./clock";
 export * from "./core";
+export * from "./disputes";
 export * from "./executor";
 export * from "./factories";
 export * from "./gateway";

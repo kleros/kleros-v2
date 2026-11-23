@@ -1,5 +1,6 @@
 export * from "./fakeChain";
 export * from "./fakeClock";
+export * from "./fakeDisputes";
 export * from "./fakeExecutor";
 export * from "./fakeGateway";
 export * from "./fakeJournal";
