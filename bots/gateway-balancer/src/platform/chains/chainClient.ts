@@ -5,14 +5,15 @@ import {
   http,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
-  type Abi,
+  type AbiEvent,
   type Chain,
   type PublicClient,
   type Transport,
 } from "viem";
 import type { Address, ChainId, Hex, TxRequest } from "../../domain";
-import type { ChainClient, TransactionReceiptView, TransactionView } from "../../ports";
+import type { ChainClient, ChainLog, ReadContractCall, TransactionReceiptView, TransactionView } from "../../ports";
 import type { Redact } from "../redact";
+import { byChainOrder, checkLogRange, decodeChainLog } from "./logs";
 import { plainRpcError } from "./rpcError";
 
 /** The HTTP transport of one chain; retries are few so a dead RPC fails inside the tick budget. */
@@ -76,13 +77,28 @@ export class ViemChainClient implements ChainClient {
     return this.guard(async () => (await this.client.getCode({ address })) ?? "0x");
   }
 
-  readContract<T = unknown>(call: {
-    address: Address;
-    abi: Abi;
-    functionName: string;
-    args?: readonly unknown[];
-  }): Promise<T> {
-    return this.guard(async () => (await this.client.readContract(call as never)) as T);
+  readContract<T = unknown>(call: ReadContractCall): Promise<T> {
+    const { address, abi, functionName, args, blockNumber } = call;
+    // viem 2.24 drops a falsy `blockNumber`, so `0n` would read the latest state; `earliest` is block 0.
+    const at = blockNumber === undefined ? {} : blockNumber === 0n ? { blockTag: "earliest" } : { blockNumber };
+    return this.guard(
+      async () => (await this.client.readContract({ address, abi, functionName, args, ...at } as never)) as T
+    );
+  }
+
+  getLogs<TArgs = Record<string, unknown>>(
+    address: Address,
+    event: AbiEvent,
+    fromBlock: bigint,
+    toBlock: bigint
+  ): Promise<ChainLog<TArgs>[]> {
+    return this.guard(async () => {
+      checkLogRange(fromBlock, toBlock);
+      // viem's own decoding is not strict (a log that does not match comes back with empty args), so each raw log is
+      // decoded again, strictly, and a mismatch throws instead.
+      const logs = await this.client.getLogs({ address, event, fromBlock, toBlock });
+      return logs.map((log) => decodeChainLog<TArgs>(event, log)).sort(byChainOrder);
+    });
   }
 
   estimateGas(request: TxRequest, from: Address): Promise<bigint> {

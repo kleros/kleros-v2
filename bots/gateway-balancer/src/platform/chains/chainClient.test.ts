@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { BaseError, http, parseAbi } from "viem";
+import { BaseError, http, parseAbi, parseAbiItem } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Address, Hex } from "../../domain";
 import type { ChainClient } from "../../ports";
@@ -16,6 +16,7 @@ const NO_FUNCTIONS: Address = "0x00000000000000000000000000000000000000ed";
 const EMPTY_REVERT_RUNTIME: Hex = "0x60006000fd";
 const feeTokenAbi = parseAbi(["function feeToken() view returns (address)"]);
 const abi = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const FAKE_KEY = "FAKEKEY0123456789abcdef";
 const UNREACHABLE = `http://127.0.0.1:1/v2/${FAKE_KEY}`;
 const identity = (text: string) => text;
@@ -60,6 +61,7 @@ function everyMethod(client: ChainClient): Array<[string, () => Promise<unknown>
     ["getErc20Balance", () => client.getErc20Balance(REVERTER, signer)],
     ["getCode", () => client.getCode(REVERTER)],
     ["readContract", () => client.readContract({ address: REVERTER, abi, functionName: "balanceOf", args: [signer] })],
+    ["getLogs", () => client.getLogs(REVERTER, transferEvent, 0n, 0n)],
     ["estimateGas", () => client.estimateGas({ chainId: 31337, to: REVERTER, value: 0n, data: "0x12" }, signer)],
     ["getTransactionReceipt", () => client.getTransactionReceipt(hash)],
     ["getTransaction", () => client.getTransaction(hash)],
@@ -271,6 +273,19 @@ describe("ViemChainClient", () => {
       expect(error.message, name).toBe("HTTP request failed.");
       expect(`${error.message} ${error.stack ?? ""}`, name).not.toContain(FAKE_KEY);
       expect(`${error.message} ${error.stack ?? ""}`, name).not.toContain("127.0.0.1:1");
+    }
+  });
+
+  it("refuses an inverted log range before sending any request", async () => {
+    const dead = new ViemChainClient(31337, http(UNREACHABLE, { retryCount: 0 }), identity);
+    for (const [from, to] of [
+      [5n, 4n],
+      [-1n, 0n],
+    ] as const) {
+      // An unreachable node would answer "HTTP request failed." had the request been sent.
+      await expect(dead.getLogs(REVERTER, transferEvent, from, to)).rejects.toThrow(
+        `getLogs: invalid block range ${from}..${to}`
+      );
     }
   });
 

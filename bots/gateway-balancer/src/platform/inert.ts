@@ -16,6 +16,7 @@ export function inertChainClient(chainId: ChainId): ChainClient {
     getErc20Balance: fail("getErc20Balance"),
     getCode: fail("getCode"),
     readContract: fail("readContract"),
+    getLogs: fail("getLogs"),
     estimateGas: fail("estimateGas"),
     getTransactionReceipt: fail("getTransactionReceipt"),
     getTransaction: fail("getTransaction"),
