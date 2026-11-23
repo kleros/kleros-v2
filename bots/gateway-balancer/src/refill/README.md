@@ -35,10 +35,12 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
   indexed ("refund index behind"): the loop sweeps nothing this tick and fails nothing. The probe is the pair's
   `dispute:<pair>:foreign` loop, so the dispute lane must be enabled for a 0.9.0 pair to sweep at all once its first
   dispute exists (a warning at once when it is off; after an hour behind when it is on).
-- **Fail closed only at planning and at the claim step.** Any reading that is not usable (the index behind, an
+- **Fail closed only at planning and at the claim.** Any reading that is not usable (the index behind, an
   unsupported or unreadable version, a read error) blocks the pair's planning (no new operation; `deferred`, or
-  `failed` for a read error so the scheduler backs off) and makes an open operation's claim step wait. The
-  withdrawal of a claim already made, the transfer and the deposit of open operations go on.
+  `failed` for a read error so the scheduler backs off) and makes an open operation's claim step wait, and its
+  withdrawal too while nothing is submitted under the withdrawal's key (its amount was sized against an earlier
+  tick's hold-back; a withdrawal never signed is not in flight). The claim and the key stay, and the next usable
+  reading checks it. A withdrawal with a record under its key, the transfer and the deposit of open operations go on.
 - **Hold-back.** The sweep base is `arbitration` as `balances()` reads it (at the latest block), or the reserve's
   `jurorFees` at its own block when that is lower (a load-balanced RPC may answer `latest` from a node behind that
   block). Planning sweeps `base − held − open claims` per asset; the claim step claims against `base − held` of the
@@ -47,7 +49,7 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
   claims of other operations`. An item that no longer fits is skipped and its claim released (the next operation
   sweeps what the hold-back leaves), so an operation planned or claimed before a refund became owed cannot take it.
   A withdrawal with a record under its key (signed, in flight or settled) is resolved as before, never re-checked,
-  and while the reserve cannot be read the withdrawal goes on unchecked.
+  even while the reserve cannot be read; one with no record waits for a usable reading, never goes on unchecked.
 - **Aging.** `owedSince` on the dispute row is the bot-clock time the refill first saw the refund owed (set once, never
   reset by an update; a row that is missing or holds another hash gets none, and its refund stays held). After
   `refund.holdDays` days the refund is **released**: it no longer holds the sweep back, with one info notification
@@ -94,7 +96,8 @@ Each refill is one journal operation (`kind: "refill"`), at most one open per pa
 1. `claim`: `Ledger.claim` on `fg:<pair>:arbitration:<chainId>:<asset>` against the sweep base just read less the
    refunds held back (see Refund hold-back); it waits while the refund reserve cannot be read.
 2. `withdraw`: the ForeignGateway's privileged withdrawal of the arbitration category to the bot EOA
-   (key `op:<id>:step:withdraw-<i>`), checked against the hold-back first while nothing is submitted under the key.
+   (key `op:<id>:step:withdraw-<i>`), checked against the hold-back first while nothing is submitted under the key
+   (and waiting, like the claim, while the refund reserve cannot be read).
    On confirmation the claim is settled and `arbitration:<pair>` is credited on the foreign chain (`eoa`).
 3. `transfer`: `Transfers.run` with one allocation on `arbitration:<pair>`; `Transfers` owns every ledger move
    from there (`eoa` → `in-transit` → home-chain `eoa`) and unwraps WETH.

@@ -45,12 +45,12 @@ fields are errors.
 | `pairs.<id>.gasCaps.executeRuling`            | `1000000`   | Same.                                                                                                                          |
 | `pairs.<id>.gasCaps.sendCreationFailure`      | `3000000`   | Same.                                                                                                                          |
 | `pairs.<id>.executeRuling.maxAttempts`        | `5`         | Reverting `executeRuling` attempts before it is given up (R8).                                                                 |
-| `pairs.<id>.executeRuling.arbitrables`        | `"any"`     | Or a list of arbitrable addresses: only those are executed (D-D).                                                              |
-| `pairs.<id>.executeRuling.recheckMs`          | `21600000`  | How often a given-up execution (and a parked or refund-owed row) is read again.                                                |
+| `pairs.<id>.executeRuling.arbitrables`        | `"any"`     | Or a list of arbitrable addresses: only those are executed (D-D), received creation failures included (below).                 |
+| `pairs.<id>.executeRuling.recheckMs`          | `21600000`  | How often a given-up execution, a parked or refund-owed row, or a ruled row of an arbitrable off the allowlist is read again.  |
 | `pairs.<id>.creationFailure.lightClientOracles` | `[]`      | Oracle IDs that carry a creation failure with no home reporter (a light client): R7 guard b counts them.                       |
 | `pairs.<id>.creationFailure.marginSeconds`    | `300`       | The chain is asked whether the timeout passed from this long before it by the bot's clock (below).                            |
 | `pairs.<id>.backoff.initialMs` / `maxMs`      | `60000` / `3600000` | Wait after a reverting attempt, doubling per attempt; also the wait after an over-cap skip, a refusal before signing, or a held creation failure. |
-| `pairs.<id>.backoff.warnAfterAttempts`        | `3`         | Reverting creates (or creation failures) of one dispute before one warning.                                                    |
+| `pairs.<id>.backoff.warnAfterAttempts`        | `3`         | Reverting creates, or creation failures, of one dispute before one warning (never for `executeRuling`, see `maxAttempts`).     |
 
 ## Discovery and storage (R1)
 
@@ -76,9 +76,12 @@ fields are errors.
   (reorg) clears the message and moves the scan back to its block; a log still failing the checks **parks** the
   dispute with a critical ("bot bug"). The bot never sends the creation failure for it (R7).
 - **Reorgs.** A row whose ID now holds another hash is reset (`resetDispute`) to the new dispute, with a warning; one
-  whose ID has no hash at the head is kept, with one warning, and read again after the backoff. The foreign loop
-  checks every row it follows; the home loop checks `disputeIDtoHash` before every create, so it never pays for a
-  dispute the ForeignGateway no longer has.
+  whose ID has no hash at the head is kept, with one warning (`lastClass` `hash-missing`), and read again after the
+  backoff. The foreign loop checks every row it follows; the home loop checks `disputeIDtoHash` before every create,
+  so it never pays for a dispute the ForeignGateway no longer has, and on every visit of a row whose operation is in
+  attention. While the row's operation is in attention the journal refuses the reset: the move is recorded
+  (`lastClass` `reorged`) with one warning naming the operation, and the row is reset, with the warning above, once
+  the operator closes the operation (`close-operation`).
 
 ## Stages
 
@@ -105,7 +108,8 @@ Each call is **read, pre-simulated, capped, then submitted**:
    not already over a cap), retried after `backoff.initialMs`, no attempt counted.
 4. Only then one **operation per attempt** (`dispute-creation`, `ruling-execution`, `creation-failure`; scope
    `gas:<chainId>`, value 0)
-   is recorded and linked to the row, and submitted with key `op:<operationId>:step:<call>:a<n>` and
+   is recorded and linked to the row, and submitted with key `op:<operationId>:step:<action>:a<n>` (`<action>`:
+   `create`, `execute` or `failure`) and
    `maxGas = cap` (the **hard cap**: the executor refuses above it with `gas-cap:` after its own estimate). A key that
    produced `failed` is never reused: a retry is a new operation. `request.gas` is never set.
 
@@ -143,6 +147,13 @@ attention, and no failure while a create operation is (R6). The home loop sweeps
 **`executeRuling` (R8, D-D):** any arbitrable of the pair (or the `arbitrables` allowlist). After `maxAttempts`
 reverting attempts the dispute is parked as "the arbitrable reverts", with one warning, and read again every
 `recheckMs` in case someone else executes it.
+
+The allowlist applies to every `executeRuling`, a received creation failure's included: that call runs the
+arbitrable's `onDisputeCreationFailed` and is the only call that makes the refund claimable (`pendingRefunds`). A row
+of an arbitrable off the list is kept at `ruled` with `lastClass` `not-allowlisted`, read again every `recheckMs`, with
+no notification; anyone else may execute it. For a creation failure, the refill keeps the refund held back as set (ii)
+until `refund.holdDays` release it (one info notification), so with an allowlist set, a refund of an arbitrable off it
+depends on someone else's `executeRuling`.
 
 ## Funds and the deadline (D-A, D-B)
 
@@ -266,6 +277,7 @@ Health groups them under `dispute`.
 | warning  | an outcome the lane cannot conclude (a selector the state contradicts, no state read, a lagging state) | streak (in memory) |
 | warning  | an unknown delivery whose dispute now shows relayed                  | hash                                       |
 | warning  | a followed dispute missing from, or changed on, the ForeignGateway   | transition / new hash                      |
+| warning  | a dispute changed on the ForeignGateway while its operation is in attention (reset once it is closed) | new hash |
 
 All go through the platform notifier, which deduplicates by `dedupKey` within its window.
 

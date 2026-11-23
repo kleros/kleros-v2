@@ -602,6 +602,23 @@ export class DisputeLane {
       return;
     }
     if (row.openOperationId) {
+      // Only an operation in attention gets here (continueOperation settles any other first), and the journal refuses
+      // the reset while it is linked: the row starts over once the operator closes it, who must know its dispute moved.
+      if (row.lastClass !== "reorged") {
+        await this.notify({
+          severity: "warning",
+          title: `Dispute #${row.foreignId} of ${this.pairId} changed while its operation needs attention`,
+          body:
+            `disputeIDtoHash(${row.foreignId}) moved from ${row.hash} to ${state.hash} (a reorg) while operation ` +
+            `${row.openOperationId} is in attention. The row is reset to the new dispute only once that operation is ` +
+            "closed.",
+          dedupKey: `dispute:${this.pairId}:${row.foreignId}:moved:${state.hash}`,
+          operationId: row.openOperationId,
+          action:
+            `Close operation ${row.openOperationId} (close-operation) as its transaction shows, knowing the dispute ` +
+            "it served is no longer at this ID; the row then starts over, with the 'changed' warning.",
+        });
+      }
       await journal.updateDispute(this.pairId, row.foreignId, {
         lastClass: "reorged",
         lastError: `disputeIDtoHash(${row.foreignId}) is now ${state.hash}; operation ${row.openOperationId} is open`,
@@ -776,6 +793,14 @@ export class DisputeLane {
       return;
     }
     if (attention) {
+      // R1 while the operator decides: a dispute that left this foreign ID is reported now (`reorged`, one warning);
+      // the row starts over once the operation is closed.
+      const foreignHash = await this.deps.foreign.disputeHash(row.foreignId);
+      if (!sameHash(foreignHash, row.hash)) {
+        const state = await this.deps.foreign.readDispute(row.foreignId);
+        await this.reorged(row, state && sameHash(state.hash, foreignHash) ? state : null, work);
+        return;
+      }
       const current = await journal.updateDispute(this.pairId, row.foreignId, { ...facts, stage: nextStage(merged) });
       const operation = await journal.getOperation(row.openOperationId!);
       if (operation?.kind === OPERATION_KINDS.create) await this.holdForAttention(current, received, operation, memory);

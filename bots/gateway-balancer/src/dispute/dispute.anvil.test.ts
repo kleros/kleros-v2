@@ -299,7 +299,10 @@ describe("the dispute lane on Anvil", () => {
     expect(executeOp.status).toBe("completed");
     const executeTx = (await journal.listTransactions({ operationId: executeOp.id }))[0]!;
     const executeReceipt = await stack.foreign.client.getTransactionReceipt({ hash: executeTx.hash! });
-    expect(done.gas.execute.gasUsed).toBe(executeReceipt.gasUsed);
+    expect(done.gas.execute).toEqual({
+      gasUsed: executeReceipt.gasUsed,
+      spentWei: executeReceipt.gasUsed * executeReceipt.effectiveGasPrice,
+    });
     gasUsed.executeRuling!.push(executeReceipt.gasUsed);
     expect(notifier.sent).toEqual([]);
     expect(await summary()).toMatchObject({ disputes: 1, stages: { done: 1 }, inFlight: 0, unknownDeliveries: 0 });
@@ -542,7 +545,10 @@ describe("the dispute lane on Anvil", () => {
       expect(closed!.args._owner.toLowerCase()).toBe(owner.toLowerCase());
       expect(closed!.args._disputeID).toBe(foreignId);
       expect(await isOn(owner)).toBe(bulb); // closed without switching
-      expect(owed.gas.execute.gasUsed).toBe(executeReceipt.gasUsed);
+      expect(owed.gas.execute).toEqual({
+        gasUsed: executeReceipt.gasUsed,
+        spentWei: executeReceipt.gasUsed * executeReceipt.effectiveGasPrice,
+      });
       expect(notifier.sent.slice(sent)).toEqual([]);
       expect(await journal.listOperations({ status: "attention" })).toEqual([]);
     } finally {
@@ -633,11 +639,31 @@ describe("the dispute lane on Anvil", () => {
     const [native] = await journal.observations(`ledger:${CHAIN_ID}:native`);
     expect(native!.value).toMatchObject({ state: "ok" });
     expect(notifier.sent.length).toBe(sent);
-    // Every booked gas record is a receipt's: gasUsed times effectiveGasPrice.
+    // Every booked gas record is the sum of its dispute's mined receipts for that call, each booked once: gasUsed,
+    // and gasUsed times effectiveGasPrice.
+    const kinds = { create: "dispute-creation", execute: "ruling-execution", failure: "creation-failure" } as const;
+    const receipts = new Map<string, { gasUsed: bigint; spentWei: bigint }>();
+    let mined = 0;
+    for (const [action, kind] of Object.entries(kinds)) {
+      for (const operation of await journal.listOperations({ kind })) {
+        const { foreignId } = operation.payload as { foreignId: bigint | string };
+        const key = `${BigInt(foreignId)}:${action}`;
+        const sum = receipts.get(key) ?? { gasUsed: 0n, spentWei: 0n };
+        for (const tx of await journal.listTransactions({ operationId: operation.id })) {
+          if (tx.status !== "confirmed" && tx.status !== "reverted") continue;
+          const receipt = await stack.home.client.getTransactionReceipt({ hash: tx.hash! });
+          sum.gasUsed += receipt.gasUsed;
+          sum.spentWei += receipt.gasUsed * receipt.effectiveGasPrice;
+          mined += 1;
+        }
+        receipts.set(key, sum);
+      }
+    }
+    expect(mined).toBeGreaterThan(0);
     for (const entry of await journal.listDisputes({ pairId: PAIR })) {
       for (const action of ["create", "execute", "failure"] as const) {
-        const { gasUsed: used, spentWei } = entry.gas[action];
-        expect(spentWei === 0n || spentWei % used === 0n).toBe(true);
+        const expected = receipts.get(`${entry.foreignId}:${action}`) ?? { gasUsed: 0n, spentWei: 0n };
+        expect(entry.gas[action], `dispute #${entry.foreignId} ${action}`).toEqual(expected);
       }
     }
     // The measured gas, recorded in src/dispute/README.md (KlerosCoreRuler in manual mode, 2 oracles, threshold 2).

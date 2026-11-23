@@ -71,7 +71,15 @@ const errorString = (text: string): Hex => `0x08c379a0${encodeAbiParameters([{ t
  */
 class World {
   homeBalance = 10n ** 18n;
-  /** A court-side revert of `createReceivedDispute` (after the HomeGateway's own checks); `none`: no revert data. */
+  /**
+   * A court-side revert of `arbitrator.arbitrationCost`: on chain it comes before the HomeGateway's balance check, so
+   * it wins over `InsufficientFunds` (HomeGateway.sol `createReceivedDispute`).
+   */
+  costRevert: Hex | null = null;
+  /**
+   * A court-side revert of `arbitrator.createDispute` (after the HomeGateway's own checks, the balance check included);
+   * `none`: no revert data.
+   */
   createRevert: Hex | "none" | null = null;
   /** The create's simulation alone throws a transport error (no revert data). */
   createTransport = false;
@@ -114,6 +122,8 @@ class World {
         if (state.created) throw revertError(hgError("DisputeAlreadyCreated"));
         if (state.creationFailed) throw revertError(hgError("CreationFailureAlreadySent"));
         if (this.createTransport) throw new Error("The request took too long to respond.");
+        // `arbitrationCost`, then the balance check, then `createDispute`.
+        if (this.costRevert) throw revertError(this.costRevert);
         if (this.homeBalance < COST) throw revertError(hgError("InsufficientFunds", [COST, this.homeBalance]));
         if (this.createRevert) throw revertError(this.createRevert);
         return this.createGas;
@@ -611,7 +621,13 @@ describe("dispute lane: the ruling path", () => {
     await h.tickHome();
     const [operation] = await journal.listOperations({ kind: "dispute-creation" });
     expect(operation!.status).toBe("completed");
-    expect(await h.row(1n)).toMatchObject({ stage: "received", openOperationId: operation!.id, gas: {} });
+    expect(await h.row(1n)).toMatchObject({ stage: "received", openOperationId: operation!.id });
+    // Nothing was booked before the crashed row write.
+    expect((await h.row(1n)).gas).toEqual({
+      create: { gasUsed: 0n, spentWei: 0n },
+      execute: { gasUsed: 0n, spentWei: 0n },
+      failure: { gasUsed: 0n, spentWei: 0n },
+    });
     await h.tickHome();
     const row = await h.row(1n);
     expect(row).toMatchObject({ stage: "created", openOperationId: null });
@@ -853,6 +869,77 @@ describe("dispute lane: the ruling path", () => {
     expect(row).toMatchObject({ hash: other.hash, message: null, homeCreated: false, stage: "awaiting-delivery" });
     expect(row.gas.create).toEqual({ gasUsed: 0n, spentWei: 0n });
     expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+  });
+
+  it("warns once when the dispute of a create in attention moves, and resets the row once it is closed", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tickForeign();
+    h.world.outcome = (_, options) => ({
+      status: "replaced",
+      hash: fakeHash(options.idempotencyKey),
+      replacedByHash: null,
+    });
+    await h.tickHome();
+    h.world.outcome = null;
+    const [operation] = await h.ports.journal.listOperations({ kind: "dispute-creation" });
+    expect(operation!.status).toBe("attention");
+    const kept = await h.row(1n);
+    const other = remine(h);
+    for (let i = 0; i < 3; i++) {
+      await h.tick();
+      h.ports.clock.advance(60_000);
+    }
+    // Kept as it is while the operation is linked, with one warning naming the move.
+    expect(await h.row(1n)).toMatchObject({ hash: kept.hash, openOperationId: operation!.id, lastClass: "reorged" });
+    const moved = h.ports.notifier.sent.filter((sent) => sent.title.includes("changed while its operation"));
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({
+      severity: "warning",
+      operationId: operation!.id,
+      dedupKey: `dispute:${PAIR}:1:moved:${other.hash}`,
+    });
+    expect(moved[0]!.body).toContain(other.hash);
+    // close-operation: the row starts over on the new dispute, with the 'changed' warning.
+    await h.ports.journal.updateOperation(operation!.id, { status: "failed", lastError: "closed by the operator" });
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    h.ports.clock.advance(60_000);
+    await h.tickHome();
+    expect(await h.row(1n)).toMatchObject({ hash: other.hash, openOperationId: null, homeCreated: false });
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1); // the replaced one only
+    expect(h.ports.notifier.sent.map((sent) => sent.title)).toEqual([
+      expect.stringContaining("needs attention"),
+      expect.stringContaining("changed while its operation needs attention"),
+      expect.stringContaining("changed: the row starts over"),
+    ]);
+  });
+
+  it("warns once when the dispute of an executeRuling in attention moves, keeping the row as it is", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tick();
+    h.foreign.receive(1n, { ruling: 1n });
+    h.world.outcome = (_, options) => ({
+      status: "replaced",
+      hash: fakeHash(options.idempotencyKey),
+      replacedByHash: null,
+    });
+    await h.tickForeign();
+    h.world.outcome = null;
+    const [operation] = await h.ports.journal.listOperations({ kind: "ruling-execution" });
+    expect(operation!.status).toBe("attention");
+    const kept = await h.row(1n);
+    const other = remine(h);
+    for (let i = 0; i < 3; i++) {
+      await h.tickForeign();
+      h.ports.clock.advance(60_000);
+    }
+    expect(await h.row(1n)).toMatchObject({ hash: kept.hash, openOperationId: operation!.id, lastClass: "reorged" });
+    expect(h.ports.notifier.sent.map((sent) => sent.dedupKey)).toEqual([
+      `dispute:${PAIR}:1:attention:${operation!.id}`,
+      `dispute:${PAIR}:1:moved:${other.hash}`,
+    ]);
   });
 
   it("never creates a received dispute whose foreign ID now holds another one: the row starts over", async () => {
@@ -1446,6 +1533,35 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
     expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreationFailed: false });
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+  });
+
+  it("fails an unfunded dispute whose court refuses arbitrationCost, read before the balance check", async () => {
+    const h = setup();
+    h.world.homeBalance = 0n;
+    h.world.costRevert = errorString("court not supported");
+    h.dispute();
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "court-reverted" });
+    expect((await h.summary()).waitingFunds).toMatchObject({ count: 0, demandWei: 0n });
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
+    expect(callsTo(h, "createReceivedDispute")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", homeCreationFailed: true });
+  });
+
+  it("waits for funds when the court would refuse only in createDispute, after the balance check (D-B)", async () => {
+    const h = setup();
+    h.world.homeBalance = 0n;
+    h.world.createRevert = errorString("court says no");
+    h.dispute();
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
+    h.ports.clock.advance(PAST_DEADLINE_MS);
+    await h.tickHome();
+    expect(callsTo(h, "sendCreationFailure")).toEqual([]);
+    expect(await h.row(1n)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
+    expect((await h.summary()).waitingFunds).toMatchObject({ count: 1 });
   });
 
   it("creates a dispute past its deadline when its final attempt passes, never failing it (D-A)", async () => {
@@ -2333,6 +2449,42 @@ describe("dispute lane: executeRuling", () => {
     await h.tickForeign();
     expect((await h.row(1n)).stage).toBe("done");
     expect(h.ports.notifier.sent).toHaveLength(1);
+  });
+
+  it("never retries a given-up execution, even once the arbitrable would accept it (A6, D-D)", async () => {
+    const recheckMs = 6 * 3_600_000;
+    const h = setup({ executeRuling: { maxAttempts: 3, recheckMs } });
+    await ruled(h);
+    h.world.executeRevert = errorString("lightbulb broken");
+    for (let i = 0; i < 6; i++) {
+      await h.tickForeign();
+      h.ports.clock.advance(3_600_000);
+    }
+    expect(await h.row(1n)).toMatchObject({ stage: "parked", attempts: { execute: 3 } });
+    // Every executeRuling simulation, the lane's pre-simulation and the executor's own.
+    let simulations = 0;
+    const simulate = h.world.simulate.bind(h.world);
+    h.world.simulate = (request) => {
+      if (request.to.toLowerCase() === h.foreign.address.toLowerCase()) simulations += 1;
+      return simulate(request);
+    };
+    // The arbitrable accepts again: the slow re-checks read `executed` only, and send nothing.
+    h.world.executeRevert = null;
+    for (let i = 0; i < 3; i++) {
+      h.ports.clock.advance(recheckMs);
+      await h.tickForeign();
+    }
+    expect(callsTo(h, "executeRuling")).toEqual([]);
+    expect(simulations).toBe(0);
+    expect(await h.row(1n)).toMatchObject({ stage: "parked", attempts: { execute: 3 } });
+    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(h.ports.notifier.sent).toHaveLength(1);
+    // Executed by someone else: done at the next re-check.
+    h.foreign.execute(1n);
+    h.ports.clock.advance(recheckMs);
+    await h.tickForeign();
+    expect((await h.row(1n)).stage).toBe("done");
+    expect(callsTo(h, "executeRuling")).toEqual([]);
   });
 
   it("bounds the rechecks of a simulation the state contradicts, then backs off with one warning", async () => {

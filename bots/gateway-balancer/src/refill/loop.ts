@@ -43,9 +43,10 @@ import { RefundHoldBack, type AssetRefunds, type RefundHold } from "./refunds";
  * balances (`RefundHoldBack`), planning sweeps the arbitration balance (never above the reserve's juror fees at that
  * block) less the held refunds, its claim step claims no more, and a withdrawal not yet submitted under its key is
  * checked against the same tick's hold-back (an item that now exceeds it is skipped, its claim released). When the
- * reserve cannot be read, planning sweeps nothing and the claim step waits, while open operations' withdrawals,
- * transfers and deposits go on. The trigger is the low-water mark or the HomeGateway's demand
- * (`waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation) when that is higher.
+ * reserve cannot be read, planning sweeps nothing, and the claim step and a withdrawal not yet submitted wait, while
+ * open operations' submitted withdrawals, transfers and deposits go on. The trigger is the low-water mark or the
+ * HomeGateway's demand (`waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation) when that is
+ * higher.
  */
 
 interface RefillPayload {
@@ -166,7 +167,8 @@ export class RefillLoop implements Loop {
     const now = this.ports.clock.now();
     const availableNative = await this.deps.home.availableNative();
     const balances = await this.deps.treasury.balances();
-    // Never throws: a reserve that cannot be read blocks planning and the claim step only (R9).
+    // Never throws: a reserve that cannot be read blocks planning, the claim step and a withdrawal not yet submitted
+    // under its key only (R9); submitted withdrawals, transfers and deposits go on.
     const hold = await this.refunds.read(balances, now);
     const demandWei = await this.demandWei();
     await this.observe(availableNative, balances, hold, demandWei, now);
@@ -660,27 +662,30 @@ export class RefillLoop implements Loop {
 
   /**
    * Before a withdrawal is first submitted under its key (a retry after `aborted:`, a resume after a crash, or right
-   * after the claim): the amount above what this tick's hold-back leaves, less the open claims of other operations;
-   * 0 when it fits. Null when nothing is checked: the reserve could not be read this tick (R9 fails closed only at
-   * planning and the claim step, so the withdrawal of a claim already made goes on), or a record exists under the key
-   * (it may be signed or in flight: its outcome is resolved as before, never second-guessed).
+   * after the claim), it is checked as its claim was, against this tick's hold-back (R9, D-E):
+   * - `go` when a record exists under the key (it may be signed or in flight: its outcome is resolved as before, never
+   *   second-guessed), or when the amount fits what the hold-back leaves less the open claims of other operations;
+   * - `wait` when the reserve could not be read this tick, or gave no reading for the asset: nothing is signed, the
+   *   claim and the key stay, and the next usable reading checks it. Its amount was sized against an earlier tick's
+   *   hold-back, so sending it unchecked could take a refund owed since (a withdrawal never signed is not in flight);
+   * - `excess` with the amount above what the hold-back leaves.
    */
-  private async excessOverHoldBack(
+  private async holdBackCheck(
     op: Operation,
     item: SweepItem,
     key: string,
     balances: ForeignGatewayBalance[],
     hold: RefundHold
-  ): Promise<bigint | null> {
-    if (hold.kind !== "ok") return null;
+  ): Promise<{ kind: "go" } | { kind: "wait"; reason: string } | { kind: "excess"; amount: bigint }> {
+    if (await this.journal.getTransaction(key)) return { kind: "go" };
+    if (hold.kind === "blocked") return { kind: "wait", reason: hold.reason };
     const refunds = hold.assets.get(item.claimKey);
-    if (!refunds) return null;
-    if (await this.journal.getTransaction(key)) return null;
+    if (!refunds) return { kind: "wait", reason: "no refund reading" };
     const others = (await this.journal.ledger.openClaims(item.claimKey))
       .filter((claim) => claim.operationId !== op.id)
       .reduce((sum, claim) => sum + claim.amount, 0n);
     const fits = this.claimableOf(item, balances, refunds) - others;
-    return item.amount > fits ? item.amount - (fits > 0n ? fits : 0n) : 0n;
+    return item.amount > fits ? { kind: "excess", amount: item.amount - (fits > 0n ? fits : 0n) } : { kind: "go" };
   }
 
   private async withdraw(
@@ -693,13 +698,17 @@ export class RefillLoop implements Loop {
   ): Promise<StepResult> {
     const ledger = this.journal.ledger;
     const key = this.key(op, `withdraw-${state.index}`, state.attempt);
-    const excess = await this.excessOverHoldBack(op, item, key, balances, hold);
-    if (excess !== null && excess > 0n) {
+    const check = await this.holdBackCheck(op, item, key, balances, hold);
+    if (check.kind === "wait") {
+      return { kind: "wait", summary: `withdrawal of ${item.asset.symbol} waits: ${check.reason}` };
+    }
+    if (check.kind === "excess") {
       // A refund became owed since the claim (e.g. while an aborted withdrawal waited): nothing is signed under this
       // key, so the claim is released and the item skipped; the next plan sweeps what the hold-back leaves.
       if (state.claimId) await ledger.releaseClaim(state.claimId);
       state.skipped.push(
-        `${item.asset.symbol}: ${item.amount} exceeds by ${excess} what the refunds held back now leave; claim released`
+        `${item.asset.symbol}: ${item.amount} exceeds by ${check.amount} what the refunds held back now leave; ` +
+          "claim released"
       );
       this.nextItem(state);
       await this.save(op, "claim", state);

@@ -159,7 +159,7 @@ export class RefundHoldBack {
         reading = await this.deps.reserve.owed(this.pairId, balance.asset, balance.atBlock);
       } catch (error) {
         readError = message(error);
-        this.deps.ports.logger.warn("refund reserve read failed; the sweep and any open claim step are held", {
+        this.deps.ports.logger.warn("refund reserve read failed; the sweep, claims and unsent withdrawals are held", {
           pairId: this.pairId,
           asset: balance.asset.symbol,
           atBlock: balance.atBlock,
@@ -363,8 +363,8 @@ export class RefundHoldBack {
       title: `Refill ${this.pairId} holds its sweep: ${title}`,
       body:
         `${block.reason}. The refund reserve cannot count the refunds the ForeignGateway owes, so the refill sweeps ` +
-        "nothing for this pair while it lasts, and an open refill operation's claim step waits; the withdrawals of " +
-        "claims already made, the transfers and the deposits go on.",
+        "nothing for this pair while it lasts, and an open refill operation's claim step waits, as does its " +
+        "withdrawal while nothing is submitted for it; submitted withdrawals, the transfers and the deposits go on.",
       dedupKey: `refund:${this.pairId}:blocked:${block.code}`,
       action,
     });

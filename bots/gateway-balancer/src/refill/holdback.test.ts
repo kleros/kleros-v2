@@ -314,7 +314,7 @@ describe("refill: the withdrawal of a claim made on an earlier tick (R9)", () =>
     ]);
   });
 
-  it("lets the withdrawal of a claim already made go on while the reserve is blocked", async () => {
+  it("holds a withdrawal not yet submitted while the reserve is blocked, then sends it once it fits", async () => {
     const blocked = [
       new Error("rpc down"),
       { status: "index-behind" as const, atBlock: 990n, nextId: 1n, detail: "behind" },
@@ -330,7 +330,24 @@ describe("refill: the withdrawal of a claim made on an earlier tick (R9)", () =>
       const [op] = await env.ports.journal.listOperations({ kind: "refill", status: "open" });
       expect(op!.step).toBe("withdraw");
 
+      // Blocked: nothing is signed under the new attempt key; the claim and the step stay.
       env.reserve.set(PAIR, "ETH", reading);
+      const waiting = await env.loop.tick(ctx);
+      expect(waiting).toMatchObject({
+        status: "deferred",
+        summary: expect.stringContaining("withdrawal of ETH waits"),
+      });
+      expect(toForeignGateway(env.ports).map((s) => s.options.idempotencyKey)).toEqual([
+        `op:${op!.id}:step:withdraw-0`,
+      ]);
+      expect(await env.ports.journal.getOperation(op!.id)).toMatchObject({ status: "open", step: "withdraw" });
+      expect([...env.ports.journal.ledger.claims.values()].map((c) => [c.amount, c.state])).toEqual([
+        [ETH / 2n, "open"],
+      ]);
+      expect(env.treasury.withdrawals).toHaveLength(1); // the aborted attempt's transaction only
+
+      // A usable reading with nothing owed: the withdrawal fits and goes on.
+      env.reserve.clear(PAIR, "ETH");
       await env.loop.tick(ctx);
       expect(toForeignGateway(env.ports).map((s) => s.options.idempotencyKey)).toEqual([
         `op:${op!.id}:step:withdraw-0`,
@@ -341,6 +358,68 @@ describe("refill: the withdrawal of a claim made on an earlier tick (R9)", () =>
       expect([...env.ports.journal.ledger.claims.values()].map((c) => c.state)).toEqual(["settled"]);
       expect(env.home.deposits).toEqual([ETH / 2n]);
     }
+  });
+
+  it("never sweeps a refund owed since an aborted withdrawal while the reserve reads blocked (D-E)", async () => {
+    // Tick N claims 0.5 ETH with nothing owed; the withdrawal is aborted before signing.
+    const env = setup();
+    let aborts = 1;
+    env.ports.executor.script((r) => r.to === EXAMPLE_ADDRESSES.foreignGatewayEth && aborts-- > 0, {
+      status: "failed",
+      error: "aborted: shutdown",
+    });
+    await env.loop.tick(ctx);
+    const [op] = await env.ports.journal.listOperations({ kind: "refill", status: "open" });
+    expect(op!.step).toBe("withdraw");
+
+    // Meanwhile dispute 1's creation failure is received (0.2 ETH owed) and a new dispute is not indexed yet.
+    await row(env.ports, 1);
+    env.reserve.set(PAIR, "ETH", { status: "index-behind", atBlock: 990n, nextId: 2n, detail: "behind" });
+    await env.loop.tick(ctx);
+    expect(toForeignGateway(env.ports)).toHaveLength(1); // only the aborted attempt
+    expect(env.treasury.withdrawals.map((w) => w.amount)).toEqual([ETH / 2n]);
+
+    // The next usable reading shows the refund: the claim made before it is released, never withdrawn.
+    env.reserve.owe(PAIR, "ETH", [refund(1, ETH / 5n, "failure-received")]);
+    await env.loop.tick(ctx);
+    expect(toForeignGateway(env.ports)).toHaveLength(1);
+    expect(env.treasury.withdrawals.map((w) => w.amount)).toEqual([ETH / 2n]);
+    const after = await env.ports.journal.getOperation(op!.id);
+    expect((after!.stepPayload as { skipped: string[] }).skipped).toEqual([
+      `ETH: ${ETH / 2n} exceeds by ${ETH / 5n} what the refunds held back now leave; claim released`,
+    ]);
+    expect([...env.ports.journal.ledger.claims.values()].map((c) => c.state)).toEqual(["released"]);
+
+    // The next operation sweeps what the hold-back leaves.
+    expect((await env.loop.tick(ctx)).status).toBe("acted");
+    expect(env.treasury.withdrawals.map((w) => w.amount)).toEqual([ETH / 2n, ETH / 2n - ETH / 5n]);
+    expect(toForeignGateway(env.ports)).toHaveLength(2);
+  });
+
+  it("resolves a withdrawal already submitted under its key while the reserve is blocked", async () => {
+    const env = setup();
+    env.ports.executor.script((r) => r.to === EXAMPLE_ADDRESSES.foreignGatewayEth, {
+      status: "pending",
+      hash: fakeHash("w"),
+    });
+    expect((await env.loop.tick(ctx)).status).toBe("deferred");
+    const [op] = await env.ports.journal.listOperations({ kind: "refill", status: "open" });
+    expect(op!.step).toBe("withdraw");
+
+    env.reserve.set(PAIR, "ETH", { status: "index-behind", atBlock: 990n, nextId: 1n, detail: "behind" });
+    env.ports.executor.settle(`op:${op!.id}:step:withdraw-0`, {
+      status: "confirmed",
+      hash: fakeHash("w"),
+      blockNumber: 1n,
+      gasUsed: 1n,
+    });
+    await env.loop.tick(ctx);
+    expect(toForeignGateway(env.ports)).toHaveLength(1);
+    expect(await env.ports.journal.getOperation(op!.id)).toMatchObject({ status: "completed" });
+    expect([...env.ports.journal.ledger.claims.values()].map((c) => [c.state, c.actualAmount])).toEqual([
+      ["settled", ETH / 2n],
+    ]);
+    expect(env.home.deposits).toEqual([ETH / 2n]);
   });
 });
 

@@ -35,9 +35,16 @@ const executeRulingSchema = z
   .object({
     /** Reverting attempts before the lane gives a ruling execution up with one warning (R8). */
     maxAttempts: positiveInt.default(5),
-    /** `"any"` arbitrable of the pair, or only these (D-D: off by default). */
+    /**
+     * `"any"` arbitrable of the pair, or only these (D-D: off by default). It covers every `executeRuling`, a received
+     * creation failure's included; a row off the list stays `ruled` (`not-allowlisted`) with no notification.
+     */
     arbitrables: z.union([z.literal("any"), z.array(address).min(1)]).default("any"),
-    /** How often a given-up execution is re-checked for `executed` (someone else may execute it). */
+    /**
+     * How often a given-up execution (re-checked for `executed`: someone else may execute it), a parked or refund-owed
+     * row (creation failures parked by guard b included), or a ruled row of an arbitrable off `arbitrables` is read
+     * again.
+     */
     recheckMs: positiveMs.default(21_600_000),
   })
   .strict()
@@ -64,7 +71,10 @@ const backoffSchema = z
     /** The wait after the first reverting attempt; doubles per attempt up to `maxMs`. */
     initialMs: positiveMs.default(60_000),
     maxMs: positiveMs.default(3_600_000),
-    /** Reverting `createReceivedDispute` attempts of one dispute before one warning. */
+    /**
+     * Reverting `createReceivedDispute` or `sendCreationFailure` attempts of one dispute before one warning (never for
+     * `executeRuling`, which `executeRuling.maxAttempts` bounds).
+     */
     warnAfterAttempts: positiveInt.default(3),
   })
   .strict()
