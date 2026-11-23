@@ -16,6 +16,7 @@ WORKDIR /app
 
 # The manifests of every workspace, so the lockfile resolves, then the bot's dependencies only. Lifecycle scripts
 # are off: the root postinstall is a developer hook and the bot has no native dependency (node:sqlite is built in).
+# The Yarn release is the one .yarnrc.yml's yarnPath names, so the image follows the repository's pinned Yarn.
 COPY package.json yarn.lock .yarnrc.yml ./
 COPY .yarn/releases ./.yarn/releases
 COPY .yarn/plugins ./.yarn/plugins
@@ -29,7 +30,7 @@ COPY subgraph/package.json ./subgraph/
 COPY tsconfig ./tsconfig
 COPY web/package.json ./web/
 COPY web-devtools/package.json ./web-devtools/
-RUN node .yarn/releases/yarn-4.10.3.cjs workspaces focus @kleros/gateway-balancer-bot \
+RUN node "$(sed -n "s/^yarnPath: *//p" .yarnrc.yml)" workspaces focus @kleros/gateway-balancer-bot \
     && rm -rf .yarn/cache \
     && test -f node_modules/tsx/dist/cli.mjs
 
