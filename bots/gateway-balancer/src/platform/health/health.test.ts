@@ -38,6 +38,7 @@ beforeAll(async () => {
     ["gas:42161", { reserveWei: 10n ** 17n, low: false }],
     ["ledger:42161:native", { ledgerEoa: 1n, onChain: 2n, state: "ok" }],
     ["suspended:refill:arc-arbitrum", { reason: `limit hit talking to ${RPC}` }],
+    ["dispute:arc-arbitrum", { stages: { received: 1 }, waitingFunds: { count: 1, demandWei: 5n * 10n ** 17n } }],
     ["misc", "unrelated"],
   ];
   for (const [key, value] of observations) await journal.recordObservation(key, value as never, NOW);

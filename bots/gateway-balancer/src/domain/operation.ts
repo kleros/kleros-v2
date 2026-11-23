@@ -2,7 +2,15 @@ import type { AccountingScope } from "./accounting";
 import type { JsonValue } from "./json";
 import type { OperationId, PairId, RouteId } from "./types";
 
-export type OperationKind = "refill" | "reporter-funding" | "rate-update" | "transfer";
+export type OperationKind =
+  | "refill"
+  | "reporter-funding"
+  | "rate-update"
+  | "transfer"
+  /** The dispute lane: one operation per attempt of `createReceivedDispute`, `executeRuling`, `sendCreationFailure`. */
+  | "dispute-creation"
+  | "ruling-execution"
+  | "creation-failure";
 
 export type OperationStatus =
   | "open"

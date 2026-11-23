@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { disputeConfigSchema } from "../dispute/config";
 import { lifiConfigSchema } from "../lifi/config";
 import { platformConfigSchema } from "../platform/config";
 import { ratesConfigSchema } from "../rates/config";
@@ -8,7 +9,8 @@ import type { Address } from "../domain";
 
 /**
  * The non-secret configuration file. The topology (chains, pairs, routes, assets) is shared and frozen;
- * each lane owns the schema of its own section (`platform`, `refill`, `lifi`, `reporter`, `rates`).
+ * each lane owns the schema of its own section (`platform`, `refill`, `lifi`, `reporter`, `rates`,
+ * `dispute`).
  * Secrets (the EOA key, RPC URLs with keys, webhook URLs) come from the environment, never from this file.
  */
 
@@ -76,6 +78,7 @@ export const appConfigSchema = z.object({
   lifi: lifiConfigSchema,
   reporter: reporterConfigSchema,
   rates: ratesConfigSchema,
+  dispute: disputeConfigSchema,
 });
 
 export type ChainConfig = z.infer<typeof chainConfigSchema>;

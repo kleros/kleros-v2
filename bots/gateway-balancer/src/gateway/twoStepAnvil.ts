@@ -9,8 +9,10 @@
  *   their own chain IDs, or the same one, as in 03.
  * - Each oracle has a ReporterMock on each leg, whose dispatcher is that leg's gateway, writing into an AdapterMock
  *   on its own leg: what a bridge would carry.
- * - The relayer EOA is each gateway's `yaru`: `deliverHome` and `deliverForeign` call `onMessage` with the message a
- *   Yaho dispatched, exactly as Yaru passes it on (D-C: Yaru is not the bot's job, so its Hashi check is left out).
+ * - By default the relayer EOA is each gateway's `yaru`: `deliverHome` and `deliverForeign` call `onMessage` with the
+ *   message a Yaho dispatched, exactly as Yaru passes it on (D-C: Yaru is not the bot's job, so its Hashi check is left
+ *   out). With `yaru: "mock"` (one Anvil only, as in 03) each gateway's `yaru` is a YaruMock over one Hashi, and the
+ *   relayer EOA delivers through `YaruMock.executeMessages`, which checks the message against the adapters.
  */
 import {
   createPublicClient,
@@ -62,6 +64,12 @@ export interface TwoStepOptions {
   /** What the HomeGateway is funded with; 0 leaves `createReceivedDispute` at `InsufficientFunds`. */
   homeFunding?: bigint;
   templateUri?: string;
+  /**
+   * Who delivers: "relayer" (default) makes the relayer EOA each gateway's `yaru`; "mock" deploys a Hashi and a
+   * YaruMock per leg, as contracts/deploy/03-veashi-mock.ts does. "mock" needs both legs on one Anvil: Yaru reads the
+   * adapters, which the reporters write on their own chain.
+   */
+  yaru?: "relayer" | "mock";
 }
 
 export interface TwoStepAccounts {
@@ -87,6 +95,9 @@ export interface TwoStepContracts {
   homeYaho: Address;
   foreignReporters: Address[];
   homeReporters: Address[];
+  /** Each gateway's `yaru`: the relayer EOA, or a YaruMock (`yaru: "mock"`). */
+  homeYaru: Address;
+  foreignYaru: Address;
 }
 
 const testAbi = (name: Parameters<typeof testContract>[0]) => testContract(name).abi;
@@ -213,6 +224,11 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
   const yahoMock = testContract("YahoMock");
   const reporterMock = testContract("ReporterMock");
   const adapterMock = testContract("AdapterMock");
+  const yaruMock = testContract("YaruMock");
+  const mockYaru = options.yaru === "mock";
+  if (mockYaru && foreign.anvil.url !== home.anvil.url) {
+    throw new Error('yaru: "mock" needs both legs on one Anvil: Yaru checks the adapters on its own chain');
+  }
 
   // Messaging: each leg's Yaho, and per oracle a reporter writing into an adapter on its own leg.
   const homeYaho = await deploy(home, governor, yahoMock.abi, yahoMock.bytecode);
@@ -228,6 +244,24 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
     const foreignReporter = await deploy(foreign, governor, reporterMock.abi, reporterMock.bytecode, [foreignYaho]);
     foreignReporters.push(foreignReporter);
     disputeAdapters.push(await deploy(foreign, governor, adapterMock.abi, adapterMock.bytecode, [foreignReporter]));
+  }
+
+  // Each leg's Yaru executes the other leg's Yaho messages (03): a YaruMock over one Hashi, or the relayer EOA.
+  let homeYaru: Address = relayer;
+  let foreignYaru: Address = relayer;
+  if (mockYaru) {
+    const hashiContract = testContract("Hashi");
+    const hashi = await deploy(home, governor, hashiContract.abi, hashiContract.bytecode);
+    homeYaru = await deploy(home, governor, yaruMock.abi, yaruMock.bytecode, [
+      hashi,
+      foreignYaho,
+      BigInt(foreign.chainId),
+    ]);
+    foreignYaru = await deploy(foreign, governor, yaruMock.abi, yaruMock.bytecode, [
+      hashi,
+      homeYaho,
+      BigInt(home.chainId),
+    ]);
   }
 
   // The court: KlerosCoreRuler behind a proxy, general court at `feeForJuror`.
@@ -258,7 +292,7 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
         BigInt(foreign.chainId),
         ZERO_ADDRESS, // set below, once the ForeignGateway exists
         homeYaho,
-        relayer,
+        homeYaru,
         homeReporters.map((reporter, i) => ({
           outboundReporter: reporter,
           outboundAdapter: rulingAdapters[i]!,
@@ -282,7 +316,7 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
         BigInt(home.chainId),
         homeGateway,
         foreignYaho,
-        relayer,
+        foreignYaru,
         10n ** 18n,
         foreignReporters.map((reporter, i) => ({
           outboundReporter: reporter,
@@ -328,6 +362,8 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
     homeYaho,
     foreignReporters,
     homeReporters,
+    homeYaru,
+    foreignYaru,
   };
 
   const arbitrationCost = () =>
@@ -342,6 +378,13 @@ export async function deployTwoStep(foreign: Leg, home: Leg, options: TwoStepOpt
   ) => {
     const receipts: TransactionReceipt[] = [];
     for (const message of messages) {
+      if (mockYaru) {
+        // As a relayer: Yaru recomputes the message ID, checks the adapters against Hashi, then calls onMessage.
+        const yaru = gateway === homeGateway ? homeYaru : foreignYaru;
+        const { messageId: _, ...yaruMessage } = message;
+        receipts.push(await call(leg, relayer, yaru, yaruMock.abi, "executeMessages", [[yaruMessage]]));
+        continue;
+      }
       receipts.push(
         await call(leg, relayer, gateway, abi, "onMessage", [
           message.messageId,

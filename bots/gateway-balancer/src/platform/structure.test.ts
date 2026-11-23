@@ -51,6 +51,22 @@ const FORBIDDEN_FUNCTIONS = [
   "upgradeToAndCall(address,bytes)",
   "changeGuardian(address)",
   "executeGovernorProposal(address,uint256,bytes)",
+  // The two-step gateways' governor-only setters (SPEC R12). Not the HomeGateway's `withdraw(address,uint256)`: names
+  // are matched, and the refill unwraps WETH with `withdraw(uint256)`. Nor the keeper-callable rate setters.
+  "changeArbitrator(address)",
+  "changeForeignGateway(address)",
+  "changeHomeGateway(address)",
+  "changeKeeper(address)",
+  "changeKeeperGuardrails(uint256,uint256)",
+  "changeYaho(address)",
+  "changeYaru(address)",
+  "addOracle(address,address,address)",
+  "setOracleEnabled(uint256,bool)",
+  "setOracleReporter(uint256,address)",
+  "setDefaultOracles(uint256[],uint256)",
+  "changeAcceptedFeeTokens(address,bool)",
+  "changeMinThreshold(uint256)",
+  "changeCreationTimeout(uint256)",
 ];
 const FORBIDDEN_NAMES = new Set(FORBIDDEN_FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
 const FORBIDDEN_SELECTORS = FORBIDDEN_FUNCTIONS.map((signature) => toFunctionSelector(`function ${signature}`));

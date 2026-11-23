@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createGatewayAdapters } from "./gateway";
+import { createDisputeLoops } from "./dispute";
+import { classify, type ClassifyStates } from "./dispute/classify";
+import { createDisputeGateways, createGatewayAdapters } from "./gateway";
 import { ABORTED } from "./platform/executor/executor";
 import { createRatesLoops, createPriceOracle } from "./rates";
 import { ABORTED_PREFIX } from "./rates/loop";
@@ -7,7 +9,7 @@ import { createRefillLoops } from "./refill";
 import { isAborted as refillIsAborted } from "./refill/loop";
 import { createReporterLoops } from "./reporter";
 import { isAborted as reporterIsAborted } from "./reporter/loop";
-import { FakePriceOracle, FakeRouteProvider, FakeTransfers, makeFakePorts } from "./testing";
+import { exampleConfig, FakePriceOracle, FakeRouteProvider, FakeTransfers, makeFakePorts } from "./testing";
 
 /**
  * The composition root's contract: every lane factory returns loops with unique ids over the example
@@ -15,7 +17,11 @@ import { FakePriceOracle, FakeRouteProvider, FakeTransfers, makeFakePorts } from
  */
 describe("wiring", () => {
   it("builds loops with unique ids from every lane factory", () => {
-    const ports = makeFakePorts();
+    // Both pairs' dispute lanes on, so the dispute factory's loops are counted too (off by default: none).
+    const dispute = {
+      pairs: { "usdc-home": { enabled: true, homeStartBlock: 0 }, "eth-home": { enabled: true, homeStartBlock: 0 } },
+    };
+    const ports = makeFakePorts(exampleConfig({ dispute }));
     const priceOracle = new FakePriceOracle();
     const routeProvider = new FakeRouteProvider();
     const transfers = new FakeTransfers();
@@ -24,10 +30,17 @@ describe("wiring", () => {
       ...createRefillLoops(ports, { gateways, transfers, priceOracle }),
       ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
       ...createRatesLoops(ports, { priceOracle }),
+      ...createDisputeLoops(ports, { gateways: createDisputeGateways(ports) }),
     ];
     const ids = loops.map((loop) => loop.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ids) expect(id).toMatch(/^(refill|reporter|rate):/);
+    for (const id of ids) expect(id).toMatch(/^(refill|reporter|rate|dispute):/);
+    expect(ids.filter((id) => id.startsWith("dispute:"))).toHaveLength(4);
+  });
+
+  it("builds no dispute loop for a pair that is not enabled", () => {
+    const ports = makeFakePorts();
+    expect(createDisputeLoops(ports, { gateways: createDisputeGateways(ports) })).toEqual([]);
   });
 
   it("exposes a price oracle that answers for every base symbol", async () => {
@@ -67,6 +80,33 @@ describe("the aborted: contract between the executor and the loops", () => {
       expect(rejection.startsWith(ABORTED_PREFIX)).toBe(false);
       expect(refillIsAborted(rejection)).toBe(false);
       expect(reporterIsAborted(rejection)).toBe(false);
+    }
+  });
+
+  it("the dispute lane's classifier reads each form as a refusal to retry, and a rejection as no refusal", () => {
+    // A dispute received, not created, ruled and not executed: nothing in the state decides the outcome.
+    const states: Pick<ClassifyStates, "create" | "execute"> = {
+      create: {
+        home: { receivedAt: 1_700_000_000n, created: false, creationFailed: false },
+        messageVerified: true,
+        pastDeadline: true,
+      },
+      execute: { foreign: { ruled: true, executed: false } },
+    };
+    const failed = (error: string) => ({ kind: "submitted" as const, outcome: { status: "failed" as const, error } });
+    for (const call of ["create", "execute"] as const) {
+      for (const form of executorForms) {
+        expect(classify(call, failed(form), states[call])).toMatchObject({
+          class: "aborted",
+          action: "retry",
+          qualifiesForFailure: false,
+        });
+      }
+      for (const rejection of rejections) {
+        expect(["aborted", "gas-reserve", "gas-cap"]).not.toContain(
+          classify(call, failed(rejection), states[call]).class
+        );
+      }
     }
   });
 });

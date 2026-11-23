@@ -15,6 +15,8 @@ export const OBSERVATION_GROUPS = [
   "gas",
   "ledger",
   "suspended",
+  /** The dispute lane: `dispute:<pair>` (stages, waiting for funds, parked) and `dispute:<pair>:home` (its memory). */
+  "dispute",
 ] as const;
 
 const NON_FINAL: TxStatus[] = ["prepared", "signed", "broadcast", "unknown"];

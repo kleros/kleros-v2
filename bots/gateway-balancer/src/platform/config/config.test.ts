@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { zeroAddress } from "viem";
 import type { Loop } from "../../domain";
-import { createGatewayAdapters } from "../../gateway";
+import { createDisputeLoops } from "../../dispute";
+import { createDisputeGateways, createGatewayAdapters } from "../../gateway";
 import { createRouteProvider, createTransfers } from "../../lifi";
 import type { PriceOracle, RouteProvider, Transfers } from "../../ports";
 import { createRatesLoops, createPriceOracle } from "../../rates";
@@ -314,6 +315,7 @@ describe("status without secrets", () => {
       ...createRefillLoops(ports, { gateways, transfers, priceOracle: priceOracle as PriceOracle }),
       ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
       ...createRatesLoops(ports, { priceOracle }),
+      ...createDisputeLoops(ports, { gateways: createDisputeGateways(ports) }),
     ];
     expect(Array.isArray(loops)).toBe(true);
 

@@ -1,5 +1,6 @@
 import type { Loop } from "../domain";
 import type { CorePorts } from "./core";
+import type { DisputeGateways } from "./disputes";
 import type { GatewayAdapters } from "./gateway";
 import type { PriceOracle } from "./prices";
 import type { RouteProvider } from "./routing";
@@ -34,3 +35,4 @@ export type CreateReporterLoops = (
   deps: { gateways: GatewayAdapters; transfers: Transfers; routeProvider: RouteProvider }
 ) => Loop[];
 export type CreateRatesLoops = (ports: CorePorts, deps: { priceOracle: PriceOracle }) => Loop[];
+export type CreateDisputeLoops = (ports: CorePorts, deps: { gateways: DisputeGateways }) => Loop[];

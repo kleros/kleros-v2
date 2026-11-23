@@ -3,7 +3,8 @@
  * contract between lanes. Commands: `start` (run every loop), `status` (print health from the journal),
  * `reconcile` (startup reconciliation only, then exit).
  */
-import { createGatewayAdapters } from "./gateway";
+import { createDisputeLoops } from "./dispute";
+import { createDisputeGateways, createGatewayAdapters } from "./gateway";
 import { createRouteProvider, createTransfers } from "./lifi";
 import { createPlatform } from "./platform";
 import { createRatesLoops, createPriceOracle } from "./rates";
@@ -18,10 +19,12 @@ async function main(): Promise<number> {
   const gateways = createGatewayAdapters(ports);
   const routeProvider = createRouteProvider(ports, { priceOracle });
   const transfers = createTransfers(ports, { routeProvider, priceOracle });
+  const disputeGateways = createDisputeGateways(ports);
   const loops = [
     ...createRefillLoops(ports, { gateways, transfers, priceOracle }),
     ...createReporterLoops(ports, { gateways, transfers, routeProvider }),
     ...createRatesLoops(ports, { priceOracle }),
+    ...createDisputeLoops(ports, { gateways: disputeGateways }),
   ];
   return platform.run(loops, argv);
 }

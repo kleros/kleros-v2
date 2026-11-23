@@ -40,5 +40,6 @@
   "refill": { "depositMethod": "nativeTransfer" },
   "lifi": {},
   "reporter": {},
-  "rates": {}
+  "rates": {},
+  "dispute": { "pairs": { "arc-arbitrum": { "enabled": false }, "base-arbitrum": { "enabled": false } } }
 }
