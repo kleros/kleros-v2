@@ -1,7 +1,10 @@
 import { keccak256, type LocalAccount } from "viem";
 import type { Address, ChainId, Hex, TxRequest } from "../../domain";
 import {
+  ABORTED,
   DuplicateTransaction,
+  GAS_CAP,
+  GAS_RESERVE,
   type Clock,
   type Journal,
   type Logger,
@@ -74,13 +77,20 @@ type Inspection =
   | { kind: "final"; outcome: SubmitOutcome }
   | { kind: "pending"; outcome: SubmitOutcome; rebroadcast: boolean; transportError: string | null };
 
-const GAS_RESERVE = "gas-reserve:";
-/** The fixed prefix of a failure before signing caused by shutdown or an expired wait budget (decisions [L57]). */
-export const ABORTED = "aborted:";
+/**
+ * The fixed prefixes of the executor's refusals before signing, defined in the port (`ports/executor.ts`) for the
+ * loops: `ABORTED` for shutdown, an expired wait budget, a crash before signing or an RPC failure that is not a
+ * revert (decisions [L57], [L65]), `GAS_RESERVE`, `GAS_CAP`. The other failures before signing keep a plain form (see
+ * the port's `SubmitOutcome` "failed").
+ */
+export { ABORTED, GAS_CAP, GAS_RESERVE };
 const REPLAY = "replay:";
 
 /** The operator gas reserve cannot pay for a request: refused before signing. */
 class GasReserveRefusal extends Error {}
+
+/** The gas limit the request would be signed with is above the submit's `maxGas`: refused before signing. */
+class GasCapRefusal extends Error {}
 
 /** Shutdown or the wait budget stopped a submit before it signed. */
 class AbortedBeforeSigning extends Error {}
@@ -256,6 +266,14 @@ export class PlatformExecutor implements TxExecutor {
     );
     if (record.status === "failed") {
       if (record.error?.startsWith(GAS_RESERVE)) await this.notifyGasReserve(chain, record);
+      // No notification for the gas cap: the loop that set `maxGas` decides how to report it.
+      if (record.error?.startsWith(GAS_CAP)) {
+        this.deps.logger.warn("refused over the submit's gas cap", {
+          key: options.idempotencyKey,
+          chainId: chain.chainId,
+          error: record.error,
+        });
+      }
       return { status: "failed", error: record.error ?? "failed" };
     }
     const remaining = Math.max(0, deadline - this.deps.clock.now().getTime());
@@ -326,9 +344,21 @@ export class PlatformExecutor implements TxExecutor {
     try {
       checkNotAborted();
       let gas = request.gas;
+      let estimate: bigint | null = null;
       if (gas === undefined) {
         await rpc.call(request, this.signer);
-        gas = withBuffer(await rpc.estimateGas(request, this.signer), this.deps.options.gasLimitBufferPercent);
+        estimate = await rpc.estimateGas(request, this.signer);
+        gas = withBuffer(estimate, this.deps.options.gasLimitBufferPercent);
+      }
+      // The hard cap, before any fee, reserve or nonce read: an over-cap request never raises a gas-reserve refusal.
+      if (options.maxGas !== undefined && gas > options.maxGas) {
+        const source =
+          estimate === null
+            ? "the request's own gas"
+            : `estimate ${estimate} plus ${this.deps.options.gasLimitBufferPercent}%`;
+        throw new GasCapRefusal(
+          `${GAS_CAP} the gas limit ${gas} (${source}) on ${chain.name} is above the submit's maxGas ${options.maxGas}`
+        );
       }
       const fees = await rpc.feeData(this.deps.options.baseFeeMultiplier);
       await this.checkGasReserve(request, chain, rpc, gas, fees);

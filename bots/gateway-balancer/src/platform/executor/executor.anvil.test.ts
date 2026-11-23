@@ -17,7 +17,7 @@ import { PlatformNotifier, type NotificationProvider } from "../notify/notifier"
 import { reconcile } from "../reconcile/reconcile";
 import { Redactor } from "../redact";
 import { ANVIL_ACCOUNTS, REVERTING_RUNTIME, REVERT_SELECTOR, startAnvil, type AnvilInstance } from "../testkit/anvil";
-import { PlatformExecutor, withBuffer, type ExecutorOptions } from "./executor";
+import { GAS_CAP, GAS_RESERVE, PlatformExecutor, withBuffer, type ExecutorOptions } from "./executor";
 import { ViemExecutorRpc } from "./rpc";
 
 const CHAIN_ID = 31337;
@@ -891,6 +891,79 @@ describe("PlatformExecutor gas limit and fees", () => {
     } finally {
       await legacy.stop();
     }
+  });
+});
+
+describe("PlatformExecutor gas cap (maxGas)", () => {
+  // A plain transfer estimates 21_000 on anvil; with the 20% buffer the executor signs a 25_200 gas limit.
+  const LIMIT = 25_200n;
+
+  it("signs a limit equal to maxGas; one above is refused gas-cap: before signing, and the key keeps it", async () => {
+    const h = harness({ options: { gasLimitBufferPercent: 20 } });
+    const start = await nonce("pending");
+    const atCap = key();
+    expect((await h.executor.submit(transfer(), { ...atCap, maxGas: LIMIT })).status).toBe("confirmed");
+    expect(parseTransaction((await h.journal.getTransaction(atCap.idempotencyKey))!.signedRaw!).gas).toBe(LIMIT);
+
+    const over = key();
+    const refused = await h.executor.submit(transfer(), { ...over, maxGas: LIMIT - 1n });
+    expect(refused).toEqual({
+      status: "failed",
+      error:
+        `${GAS_CAP} the gas limit ${LIMIT} (estimate 21000 plus 20%) on anvil is above the submit's maxGas ` +
+        `${LIMIT - 1n} revertData=none`,
+    });
+    expect(await h.journal.getTransaction(over.idempotencyKey)).toMatchObject({
+      status: "failed",
+      nonce: null,
+      hash: null,
+      signedRaw: null,
+    });
+    expect(await nonce("pending")).toBe(start + 1);
+    expect(h.notifier.sent).toEqual([]);
+
+    // The same key returns the stored refusal, also with a larger cap: nothing is signed.
+    expect(await h.executor.submit(transfer(), { ...over, maxGas: LIMIT })).toEqual(refused);
+    expect(await nonce("pending")).toBe(start + 1);
+
+    // A new attempt key signs at the nonce the refusal never took.
+    const retry = key();
+    expect((await h.executor.submit(transfer(), { ...retry, maxGas: LIMIT })).status).toBe("confirmed");
+    expect((await h.journal.getTransaction(retry.idempotencyKey))?.nonce).toBe(start + 1);
+  });
+
+  it("caps a request's own gas; a simulation revert keeps its revertData under any cap", async () => {
+    const h = harness();
+    const start = await nonce("pending");
+    const own = await h.executor.submit({ ...transfer(), gas: 30_000n }, { ...key(), maxGas: 29_999n });
+    expect(own.status === "failed" && own.error).toBe(
+      `${GAS_CAP} the gas limit 30000 (the request's own gas) on anvil is above the submit's maxGas 29999 ` +
+        "revertData=none"
+    );
+    const reverting = await h.executor.submit(
+      { chainId: CHAIN_ID, to: REVERTER, value: 0n, data: "0x12" },
+      { ...key(), maxGas: 1n }
+    );
+    expect(reverting.status).toBe("failed");
+    expect(reverting.status === "failed" && reverting.error).toMatch(new RegExp(`revertData=${REVERT_SELECTOR}$`));
+    expect(reverting.status === "failed" && reverting.error.startsWith(GAS_CAP)).toBe(false);
+    expect(await nonce("pending")).toBe(start);
+  });
+
+  it("refuses over the cap before the gas-reserve check: no gas-reserve refusal and no critical", async () => {
+    // An EOA holding exactly the value it sends: the reserve cannot pay any gas.
+    const eoa = privateKeyToAccount(generatePrivateKey());
+    const value = 10n ** 18n;
+    await anvil.rpc("anvil_setBalance", [eoa.address, `0x${value.toString(16)}`]);
+    const h = harness({ account: eoa });
+    const capped = await h.executor.submit(transfer(value), { ...key(), maxGas: LIMIT - 1n });
+    expect(capped.status === "failed" && capped.error.startsWith(GAS_CAP)).toBe(true);
+    expect(h.notifier.sent).toEqual([]);
+    // Without the cap the same request is refused by the reserve, with its critical.
+    const uncapped = await h.executor.submit(transfer(value), key());
+    expect(uncapped.status === "failed" && uncapped.error.startsWith(GAS_RESERVE)).toBe(true);
+    expect(h.notifier.sent.map((n) => n.dedupKey)).toEqual([`gas-reserve:${CHAIN_ID}`]);
+    expect(Number(await anvil.rpc<Hex>("eth_getTransactionCount", [eoa.address, "pending"]))).toBe(0);
   });
 });
 
