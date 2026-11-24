@@ -18,7 +18,7 @@ import {VouchedDispatcher} from "./VouchedDispatcher.sol";
 /// Dispatches rulings through `VouchedDispatcher`: the reporters, whose dispatcher this gateway is, pay only for a
 /// message it vouches for. `VouchedDispatcher` keeps its state in an ERC-7201 slot, so the storage layout is unchanged.
 contract HomeGateway is IHomeGateway, IJushin, UUPSProxiable, Initializable, VouchedDispatcher {
-    string public constant override version = "0.9.0";
+    string public constant override version = "0.9.2";
 
     // ************************************* //
     // *         Enums / Structs           * //
@@ -431,7 +431,14 @@ contract HomeGateway is IHomeGateway, IJushin, UUPSProxiable, Initializable, Vou
             );
     }
 
-    /// @dev Emits the events of a dispute received from the ForeignGateway and created on the arbitrator. A separate
+    /// @dev Emits the events of a dispute received from the ForeignGateway and created on the arbitrator, which the
+    /// court subgraph reads from the creation receipt (`updateDisputeRequestData`) to find the dispute's template:
+    /// - `DisputeRequest` in the five-argument shape of kleros-v2 `master`. Its subgraph decodes it (external dispute
+    ///   ID and template ID) when the receipt has no `CrossChainDisputeIncoming` in `master`'s eight-argument shape,
+    ///   which this gateway does not emit: `master`'s subgraph cannot decode that one and then records no template.
+    /// - `CrossChainDisputeIncoming` in the six-argument shape of kleros-v2 `dev`, whose subgraph reads it first
+    ///   (arbitrable chain ID and template ID). `master`'s subgraph does not match its topic.
+    /// The message's `templateUri` is only in `DisputeRequest`; `DisputeReceived` carries the whole message. A separate
     /// function keeps `createReceivedDispute` within the stack limit when compiled without via-IR, as the coverage
     /// build is.
     /// @param _message The dispute message.
@@ -455,9 +462,7 @@ contract HomeGateway is IHomeGateway, IJushin, UUPSProxiable, Initializable, Vou
             _message.foreignArbitrable,
             _message.foreignDisputeID,
             _disputeID,
-            _message.externalDisputeID,
-            _message.templateId,
-            _message.templateUri
+            _message.templateId
         );
     }
 

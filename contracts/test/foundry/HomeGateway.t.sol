@@ -10,6 +10,7 @@ import {IReporter} from "@kleros/veashi-sdk/contracts/interfaces/IReporter.sol";
 import {IAdapter} from "@kleros/veashi-sdk/contracts/interfaces/IAdapter.sol";
 import {IForeignGateway} from "../../src/gateway/interfaces/IForeignGateway.sol";
 import {Message} from "@kleros/veashi-sdk/contracts/interfaces/IMessage.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {GatewayHarness} from "./gateway/GatewayHarness.sol";
 import {VouchingReporter, RevertingReporter, ReenteringReporter, SelfVouchingDispatcher} from "./gateway/Reporters.sol";
 
@@ -674,12 +675,104 @@ contract HomeGatewayCreationTest is GatewayHarness {
             disputeMessage.foreignArbitrable,
             disputeMessage.foreignDisputeID,
             homeDisputeID,
-            EXTERNAL_DISPUTE_ID,
-            TEMPLATE_ID,
-            TEMPLATE_URI
+            TEMPLATE_ID
         );
         homeGateway.createReceivedDispute(disputeMessage);
         assertEq(homeGateway.disputeHashToHomeID(disputeHash), homeDisputeID, "created under the delivered hash");
+    }
+
+    /// @dev The court subgraph (`subgraph/core/src/entities/Dispute.ts`, `updateDisputeRequestData`) reads the template
+    /// of a new court dispute from its creation receipt, by topic0 and with the dispute ID in an indexed topic:
+    /// - kleros-v2 `master`: first `CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256,uint256,
+    ///   string)`, whose data it decodes as `(address,uint256,uint256,uint256,string)`, which fails, and then it records
+    ///   no template; without one, `DisputeRequest(address,uint256,uint256,uint256,string)` (dispute ID in topics[2]),
+    ///   data decoded as `(uint256,uint256,bytes32)` (external dispute ID, template ID, the string's offset).
+    /// - kleros-v2 `dev`: first `CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256)` (dispute ID
+    ///   in topics[3]), data decoded as `(address,uint256,uint256)` (arbitrator, arbitrable chain ID, template ID).
+    /// The gateway emits `master`'s `DisputeRequest` and `dev`'s `CrossChainDisputeIncoming`, and neither of the other
+    /// two shapes. The topics are literals here, not the interfaces' selectors, so a change to an event fails this test.
+    function test_createReceivedDispute_emitsTheEventsBothCourtSubgraphsDecode() public {
+        bytes32 masterDisputeRequest = 0x8bd32f430ff060e6bd204709b3790c9807987263d3230c580dc80b5f89e27186;
+        bytes32 masterCrossChain = 0x2ecee3c6efdf9fe2284aca27b27774f7fdd967ff823bb1b329090ff881d8c40c;
+        bytes32 devDisputeRequest = 0xee1017dcbefba87397fcdaab31f187328533572b6a5568177fa2eb64026003b6;
+        bytes32 devCrossChain = 0x7bdd942870e6528d890ac6842fbf96871f26779b13c2cba3fe25bd2fdfecce02;
+        assertEq(keccak256("DisputeRequest(address,uint256,uint256,uint256,string)"), masterDisputeRequest, "topic");
+        assertEq(
+            keccak256("CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256,uint256,string)"),
+            masterCrossChain,
+            "topic"
+        );
+        assertEq(keccak256("DisputeRequest(address,uint256,uint256)"), devDisputeRequest, "topic");
+        assertEq(
+            keccak256("CrossChainDisputeIncoming(address,uint256,address,uint256,uint256,uint256)"),
+            devCrossChain,
+            "topic"
+        );
+        assertEq(IArbitrableV2.DisputeRequest.selector, masterDisputeRequest, "interface DisputeRequest");
+        assertEq(IHomeGateway.CrossChainDisputeIncoming.selector, devCrossChain, "interface CrossChainDisputeIncoming");
+
+        _disputeOnHome(extraData, _ids(0), 1); // Takes home dispute ID 0, so a zero topic cannot pass for the next one.
+        (, bytes memory data) = _delivered(_ids(0), 1);
+        IForeignGateway.DisputeMessage memory disputeMessage = _decoded(data);
+        uint256 homeDisputeID = ruler.getNextDisputeID();
+        assertGt(homeDisputeID, 0, "home dispute ID");
+        // Every chain ID of the harness is `block.chainid`: another one here tells the foreign chain ID apart.
+        vm.chainId(homeGateway.foreignChainID() + 1);
+
+        vm.recordLogs();
+        homeGateway.createReceivedDispute(disputeMessage);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        uint256 disputeRequests;
+        uint256 crossChainDisputes;
+        for (uint256 i = 0; i < logs.length; i++) {
+            Vm.Log memory log = logs[i];
+            if (log.topics.length == 0) continue;
+            assertTrue(log.topics[0] != masterCrossChain, "master's CrossChainDisputeIncoming emitted");
+            assertTrue(log.topics[0] != devDisputeRequest, "dev's DisputeRequest emitted");
+            if (log.topics[0] == masterDisputeRequest) {
+                disputeRequests++;
+                assertEq(log.emitter, address(homeGateway), "DisputeRequest emitter");
+                assertEq(log.topics.length, 3, "DisputeRequest topics");
+                assertEq(log.topics[1], bytes32(uint256(uint160(address(ruler)))), "DisputeRequest arbitrator");
+                assertEq(uint256(log.topics[2]), homeDisputeID, "DisputeRequest dispute ID");
+                assertEq(log.data, abi.encode(EXTERNAL_DISPUTE_ID, TEMPLATE_ID, TEMPLATE_URI), "DisputeRequest data");
+                // As `master`'s subgraph decodes it: the first three words, the string's offset as bytes32.
+                (uint256 externalDisputeID, uint256 templateId, bytes32 offset) = abi.decode(
+                    log.data,
+                    (uint256, uint256, bytes32)
+                );
+                assertEq(externalDisputeID, EXTERNAL_DISPUTE_ID, "DisputeRequest external dispute ID");
+                assertEq(templateId, TEMPLATE_ID, "DisputeRequest template ID");
+                assertEq(uint256(offset), 0x60, "DisputeRequest string offset");
+            } else if (log.topics[0] == devCrossChain) {
+                crossChainDisputes++;
+                assertEq(log.emitter, address(homeGateway), "CrossChainDisputeIncoming emitter");
+                assertEq(log.topics.length, 4, "CrossChainDisputeIncoming topics");
+                assertEq(
+                    log.topics[1],
+                    bytes32(uint256(uint160(disputeMessage.foreignArbitrable))),
+                    "CrossChainDisputeIncoming arbitrable"
+                );
+                assertEq(
+                    uint256(log.topics[2]),
+                    disputeMessage.foreignDisputeID,
+                    "CrossChainDisputeIncoming foreign ID"
+                );
+                assertEq(uint256(log.topics[3]), homeDisputeID, "CrossChainDisputeIncoming dispute ID");
+                assertEq(log.data.length, 96, "CrossChainDisputeIncoming data length");
+                (address arbitrator, uint256 arbitrableChainId, uint256 templateId) = abi.decode(
+                    log.data,
+                    (address, uint256, uint256)
+                );
+                assertEq(arbitrator, address(ruler), "CrossChainDisputeIncoming arbitrator");
+                assertEq(arbitrableChainId, homeGateway.foreignChainID(), "CrossChainDisputeIncoming chain ID");
+                assertTrue(arbitrableChainId != block.chainid, "CrossChainDisputeIncoming home chain ID");
+                assertEq(templateId, TEMPLATE_ID, "CrossChainDisputeIncoming template ID");
+            }
+        }
+        assertEq(disputeRequests, 1, "one DisputeRequest");
+        assertEq(crossChainDisputes, 1, "one CrossChainDisputeIncoming");
     }
 
     // ************************************* //

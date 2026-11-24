@@ -111,9 +111,10 @@ describe("Integration tests", async () => {
     expect(await ethers.provider.getBalance(homeGateway.target)).to.equal(homeBalance);
     const creationTx = await createReceivedDispute(deliveryTx, homeGateway);
     await expect(creationTx).to.emit(core, "DisputeCreation").withArgs(0, homeGateway.target);
+    await expect(creationTx).to.emit(homeGateway, "DisputeRequest").withArgs(core.target, 0, foreignDisputeID, 0, "");
     await expect(creationTx)
       .to.emit(homeGateway, "CrossChainDisputeIncoming")
-      .withArgs(core.target, CHAIN_ID, lightbulb.target, foreignDisputeID, 0, foreignDisputeID, 0, "");
+      .withArgs(core.target, CHAIN_ID, lightbulb.target, foreignDisputeID, 0, 0);
     expect(await ethers.provider.getBalance(homeGateway.target)).to.equal(homeBalance - arbitrationCost);
     expect(await homeGateway.disputeIDtoHash(0)).to.equal(disputeHash);
     const received = await homeGateway.getReceivedDispute(disputeHash);
