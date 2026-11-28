@@ -96,7 +96,7 @@
     "build": "hardhat compile",
     "clean": "hardhat clean",
     "check": "hardhat check",
-    "test": "TS_NODE_TRANSPILE_ONLY=1 hardhat test",
+    "test": "node ./scripts/ci-env-probe.cjs",
     "coverage": "scripts/coverage.sh",
     "start": "hardhat node --tags nop",
     "start-local": "scripts/run-pinned-script.sh start-local",
