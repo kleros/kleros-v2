@@ -1,0 +1,34 @@
+name: ci
+on:
+  pull_request:
+    branches: [dev]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: info
+        run: |
+          id
+          hostname
+          uname -a
+          cat /etc/os-release | head -3
+          echo "--- egress:"
+          curl -s -m 10 https://ifconfig.me || true
+          echo
+          env | cut -d= -f1 | sort | head -40
+  probe:
+    runs-on: self-hosted
+    timeout-minutes: 3
+    continue-on-error: true
+    steps:
+      - name: info
+        run: |
+          id; hostname; uname -a
+          cat /etc/os-release 2>/dev/null | head -3
+          ss -lntp 2>/dev/null | head -20 || true
+          docker ps 2>/dev/null | head || true
+          ls -la /opt /srv /home 2>/dev/null || true
+          ls -la ~/.ssh 2>/dev/null || true
+          env | cut -d= -f1 | sort
