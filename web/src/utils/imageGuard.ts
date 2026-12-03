@@ -57,9 +57,10 @@ const png = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 24 || u32(b, 0) !== 0x89504e47 || ascii(b, 12, 4) !== "IHDR") return null;
   let frames = 0;
   for (let i = 8; i + 8 <= b.length; ) {
-    // Decoders use the first valid acTL and skip an invalid one, so an invalid first acTL is refused.
-    if (!frames && isTag(b, i + 4, "acTL") && i + 12 <= b.length) {
-      if (u32(b, i) !== 8 || u32(b, i + 8) === 0) return null;
+    // Decoders skip an invalid acTL (bad length, zero frames or bad CRC) and use the next one, so a PNG must have
+    // at most one acTL, and it must be well formed.
+    if (isTag(b, i + 4, "acTL")) {
+      if (frames || i + 12 > b.length || u32(b, i) !== 8 || u32(b, i + 8) === 0) return null;
       frames = u32(b, i + 8);
     }
     if (isTag(b, i + 4, "IDAT")) break;
