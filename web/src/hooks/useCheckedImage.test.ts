@@ -11,6 +11,7 @@ vi.mock("utils/imageGuard", () => ({ loadCheckedImage }));
 describe("useCheckedImage", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     loadCheckedImage.mockReset();
   });
 
@@ -41,6 +42,20 @@ describe("useCheckedImage", () => {
     });
     await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:first" }));
     rerender({ url: "https://other.example/b.png" });
+    expect(result.current).toMatchObject({ status: "loading" });
+  });
+
+  it("does not serve a revoked blob when the URL comes back", async () => {
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    loadCheckedImage
+      .mockResolvedValueOnce("blob:first")
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const a = "https://other.example/a.png";
+    const { result, rerender } = renderHook(({ url }) => useCheckedImage(url), { initialProps: { url: a } });
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:first" }));
+    rerender({ url: "https://other.example/b.png" });
+    rerender({ url: a });
     expect(result.current).toMatchObject({ status: "loading" });
   });
 
@@ -75,6 +90,5 @@ describe("useCheckedImage", () => {
 
     act(() => notify([{ isIntersecting: true }]));
     await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:checked" }));
-    vi.unstubAllGlobals();
   });
 });

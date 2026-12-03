@@ -22,6 +22,10 @@ const Placeholder = styled.span`
 const PlaceholderButton = styled.button`
   all: unset;
   cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.primaryBlue};
+    outline-offset: 2px;
+  }
   color: ${({ theme }) => theme.primaryBlue};
   overflow-wrap: anywhere;
 `;
@@ -69,6 +73,7 @@ const MarkdownImage: React.FC<IMarkdownImage> = ({ src, alt, title, width, heigh
   if (src && externalUrl) {
     return (
       <Placeholder ref={image.ref}>
+        {alt}
         <PlaceholderButton type="button" title={externalUrl} onClick={() => onExternalImage(src, externalUrl)}>
           {t("misc.image_from_host", { host: new URL(externalUrl).host })}
         </PlaceholderButton>

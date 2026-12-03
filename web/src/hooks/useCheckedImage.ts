@@ -56,6 +56,8 @@ export const useCheckedImage = (url: string | null): CheckedImage & { ref: (elem
       active = false;
       controller.abort();
       revoke(checkedSrc);
+      // A revoked blob must not be served if this URL comes back.
+      if (checkedSrc) setResult((prev) => (prev?.url === url ? null : prev));
     };
   }, [url, near]);
 

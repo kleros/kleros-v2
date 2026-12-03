@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 import ReactMarkdown from "react-markdown";
@@ -11,6 +11,14 @@ import { sanitizeHref } from "utils/urlValidation";
 
 import ExternalLinkWarning from "components/ExternalLinkWarning";
 import MarkdownImage from "components/MarkdownImage";
+
+type ExternalLinkHandler = (originalUrl: string, sanitizedUrl: string) => void;
+const ExternalImageContext = createContext<ExternalLinkHandler>(() => {});
+
+/** Stable component type for react-markdown, so re-renders do not remount images and restart their checks. */
+const MarkdownImg = ({ src, alt, title, width, height }: React.ImgHTMLAttributes<HTMLImageElement>) => (
+  <MarkdownImage {...{ src, alt, title, width, height }} onExternalImage={useContext(ExternalImageContext)} />
+);
 
 const MarkdownContainer = styled.div`
   font-size: 16px;
@@ -331,100 +339,100 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
   return (
     <>
       <MarkdownContainer ref={containerRef} className={className} role="region" aria-label="Markdown content">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[
-            //@ts-expect-error rehype-raw and react-markdown Pluggable type seem to mismatch, but runtime is correct.
-            rehypeRaw,
-            [
-              rehypeSanitize,
-              {
-                ...defaultSchema,
-                tagNames: [
-                  "p",
-                  "br",
-                  "hr",
-                  "h1",
-                  "h2",
-                  "h3",
-                  "h4",
-                  "h5",
-                  "h6",
-                  "ul",
-                  "ol",
-                  "li",
-                  "strong",
-                  "b",
-                  "em",
-                  "i",
-                  "u",
-                  "del",
-                  "s",
-                  "mark",
-                  "small",
-                  "sub",
-                  "sup",
-                  "code",
-                  "pre",
-                  "kbd",
-                  "samp",
-                  "var",
-                  "a",
-                  "img",
-                  "table",
-                  "thead",
-                  "tbody",
-                  "tfoot",
-                  "tr",
-                  "th",
-                  "td",
-                  "caption",
-                  "blockquote",
-                  "div",
-                  "span",
-                  "section",
-                  "article",
-                  "aside",
-                  "nav",
-                  "main",
-                  "header",
-                  "footer",
-                  "details",
-                  "summary",
-                  "abbr",
-                  "cite",
-                  "dfn",
-                  "time",
-                  "address",
-                ],
-                attributes: {
-                  ...(defaultSchema?.attributes ?? {}),
-                  a: ["href", "title", "target", "rel"],
-                  img: ["src", "alt", "title", "width", "height"],
-                  th: ["scope", "colspan", "rowspan"],
-                  td: ["colspan", "rowspan"],
-                  details: ["open"],
-                  time: ["dateTime"],
-                  abbr: ["title"],
+        <ExternalImageContext.Provider value={handleExternalLink}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[
+              //@ts-expect-error rehype-raw and react-markdown Pluggable type seem to mismatch, but runtime is correct.
+              rehypeRaw,
+              [
+                rehypeSanitize,
+                {
+                  ...defaultSchema,
+                  tagNames: [
+                    "p",
+                    "br",
+                    "hr",
+                    "h1",
+                    "h2",
+                    "h3",
+                    "h4",
+                    "h5",
+                    "h6",
+                    "ul",
+                    "ol",
+                    "li",
+                    "strong",
+                    "b",
+                    "em",
+                    "i",
+                    "u",
+                    "del",
+                    "s",
+                    "mark",
+                    "small",
+                    "sub",
+                    "sup",
+                    "code",
+                    "pre",
+                    "kbd",
+                    "samp",
+                    "var",
+                    "a",
+                    "img",
+                    "table",
+                    "thead",
+                    "tbody",
+                    "tfoot",
+                    "tr",
+                    "th",
+                    "td",
+                    "caption",
+                    "blockquote",
+                    "div",
+                    "span",
+                    "section",
+                    "article",
+                    "aside",
+                    "nav",
+                    "main",
+                    "header",
+                    "footer",
+                    "details",
+                    "summary",
+                    "abbr",
+                    "cite",
+                    "dfn",
+                    "time",
+                    "address",
+                  ],
+                  attributes: {
+                    ...(defaultSchema?.attributes ?? {}),
+                    a: ["href", "title", "target", "rel"],
+                    img: ["src", "alt", "title", "width", "height"],
+                    th: ["scope", "colspan", "rowspan"],
+                    td: ["colspan", "rowspan"],
+                    details: ["open"],
+                    time: ["dateTime"],
+                    abbr: ["title"],
+                  },
                 },
+              ],
+            ]}
+            components={{
+              a: ({ href, children, ...props }) => {
+                return (
+                  <a href={href} {...props}>
+                    {children}
+                  </a>
+                );
               },
-            ],
-          ]}
-          components={{
-            a: ({ href, children, ...props }) => {
-              return (
-                <a href={href} {...props}>
-                  {children}
-                </a>
-              );
-            },
-            img: ({ src, alt, title, width, height }) => (
-              <MarkdownImage {...{ src, alt, title, width, height }} onExternalImage={handleExternalLink} />
-            ),
-          }}
-        >
-          {content}
-        </ReactMarkdown>
+              img: MarkdownImg,
+            }}
+          >
+            {content}
+          </ReactMarkdown>
+        </ExternalImageContext.Provider>
       </MarkdownContainer>
       <ExternalLinkWarning
         isOpen={isWarningOpen}

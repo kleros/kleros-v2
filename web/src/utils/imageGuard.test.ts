@@ -190,6 +190,48 @@ const jpegWithMetadata = (w: number, h: number) => {
   return concatParts([Uint8Array.from([0xff, 0xd8]), app(60_000), app(60_000), sof, new Uint8Array(1000)]);
 };
 
+const svgWithPng = (w: number, h: number) => {
+  const png = Buffer.from(pngHeader(w, h)).toString("base64");
+  return new TextEncoder().encode(
+    `<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/png;base64,${png}'/></svg>`
+  );
+};
+
+describe("decoder quirks", () => {
+  it("sizes a GIF by its largest frame, not only the logical screen", () => {
+    const gif = Uint8Array.from([
+      ...[71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0],
+      ...[0x2c, 0, 0, 0, 0, 20000 & 255, 20000 >> 8, 20000 & 255, 20000 >> 8, 0, 2, 2, 0x44, 1, 0, 0x3b],
+    ]);
+    expect(readImageSize(gif)).toMatchObject({ width: 20000, height: 20000 });
+    expect(isAllowedSize(readImageSize(gif))).toBe(false);
+  });
+
+  it("skips JPEG 0xFF fill bytes before a marker", () => {
+    const sof = (w: number, h: number) => [0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, ...sof(60000, 60000)]);
+    expect(readImageSize(jpeg)).toMatchObject({ width: 60000, height: 60000 });
+  });
+
+  it("uses the first APNG acTL, as decoders do", () => {
+    const actl = (frames: number) => {
+      const c = new Uint8Array(20);
+      new DataView(c.buffer).setUint32(0, 8);
+      c.set(
+        [..."acTL"].map((x) => x.charCodeAt(0)),
+        4
+      );
+      new DataView(c.buffer).setUint32(8, frames);
+      return c;
+    };
+    const base = pngHeader(7000, 7000);
+    const ihdrEnd = 8 + 25;
+    const apng = concatParts([base.subarray(0, ihdrEnd), actl(1000), actl(1), base.subarray(ihdrEnd)]);
+    expect(readImageSize(apng)?.frames).toBe(1000);
+    expect(isAllowedSize(readImageSize(apng))).toBe(false);
+  });
+});
+
 describe("animated WebP", () => {
   it("counts frames against the pixel limit", () => {
     expect(readImageSize(webpAnimated(4000, 4000, 4))?.frames).toBe(4);
@@ -210,6 +252,11 @@ describe("loadCheckedImage", () => {
     hugepadded: padded(pngHeader(60000, 60000), 3_000_000),
     bigphoto: padded(jpegHeader(6000, 4000), 200_000),
     exifphoto: jpegWithMetadata(6000, 4000),
+    svgbomb: svgWithPng(60000, 60000),
+    svgsmallraster: svgWithPng(64, 64),
+    svgurlencoded: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
+    ),
   };
   const seen: http.IncomingHttpHeaders[] = [];
   const server = http.createServer((req, res) => {
@@ -224,15 +271,18 @@ describe("loadCheckedImage", () => {
     res.end(body);
   });
   const OTHER = "https://other.example";
+  const realFetch = globalThis.fetch;
+  let base = "";
+  const stubLocalFetch = () =>
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      realFetch(String(url).replace(GATEWAY, base).replace(OTHER, base), init)
+    );
   const at = (name: string) => `${GATEWAY}/ipfs/${CIDV0}/${name}`;
 
   beforeAll(async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const realFetch = globalThis.fetch;
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-      realFetch(String(url).replace(GATEWAY, base).replace(OTHER, base), init)
-    );
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    stubLocalFetch();
   });
 
   afterAll(() => {
@@ -240,16 +290,19 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto"])(
+  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgsmallraster"])(
     "returns the gateway URL itself for %s",
     async (name) => {
       expect(await loadCheckedImage(at(name))).toBe(at(name));
     }
   );
 
-  it.each(["bigsvg2", "huge", "hugepadded", "html", "missing"])("returns null for gateway file %s", async (name) => {
-    expect(await loadCheckedImage(at(name))).toBeNull();
-  });
+  it.each(["bigsvg2", "huge", "hugepadded", "html", "missing", "svgbomb", "svgurlencoded"])(
+    "returns null for gateway file %s",
+    async (name) => {
+      expect(await loadCheckedImage(at(name))).toBeNull();
+    }
+  );
 
   it("returns a blob URL for an image within the limits on another host", async () => {
     expect(String(await loadCheckedImage(`${OTHER}/small`))).toMatch(/^blob:/);
@@ -267,7 +320,34 @@ describe("loadCheckedImage", () => {
     }
   );
 
-  it("sends no Range or Referer header", () => {
+  it("stops reading once the head or the byte cap rejects the image", async () => {
+    let pulled = 0;
+    const stream = (head: Uint8Array, total: number) =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const chunk = pulled === 0 ? padded(head, 1_000_000) : new Uint8Array(1_000_000);
+          pulled += chunk.length;
+          if (pulled > total) controller.close();
+          else controller.enqueue(chunk);
+        },
+      });
+    const respond = (head: Uint8Array, total: number) => {
+      pulled = 0;
+      vi.stubGlobal("fetch", async () => new Response(stream(head, total)));
+    };
+    const url = `${OTHER}/streamed`;
+    respond(pngHeader(60000, 60000), 30_000_000);
+    expect(await loadCheckedImage(url)).toBeNull();
+    expect(pulled).toBeLessThanOrEqual(2_000_000); // one chunk may be queued ahead
+    respond(Uint8Array.from([0xff, 0xd8]), 30_000_000);
+    expect(await loadCheckedImage(url)).toBeNull();
+    expect(pulled).toBeLessThanOrEqual(IMAGE_LIMITS.maxBytes + 2_000_000);
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("sends no Range or Referer header", async () => {
+    await loadCheckedImage(`${OTHER}/small`);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((h) => !h.range && !h.referer)).toBe(true);
   });
