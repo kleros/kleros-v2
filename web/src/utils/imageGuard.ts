@@ -190,7 +190,8 @@ const countWebpFrames = (b: Uint8Array): number => {
     const size = u32le(b, i + 4);
     if (isTag(b, i, "ANMF")) {
       frames++;
-      if (!isPlainWebpFrame(b, i + 8 + 16, i + 8 + size)) return Infinity;
+      // The head check sees only part of the file; a frame cut off there is judged on the full body.
+      if (i + 8 + size <= b.length && !isPlainWebpFrame(b, i + 8 + 16, i + 8 + size)) return Infinity;
     }
     i += 8 + size + (size & 1);
   }
