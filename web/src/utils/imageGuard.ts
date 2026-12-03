@@ -36,24 +36,31 @@ export const toGatewayUrl = (value: unknown): string | null => {
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
   if (!match || !CID.test(match[1])) return null;
   const url = new URL(path, GATEWAY_ORIGIN);
-  return url.origin === GATEWAY_ORIGIN && url.pathname.startsWith(`/ipfs/${match[1]}`) ? url.href : null;
+  return url.origin === GATEWAY_ORIGIN && url.pathname.split("/")[2] === match[1] ? url.href : null;
 };
 
 const u32 = (b: Uint8Array, i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
 const u16le = (b: Uint8Array, i: number) => b[i] | (b[i + 1] << 8);
+const u32le = (b: Uint8Array, i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
 const u24le = (b: Uint8Array, i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
-const ascii = (b: Uint8Array, i: number, n: number) => String.fromCharCode(...Array.from(b.subarray(i, i + n)));
+const ascii = (b: Uint8Array, i: number, n: number) => String.fromCodePoint(...Array.from(b.subarray(i, i + n)));
+/** Compares four bytes with an ASCII tag without allocating, since chunk walks can run over megabytes. */
+const isTag = (b: Uint8Array, i: number, tag: string) =>
+  b[i] === tag.codePointAt(0) &&
+  b[i + 1] === tag.codePointAt(1) &&
+  b[i + 2] === tag.codePointAt(2) &&
+  b[i + 3] === tag.codePointAt(3);
 
 const png = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 24 || u32(b, 0) !== 0x89504e47 || ascii(b, 12, 4) !== "IHDR") return null;
-  let frames = 1;
+  let frames = 0;
   for (let i = 8; i + 8 <= b.length; ) {
-    const len = u32(b, i);
-    const type = ascii(b, i + 4, 4);
-    if (type === "acTL" && i + 12 <= b.length) frames = Math.max(1, u32(b, i + 8));
-    if (type === "IDAT") break;
-    i += 12 + len;
+    // Decoders use the first acTL, so later ones are ignored.
+    if (!frames && isTag(b, i + 4, "acTL") && i + 12 <= b.length) frames = Math.max(1, u32(b, i + 8));
+    if (isTag(b, i + 4, "IDAT")) break;
+    i += 12 + u32(b, i);
   }
+  frames = Math.max(1, frames);
   return { format: "png", width: u32(b, 16), height: u32(b, 20), frames };
 };
 
@@ -61,6 +68,8 @@ const jpeg = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   for (let i = 2; i + 9 < b.length; ) {
     if (b[i] !== 0xff) return null;
+    // Any number of 0xFF fill bytes may precede a marker.
+    while (b[i + 1] === 0xff && i + 9 < b.length) i++;
     const m = b[i + 1];
     if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) {
       i += 2;
@@ -85,23 +94,31 @@ const gif = (b: Uint8Array): ImageInfo | null => {
   };
   let i = 13 + (b[10] & 0x80 ? 3 << ((b[10] & 7) + 1) : 0);
   let frames = 0;
+  let width = u16le(b, 6);
+  let height = u16le(b, 8);
   while (i < b.length) {
     const block = b[i];
     if (block === 0x2c) {
       if (i + 10 > b.length) break;
       frames++;
+      // Decoders grow the canvas to fit a frame larger than the logical screen.
+      width = Math.max(width, u16le(b, i + 1) + u16le(b, i + 5));
+      height = Math.max(height, u16le(b, i + 3) + u16le(b, i + 7));
       const packed = b[i + 9];
       i = skipSubBlocks(i + 11 + (packed & 0x80 ? 3 << ((packed & 7) + 1) : 0));
     } else if (block === 0x21) i = skipSubBlocks(i + 2);
     else break;
   }
-  return { format: "gif", width: u16le(b, 6), height: u16le(b, 8), frames: Math.max(1, frames) };
+  return { format: "gif", width, height, frames: Math.max(1, frames) };
 };
 
 const webp = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 30 || ascii(b, 0, 4) !== "RIFF" || ascii(b, 8, 4) !== "WEBP") return null;
   const kind = ascii(b, 12, 4);
-  if (kind === "VP8X") return { format: "webp", width: u24le(b, 24) + 1, height: u24le(b, 27) + 1, frames: 1 };
+  if (kind === "VP8X") {
+    const frames = b[20] & 0x02 ? countWebpFrames(b) : 1;
+    return { format: "webp", width: u24le(b, 24) + 1, height: u24le(b, 27) + 1, frames };
+  }
   if (kind === "VP8L") {
     const bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24);
     return { format: "webp", width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, frames: 1 };
@@ -109,6 +126,17 @@ const webp = (b: Uint8Array): ImageInfo | null => {
   if (kind === "VP8 ")
     return { format: "webp", width: u16le(b, 26) & 0x3fff, height: u16le(b, 28) & 0x3fff, frames: 1 };
   return null;
+};
+
+// Animated WebP stores one ANMF chunk per frame.
+const countWebpFrames = (b: Uint8Array): number => {
+  let frames = 0;
+  for (let i = 12; i + 8 <= b.length; ) {
+    if (isTag(b, i, "ANMF")) frames++;
+    const size = u32le(b, i + 4);
+    i += 8 + size + (size & 1);
+  }
+  return Math.max(1, frames);
 };
 
 const svg = (b: Uint8Array): ImageInfo | null => {
@@ -145,7 +173,78 @@ const concat = (chunks: Uint8Array[], total: number) => {
   return out;
 };
 
-const isGatewayUrl = (url: string) => url.startsWith(`${GATEWAY_ORIGIN}/ipfs/`);
+const isGatewayUrl = (url: string) => toGatewayUrl(url) === url;
+const isJpegStart = (b: Uint8Array) => b[0] === 0xff && b[1] === 0xd8;
+const byteLimit = (info: ImageInfo | null, limits: ImageLimits) =>
+  info?.format === "svg" ? limits.maxSvgBytes : limits.maxBytes;
+const isAcceptable = (info: ImageInfo, limits: ImageLimits, gateway: boolean) =>
+  isAllowedSize(info, limits) && (info.format !== "svg" || gateway);
+
+/** Head check: the info, false to reject, or null when undecided (a JPEG's size can sit after large metadata). */
+const checkHead = (head: Uint8Array, limits: ImageLimits, gateway: boolean): ImageInfo | null | false => {
+  const info = readImageSize(head);
+  if (!info) return isJpegStart(head) ? null : false;
+  return isAcceptable(info, limits, gateway) ? info : false;
+};
+
+type Body = { bytes: Uint8Array; headInfo: ImageInfo | null };
+
+const readCapped = async (
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  limits: ImageLimits,
+  gateway: boolean
+): Promise<Body | null> => {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let headInfo: ImageInfo | null = null;
+  let headDone = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { bytes: concat(chunks, total), headInfo };
+    chunks.push(value);
+    total += value.length;
+    if (!headDone && total >= limits.headBytes) {
+      headDone = true;
+      const head = checkHead(concat(chunks, total).subarray(0, limits.headBytes), limits, gateway);
+      if (head === false) return null;
+      headInfo = head;
+    }
+    if (total > byteLimit(headInfo, limits)) return null;
+  }
+};
+
+const EMBEDDED_IMAGE = /data:image\/([a-z0-9.+-]+)((?:;[^,;]*)*),/gi;
+
+/** An SVG drawn as an image still decodes embedded data: rasters, so each one must pass the same checks. */
+const svgEmbedsOk = (bytes: Uint8Array, limits: ImageLimits): boolean => {
+  const text = new TextDecoder().decode(bytes);
+  for (const m of text.matchAll(EMBEDDED_IMAGE)) {
+    if (!/;base64$/i.test(m[2])) return false;
+    const start = (m.index ?? 0) + m[0].length;
+    const end = text.slice(start).search(/[^A-Za-z0-9+/=\s]/);
+    const data = end < 0 ? text.slice(start) : text.slice(start, start + end);
+    if (!checkDataImage(`data:image/${m[1]};base64,${data}`, limits)) return false;
+  }
+  return true;
+};
+
+const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits, gateway: boolean): ImageInfo | null => {
+  const info = readImageSize(bytes);
+  if (!info || (headInfo && info.format !== headInfo.format)) return null;
+  if (!isAcceptable(info, limits, gateway) || bytes.length > byteLimit(info, limits)) return null;
+  return info.format !== "svg" || svgEmbedsOk(bytes, limits) ? info : null;
+};
+
+const FETCH_TIMEOUT_MS = 30_000;
+
+/** Aborts when the caller's signal aborts or after FETCH_TIMEOUT_MS, so a stalled host cannot hold a check open. */
+const withTimeout = (signal?: AbortSignal) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", () => controller.abort(), { once: true });
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+};
 
 /**
  * Returns an `<img src>` for an https image within the limits, or null. One plain GET, since Range is not
@@ -159,52 +258,46 @@ export const loadCheckedImage = async (
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) return null;
   const gateway = isGatewayUrl(url);
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const timeout = withTimeout(signal);
   try {
-    const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+    const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
     if (!response.ok || !response.body) return null;
     reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    let info: ImageInfo | null = null;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      total += value.length;
-      if (!info && total >= limits.headBytes) {
-        info = readImageSize(concat(chunks, total).subarray(0, limits.headBytes));
-        if (!info || !isAllowedSize(info, limits) || (info.format === "svg" && !gateway)) return null;
-      }
-      if (total > (info?.format === "svg" ? limits.maxSvgBytes : limits.maxBytes)) return null;
-    }
+    const body = await readCapped(reader, limits, gateway);
+    if (!body) return null;
     reader = null;
-    const bytes = concat(chunks, total);
-    const checked = readImageSize(bytes);
-    if (!checked || (info && checked.format !== info.format) || !isAllowedSize(checked, limits)) return null;
-    if (checked.format === "svg" && (!gateway || total > limits.maxSvgBytes)) return null;
-    if (gateway) return url;
-    return URL.createObjectURL(new Blob([bytes], { type: `image/${checked.format}` }));
+    const info = checkBody(body, limits, gateway);
+    if (!info) return null;
+    return gateway ? url : URL.createObjectURL(new Blob([body.bytes], { type: `image/${info.format}` }));
   } catch {
     return null;
   } finally {
+    timeout.clear();
     reader?.cancel().catch(() => {});
   }
 };
 
-const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,([a-z0-9+/=\s]+)$/i;
+const DATA_IMAGE = /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,([a-z0-9+/=\s]+)$/i;
 
-/** Returns a base64 `data:image/...` URI when its decoded bytes pass the size checks, else null. */
+const decodeBase64 = (base64: string): Uint8Array => {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.codePointAt(i) ?? 0;
+  return bytes;
+};
+
+/** Returns a base64 `data:image/...` URI whose decoded bytes pass the checks, else null. SVG is refused. */
 export const checkDataImage = (value: unknown, limits: ImageLimits = IMAGE_LIMITS): string | null => {
-  const match = typeof value === "string" ? DATA_IMAGE.exec(value.trim()) : null;
-  if (!match) return null;
+  if (typeof value !== "string" || value.length > limits.maxBytes * 1.4) return null;
+  const match = DATA_IMAGE.exec(value.trim());
+  if (!match || match[1].toLowerCase() === "svg+xml") return null;
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(match[2].replace(/\s/g, "")), (c) => c.charCodeAt(0));
+    bytes = decodeBase64(match[2].replace(/\s/g, ""));
   } catch {
     return null;
   }
+  if (bytes.length > limits.maxBytes) return null;
   const info = readImageSize(bytes);
-  if (!info || !isAllowedSize(info, limits)) return null;
-  if (info.format === "svg" && bytes.length > limits.maxSvgBytes) return null;
-  return match[0];
+  return info && info.format !== "svg" && isAllowedSize(info, limits) ? match[0] : null;
 };
