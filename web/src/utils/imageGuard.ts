@@ -251,17 +251,19 @@ const MAX_SVG_ASPECT = 50;
 const PLAIN_ID = /^[A-Za-z_][\w.-]*$/;
 const URL_REFERENCE = /url\(\s*["']?#([^"')\s]*)/gi;
 
-// Escapes, imports, data: URIs, CSS functions that load or indirect, custom properties (which could carry a url()
-// away from its element), costly filters and animations, and any url() that is not a #fragment.
+// Escapes, comments (which can split a name), imports, data: URIs, CSS functions that load or indirect, custom
+// properties (which could carry a url() away from its element), costly filters and animations, CSS sizing (the root's
+// size must come from its attributes), and any url() that is not a #fragment.
 const LOADING_CSS = new RegExp(
   [
     String.raw`\\`,
+    String.raw`/\*`,
     "@import",
     "@keyframes",
     "data:",
     String.raw`(?:var|env|attr|image|image-set)\s*\(`,
     String.raw`--[\w-]*\s*:`,
-    String.raw`(?:filter|animation[\w-]*)\s*:`,
+    String.raw`(?:filter|animation[\w-]*|width|height)\s*:`,
     String.raw`url\s*\(\s*["']?(?!#)`,
   ].join("|"),
   "i"
@@ -294,9 +296,10 @@ const referencesOf = (el: Element): string[] | null => {
 const hasSaneSize = (root: Element): boolean => {
   const length = (name: string) => {
     const value = root.getAttribute(name)?.trim();
-    if (!value || value.endsWith("%")) return null;
-    const n = Number.parseFloat(value);
-    return Number.isFinite(n) && n > 0 ? n : NaN;
+    if (!value || /^\d+(?:\.\d+)?%$/.test(value)) return null;
+    // Other units (in, cm, em) scale the number, so only unitless or px lengths are read.
+    const match = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(value);
+    return match && Number(match[1]) > 0 ? Number(match[1]) : NaN;
   };
   const box = (root.getAttribute("viewBox") ?? "")
     .trim()
