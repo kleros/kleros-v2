@@ -57,6 +57,32 @@ describe("MarkdownRenderer images", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
+  it("tries again after a decode error when the image source changes", async () => {
+    loadCheckedImage.mockImplementation(async (url) => url);
+    const { rerender } = renderMarkdown(`![logo](${GATEWAY_IMAGE})`);
+    fireEvent.error(await screen.findByRole("img", { name: "logo" }));
+    expect(await screen.findByText("misc.image_not_shown")).toBeInTheDocument();
+    const other = `https://cdn.kleros.link/ipfs/${CID}/other.png`;
+    rerender(
+      <ThemeProvider theme={lightTheme}>
+        <MarkdownRenderer content={`![logo](${other})`} />
+      </ThemeProvider>
+    );
+    expect(await screen.findByRole("img", { name: "logo" })).toHaveAttribute("src", other);
+  });
+
+  it("warns before following a link in content that arrives after mount", async () => {
+    const { rerender } = renderMarkdown("");
+    rerender(
+      <ThemeProvider theme={lightTheme}>
+        <MarkdownRenderer content="[out](https://attacker.example/page)" />
+      </ThemeProvider>
+    );
+    // Links take pointer-events: none in this component's styles, so the click is dispatched directly.
+    fireEvent.click(await screen.findByRole("link", { name: "out" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("https://attacker.example/page");
+  });
+
   it("shows an image from another host inline when the check passes", async () => {
     loadCheckedImage.mockResolvedValue("blob:checked");
     renderMarkdown("![x](https://other.example/x.png)");

@@ -1,6 +1,6 @@
 import React from "react";
 
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { IdenticonOrAvatar } from "./AccountDisplay";
@@ -22,6 +22,14 @@ describe("IdenticonOrAvatar", () => {
     const { container } = render(<IdenticonOrAvatar address={ADDRESS} />);
     expect(useCheckedImage).toHaveBeenCalledWith("https://metadata.ens.domains/mainnet/avatar/nick.eth");
     expect(container.querySelector("img")).toHaveAttribute("src", "blob:avatar");
+  });
+
+  it("shows the identicon when checked avatar bytes fail to decode", () => {
+    useCheckedImage.mockReturnValue({ status: "ready", src: "blob:avatar", ref: () => {} });
+    const { container, getByTestId } = render(<IdenticonOrAvatar address={ADDRESS} />);
+    fireEvent.error(container.querySelector("img") as HTMLImageElement);
+    expect(container.querySelector("img")).toBeNull();
+    expect(getByTestId("identicon")).toBeInTheDocument();
   });
 
   it("shows the identicon when the avatar fails the check", () => {

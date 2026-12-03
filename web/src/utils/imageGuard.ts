@@ -4,6 +4,8 @@ export const IMAGE_LIMITS = {
   maxSide: 8192,
   maxPixels: 50_000_000,
   maxBytes: 20_000_000,
+  // Some decoders do per-frame work that grows faster than linearly, so frames are capped on their own too.
+  maxFrames: 1000,
   headBytes: 65_536,
 };
 
@@ -164,8 +166,13 @@ const webp = (b: Uint8Array): ImageInfo | null => {
 const countWebpFrames = (b: Uint8Array): number => {
   let frames = 0;
   for (let i = 12; i + 8 <= b.length; ) {
-    if (isTag(b, i, "ANMF")) frames++;
     const size = u32le(b, i + 4);
+    if (isTag(b, i, "ANMF")) {
+      frames++;
+      // libwebp reads an ANMF only up to its frame data and parses the rest as more chunks, so frames nested in
+      // an ANMF's declared size would play without being counted.
+      for (let j = i + 8; j + 4 <= Math.min(b.length, i + 8 + size); j++) if (isTag(b, j, "ANMF")) return Infinity;
+    }
     i += 8 + size + (size & 1);
   }
   return Math.max(1, frames);
@@ -192,6 +199,7 @@ export const isAllowedSize = (info: ImageInfo | null, limits: ImageLimits = IMAG
     height > 0 &&
     width <= limits.maxSide &&
     height <= limits.maxSide &&
+    frames <= limits.maxFrames &&
     width * height * frames <= limits.maxPixels
   );
 };

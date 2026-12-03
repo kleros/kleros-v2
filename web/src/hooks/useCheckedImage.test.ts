@@ -21,7 +21,7 @@ describe("useCheckedImage", () => {
     const { result, unmount } = renderHook(() => useCheckedImage("https://other.example/x.png"));
     await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:checked" }));
     unmount();
-    expect(revoke).toHaveBeenCalledWith("blob:checked");
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:checked"));
   });
 
   it("does not revoke a gateway URL", async () => {
@@ -81,6 +81,21 @@ describe("useCheckedImage", () => {
     expect(signal?.aborted).toBe(false);
     unmount();
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("shares one check per URL and revokes its blob after the last user leaves", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    loadCheckedImage.mockResolvedValue("blob:shared");
+    const url = "https://other.example/shared.png";
+    const first = renderHook(() => useCheckedImage(url));
+    const second = renderHook(() => useCheckedImage(url));
+    await waitFor(() => expect(second.result.current).toMatchObject({ status: "ready", src: "blob:shared" }));
+    expect(loadCheckedImage).toHaveBeenCalledTimes(1);
+    first.unmount();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(revoke).not.toHaveBeenCalled();
+    second.unmount();
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:shared"));
   });
 
   it("fails when the loader rejects", async () => {

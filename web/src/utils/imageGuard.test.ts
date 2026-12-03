@@ -116,6 +116,7 @@ describe("IMAGE_LIMITS", () => {
       maxSide: 8192,
       maxPixels: 50_000_000,
       maxBytes: 20_000_000,
+      maxFrames: 1000,
       headBytes: 65_536,
     });
   });
@@ -334,6 +335,19 @@ describe("JPEG structure", () => {
 });
 
 describe("animated WebP", () => {
+  it("caps the frame count on its own", () => {
+    expect(isAllowedSize(readImageSize(webpAnimated(1, 1, 1000)))).toBe(true);
+    expect(isAllowedSize(readImageSize(webpAnimated(1, 1, 1001)))).toBe(false);
+  });
+
+  it("refuses frames nested inside another frame's declared size", () => {
+    const outer = webpAnimated(100, 100, 3);
+    // Grow the first ANMF's declared size so the next two ANMF chunks fall inside it.
+    const firstAnmf = 12 + 18;
+    new DataView(outer.buffer).setUint32(firstAnmf + 4, 16 + 2 * 24, true);
+    expect(isAllowedSize(readImageSize(outer))).toBe(false);
+  });
+
   it("counts frames against the pixel limit", () => {
     expect(readImageSize(webpAnimated(4000, 4000, 4))?.frames).toBe(4);
     expect(isAllowedSize(readImageSize(webpAnimated(4000, 4000, 4)))).toBe(false);
@@ -510,6 +524,40 @@ describe("loadCheckedImage", () => {
     respond(Uint8Array.from([0xff, 0xd8]), 30_000_000);
     expect(await loadCheckedImage(url)).toBeNull();
     expect(pulled).toBeLessThanOrEqual(IMAGE_LIMITS.maxBytes + 2_000_000);
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("fetches without credentials or a referrer", async () => {
+    let init: RequestInit | undefined;
+    vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+      init = options;
+      return new Response(pngHeader(10, 10));
+    });
+    await loadCheckedImage(`${OTHER}/small`);
+    expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("stops reading a large body that is not an image at the head check", async () => {
+    let pulled = 0;
+    const html = new TextEncoder().encode("<!doctype html>" + "x".repeat(999_985));
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += html.length;
+              if (pulled > 30_000_000) controller.close();
+              else controller.enqueue(html);
+            },
+          })
+        )
+    );
+    expect(await loadCheckedImage(`${OTHER}/page`)).toBeNull();
+    expect(pulled).toBeLessThanOrEqual(2_000_000);
     vi.unstubAllGlobals();
     stubLocalFetch();
   });
