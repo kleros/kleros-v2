@@ -317,6 +317,16 @@ describe("JPEG structure", () => {
     expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
   });
 
+  it("treats SOI and RST as standalone markers when counting frame headers", () => {
+    const file = jpegFile([sof(8, 8), [0xff, 0xd8], sof(60000, 60000), sos]);
+    expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
+  });
+
+  it("refuses a segment length below 2", () => {
+    const file = jpegFile([[0xff, 0xe0, 0, 1], sof(64, 64), sos]);
+    expect(readImageSize(file)).toBeNull();
+  });
+
   it("refuses more than 32 scans, each a full decode pass", () => {
     const file = jpegFile([sof(64, 64), ...new Array(33).fill(sos)]);
     expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
