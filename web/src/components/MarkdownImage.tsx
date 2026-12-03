@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 
 import { useCheckedImage } from "hooks/useCheckedImage";
@@ -46,9 +46,19 @@ const MarkdownImage: React.FC<IMarkdownImage> = ({ src, alt, title, width, heigh
   const gatewayUrl = toGatewayUrl(src);
   const externalUrl = !gatewayUrl && src ? getSafeNavigationUrl(src) : undefined;
   const image = useCheckedImage(gatewayUrl ?? externalUrl ?? null);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
 
-  if (image.status === "ready")
-    return <StyledImg ref={image.ref} src={image.src} alt={alt ?? ""} {...{ title, width, height }} />;
+  if (image.status === "ready" && !broken)
+    return (
+      <StyledImg
+        ref={image.ref}
+        src={image.src}
+        alt={alt ?? ""}
+        onError={() => setBroken(true)}
+        {...{ title, width, height }}
+      />
+    );
 
   if (gatewayUrl) {
     if (image.status === "loading")

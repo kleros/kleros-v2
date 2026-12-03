@@ -67,9 +67,9 @@ const png = (b: Uint8Array): ImageInfo | null => {
 const jpeg = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   for (let i = 2; i + 9 < b.length; ) {
-    if (b[i] !== 0xff) return null;
-    // Any number of 0xFF fill bytes may precede a marker.
-    while (b[i + 1] === 0xff && i + 9 < b.length) i++;
+    // Like libjpeg, skip anything up to the next 0xFF that starts a marker: stray bytes, 0xFF fill and 0xFF00.
+    while (i + 9 < b.length && !(b[i] === 0xff && b[i + 1] !== 0x00 && b[i + 1] !== 0xff)) i++;
+    if (i + 9 >= b.length) break;
     const m = b[i + 1];
     if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) {
       i += 2;
@@ -213,27 +213,86 @@ const readCapped = async (
   }
 };
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RENDERED_FOREIGN_NS = new Set(["http://www.w3.org/1999/xhtml", "http://www.w3.org/1998/Math/MathML"]);
+const PLAIN_SVG_ELEMENTS = new Set([
+  "svg",
+  "g",
+  "defs",
+  "symbol",
+  "use",
+  "path",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "text",
+  "tspan",
+  "title",
+  "desc",
+  "metadata",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "clipPath",
+  "mask",
+  "style",
+]);
+const MAX_SVG_ELEMENTS = 5000;
+
+/** True when CSS or an attribute value can load nothing: only url(#fragment), no escapes, imports or data: URIs. */
+const isInert = (value: string) => !/\\|@import|data:|image(?:-set)?\s*\(|url\s*\(\s*["']?(?!#)/i.test(value);
+
 /**
- * An SVG drawn as an image still decodes rasters it embeds, and escapes let an embed hide from any text scan. So a
- * gateway SVG is refused if it can embed anything: raster elements, CSS image functions, escapes, entities, CDATA, or
- * an href that does not point inside the file. Comments are not stripped: a processing instruction can fake one.
+ * An SVG drawn as an image still decodes rasters it embeds, and text scans miss prefixes, escapes and entities. So the
+ * parsed tree must hold only plain SVG elements, every href must point inside the file, and no <use> may reach
+ * another <use>, which would let references multiply.
  */
-const svgHasNoEmbeds = (bytes: Uint8Array): boolean => {
-  const text = new TextDecoder().decode(bytes);
-  if (/&#|&(?!(?:amp|lt|gt|quot|apos);)|<!ENTITY|<!\[CDATA\[|\\/i.test(text)) return false;
-  if (/<\s*(?:image|feImage|foreignObject)\b|url\s*\(|image(?:-set)?\s*\(|@import/i.test(text)) return false;
-  for (const m of text.matchAll(/href\s*=\s*["']([^"']*)/gi)) if (!m[1].trim().startsWith("#")) return false;
-  return true;
+const isPlainSvg = (bytes: Uint8Array): boolean => {
+  if (typeof DOMParser === "undefined") return false;
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "image/svg+xml");
+  const elements = Array.from(doc.getElementsByTagName("*"));
+  if (elements.length > MAX_SVG_ELEMENTS || doc.documentElement?.localName !== "svg") return false;
+  if (doc.getElementsByTagName("parsererror").length > 0) return false;
+  return elements.every((el) => {
+    if (RENDERED_FOREIGN_NS.has(el.namespaceURI ?? "")) return false;
+    if (el.namespaceURI === SVG_NS && !PLAIN_SVG_ELEMENTS.has(el.localName)) return false;
+    if (el.localName === "style" && !isInert(el.textContent ?? "")) return false;
+    for (const attr of Array.from(el.attributes)) {
+      const isHref = attr.localName === "href";
+      if (isHref ? !attr.value.trim().startsWith("#") : !isInert(attr.value)) return false;
+    }
+    if (el.localName !== "use") return true;
+    const href = el.getAttribute("href") ?? el.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? "";
+    const target = doc.getElementById(href.trim().slice(1));
+    return !!target && target.localName !== "use" && target.getElementsByTagName("use").length === 0;
+  });
 };
 
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits, gateway: boolean): ImageInfo | null => {
   const info = readImageSize(bytes);
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
   if (!isAcceptable(info, limits, gateway) || bytes.length > byteLimit(info, limits)) return null;
-  return info.format !== "svg" || svgHasNoEmbeds(bytes) ? info : null;
+  return info.format !== "svg" || isPlainSvg(bytes) ? info : null;
 };
 
 const FETCH_TIMEOUT_MS = 30_000;
+const MAX_CONCURRENT_CHECKS = 4;
+
+let runningChecks = 0;
+const waitingChecks: (() => void)[] = [];
+
+/** Caps parallel checks, since each one can hold up to maxBytes in memory. */
+const acquireCheck = async () => {
+  while (runningChecks >= MAX_CONCURRENT_CHECKS) await new Promise<void>((resolve) => waitingChecks.push(resolve));
+  runningChecks++;
+};
+const releaseCheck = () => {
+  runningChecks--;
+  waitingChecks.shift()?.();
+};
 
 /** Aborts when the caller's signal aborts or after FETCH_TIMEOUT_MS, so a stalled host cannot hold a check open. */
 const withTimeout = (signal?: AbortSignal) => {
@@ -256,6 +315,7 @@ export const loadCheckedImage = async (
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) return null;
   const gateway = isGatewayUrl(url);
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  await acquireCheck();
   const timeout = withTimeout(signal);
   try {
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
@@ -270,6 +330,7 @@ export const loadCheckedImage = async (
   } catch {
     return null;
   } finally {
+    releaseCheck();
     timeout.clear();
     reader?.cancel().catch(() => {});
   }
