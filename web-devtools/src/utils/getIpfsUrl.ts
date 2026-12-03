@@ -8,7 +8,7 @@ const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})$/;
 export const getIpfsUrl = (value: unknown): string | null => {
   if (typeof value !== "string" || value.length === 0) return null;
   let path = value.trim();
-  if (path.startsWith("ipfs://")) path = "/ipfs/" + path.slice(7);
+  if (path.startsWith("ipfs://")) path = "/ipfs/" + path.slice(7).replace(/[?#].*$/, "");
   else if (path.startsWith("ipfs/")) path = "/" + path;
   else if (/^https:\/\//i.test(path)) {
     try {
@@ -17,6 +17,8 @@ export const getIpfsUrl = (value: unknown): string | null => {
       return null;
     }
   }
+  // The legacy double prefix that older NFT collections use.
+  if (path.startsWith("/ipfs/ipfs/")) path = path.slice(5);
   // An encoded slash or backslash could be decoded by a server into a different path.
   if (/%(?:2f|5c)/i.test(path)) return null;
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
