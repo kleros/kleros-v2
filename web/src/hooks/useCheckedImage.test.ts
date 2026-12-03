@@ -59,6 +59,17 @@ describe("useCheckedImage", () => {
     expect(result.current).toMatchObject({ status: "loading" });
   });
 
+  it("revokes a blob that resolves after unmount", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let resolve: (src: string) => void = () => {};
+    loadCheckedImage.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { unmount } = renderHook(() => useCheckedImage("https://other.example/late.png"));
+    await waitFor(() => expect(loadCheckedImage).toHaveBeenCalled());
+    unmount();
+    await act(async () => resolve("blob:late"));
+    expect(revoke).toHaveBeenCalledWith("blob:late");
+  });
+
   it("fails when the loader rejects", async () => {
     loadCheckedImage.mockRejectedValue(new Error("boom"));
     const { result } = renderHook(() => useCheckedImage("https://other.example/x.png"));

@@ -2,6 +2,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getIpfsUrl } from "./getIpfsUrl";
@@ -13,6 +14,9 @@ import {
   readImageSize,
   toGatewayUrl,
 } from "./imageGuard";
+
+// The SVG rule parses with DOMParser, which this node environment lacks.
+globalThis.DOMParser = new JSDOM().window.DOMParser;
 
 const GATEWAY = "https://cdn.kleros.link";
 const CIDV0 = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
@@ -206,6 +210,12 @@ describe("decoder quirks", () => {
     expect(isAllowedSize(readImageSize(gif))).toBe(false);
   });
 
+  it("skips JPEG bytes up to the next marker, as libjpeg does", () => {
+    const sof = (w: number, h: number) => [0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0x00, 0x12, 0x34, ...sof(60000, 60000)]);
+    expect(readImageSize(jpeg)).toMatchObject({ width: 60000, height: 60000 });
+  });
+
   it("skips JPEG 0xFF fill bytes before a marker", () => {
     const sof = (w: number, h: number) => [0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, ...sof(60000, 60000)]);
@@ -275,6 +285,28 @@ describe("loadCheckedImage", () => {
     svgpicomment: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><?pi <!-- ?><image href='data:image/png;base64,AAAA'/><!-- --></svg>"
     ),
+    svgprefixedfo: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' xmlns:s='http://www.w3.org/2000/svg'><s:foreignObject>" +
+        "<img xmlns='http://www.w3.org/1999/xhtml' src='data:image/png;base64,AAAA'/></s:foreignObject></svg>"
+    ),
+    svgprefixedset: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' xmlns:s='http://www.w3.org/2000/svg'><s:image href='#x'>" +
+        "<s:set attributeName='href' to='data:image/png;base64,AAAA'/></s:image></svg>"
+    ),
+    svguseloop: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><defs><g id='a'><rect/></g>" +
+        "<g id='b'><use href='#a'/><use href='#a'/></g></defs><use href='#b'/></svg>"
+    ),
+    svgcssescapeonly: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:\\75rl(x)}</style><rect/></svg>"
+    ),
+    svgentityonly: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><rect style='mask:&#117;rl(data:image/png;base64,AAAA)'/></svg>"
+    ),
+    svggradient: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='g'><stop offset='0'/>" +
+        "</linearGradient></defs><rect fill='url(#g)'/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -312,7 +344,7 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgdataname", "svginternalref"])(
+  it.each(["small", "gif", "bigsvg", "bigphoto", "exifphoto", "svgdataname", "svginternalref", "svggradient"])(
     "returns the gateway URL itself for %s",
     async (name) => {
       expect(await loadCheckedImage(at(name))).toBe(at(name));
@@ -337,6 +369,12 @@ describe("loadCheckedImage", () => {
     "svgtabscheme",
     "svgcdata",
     "svgpicomment",
+    "smallsvg",
+    "svgprefixedfo",
+    "svgprefixedset",
+    "svguseloop",
+    "svgcssescapeonly",
+    "svgentityonly",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });
