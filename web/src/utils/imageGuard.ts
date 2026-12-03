@@ -184,14 +184,15 @@ const isPlainWebpFrame = (b: Uint8Array, start: number, end: number): boolean =>
   return imageEnd === end || imageEnd + (size & 1) === end;
 };
 
-const countWebpFrames = (b: Uint8Array): number => {
+/** `complete` is false for the head check, which may cut the last frame; the full body must have no cut frame. */
+const countWebpFrames = (b: Uint8Array, complete = false): number => {
   let frames = 0;
   for (let i = 12; i + 8 <= b.length; ) {
     const size = u32le(b, i + 4);
     if (isTag(b, i, "ANMF")) {
       frames++;
-      // The head check sees only part of the file; a frame cut off there is judged on the full body.
-      if (i + 8 + size <= b.length && !isPlainWebpFrame(b, i + 8 + 16, i + 8 + size)) return Infinity;
+      const cut = i + 8 + size > b.length;
+      if (cut ? complete : !isPlainWebpFrame(b, i + 8 + 16, i + 8 + size)) return Infinity;
     }
     i += 8 + size + (size & 1);
   }
@@ -289,6 +290,7 @@ const isPlainJpeg = (b: Uint8Array): boolean => {
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null => {
   const info = readImageSize(bytes);
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
+  if (info.format === "webp" && countWebpFrames(bytes, true) === Infinity) return null;
   if (!isAllowedSize(info, limits) || bytes.length > limits.maxBytes) return null;
   return info.format !== "jpeg" || isPlainJpeg(bytes) ? info : null;
 };
