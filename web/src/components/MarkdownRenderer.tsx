@@ -10,6 +10,7 @@ import { isExternalLink } from "utils/linkUtils";
 import { sanitizeHref } from "utils/urlValidation";
 
 import ExternalLinkWarning from "components/ExternalLinkWarning";
+import MarkdownImage from "components/MarkdownImage";
 
 const MarkdownContainer = styled.div`
   font-size: 16px;
@@ -417,6 +418,9 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
                 </a>
               );
             },
+            img: ({ src, alt, title }) => (
+              <MarkdownImage src={src} alt={alt} title={title} onExternalImage={handleExternalLink} />
+            ),
           }}
         >
           {content}

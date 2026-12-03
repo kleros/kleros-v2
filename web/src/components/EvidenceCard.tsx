@@ -210,6 +210,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const { i18n } = useTranslation();
   const { id } = useParams();
+  const fileUrl = fileURI && fileURI !== "-" ? getIpfsUrl(fileURI) : null;
   const profileLink = `/profile/stakes/1?address=${sender}`;
 
   const transactionExplorerLink = useMemo(() => {
@@ -247,9 +248,9 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
             </StyledExternalLink>
           )}
         </BottomLeftContent>
-        {fileURI && fileURI !== "-" ? (
+        {fileUrl ? (
           <FileLinkContainer>
-            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.evidence_file&url=${getIpfsUrl(fileURI)}`}>
+            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.evidence_file&url=${fileUrl}`}>
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>

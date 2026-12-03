@@ -72,26 +72,24 @@ interface IPolicies {
 export const Policies: React.FC<IPolicies> = ({ disputePolicyURI, courtId, attachment }) => {
   const { id } = useParams();
   const { t } = useTranslation();
+  const attachmentUrl = attachment?.uri ? getIpfsUrl(attachment.uri) : null;
+  const disputePolicyUrl = disputePolicyURI ? getIpfsUrl(disputePolicyURI) : null;
 
   return (
     <Container>
       <StyledP>{t("misc.policy_documents")}</StyledP>
-      {!isUndefined(attachment) && !isUndefined(attachment.uri) ? (
-        <StyledInternalLink
-          to={`/attachment/?disputeId=${id}&title=misc.case_policy&url=${getIpfsUrl(attachment.uri)}`}
-        >
+      {attachmentUrl ? (
+        <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.case_policy&url=${attachmentUrl}`}>
           <StyledPaperclipIcon />
-          {attachment.label ?? t("misc.attachment")}
+          {attachment?.label ?? t("misc.attachment")}
         </StyledInternalLink>
       ) : null}
-      {isUndefined(disputePolicyURI) ? null : (
-        <StyledInternalLink
-          to={`/attachment/?disputeId=${id}&title=misc.dispute_policy&url=${getIpfsUrl(disputePolicyURI)}`}
-        >
+      {disputePolicyUrl ? (
+        <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.dispute_policy&url=${disputePolicyUrl}`}>
           <StyledPolicyIcon />
           {t("misc.dispute_policy")}
         </StyledInternalLink>
-      )}
+      ) : null}
       {isUndefined(courtId) ? null : (
         <StyledInternalLink to={`/courts/${courtId}/policy?section=description`}>
           <StyledPolicyIcon />

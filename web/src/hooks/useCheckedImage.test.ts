@@ -1,0 +1,63 @@
+import { act } from "react";
+
+import { renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { useCheckedImage } from "./useCheckedImage";
+
+const loadCheckedImage = vi.hoisted(() => vi.fn<(url: string | null) => Promise<string | null>>());
+vi.mock("utils/imageGuard", () => ({ loadCheckedImage }));
+
+describe("useCheckedImage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    loadCheckedImage.mockReset();
+  });
+
+  it("revokes a blob: result on unmount", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    loadCheckedImage.mockResolvedValue("blob:checked");
+    const { result, unmount } = renderHook(() => useCheckedImage("https://other.example/x.png"));
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:checked" }));
+    unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:checked");
+  });
+
+  it("does not revoke a gateway URL", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const url = "https://cdn.kleros.link/ipfs/QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
+    loadCheckedImage.mockResolvedValue(url);
+    const { result, unmount } = renderHook(() => useCheckedImage(url));
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: url }));
+    unmount();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("fails without loading when there is no URL", () => {
+    const { result } = renderHook(() => useCheckedImage(null));
+    expect(result.current).toMatchObject({ status: "failed" });
+    expect(loadCheckedImage).not.toHaveBeenCalled();
+  });
+
+  it("waits until the element is near the screen", async () => {
+    let notify: (entries: Partial<IntersectionObserverEntry>[]) => void = () => {};
+    const observe = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      vi.fn(function (this: unknown, callback: typeof notify, options: IntersectionObserverInit) {
+        notify = callback;
+        expect(options.rootMargin).toBe("200px");
+        return { observe, disconnect: vi.fn() };
+      })
+    );
+    loadCheckedImage.mockResolvedValue("blob:checked");
+    const { result } = renderHook(() => useCheckedImage("https://other.example/x.png"));
+    act(() => result.current.ref(document.createElement("img")));
+    expect(observe).toHaveBeenCalled();
+    expect(loadCheckedImage).not.toHaveBeenCalled();
+
+    act(() => notify([{ isIntersecting: true }]));
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:checked" }));
+    vi.unstubAllGlobals();
+  });
+});

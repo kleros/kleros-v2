@@ -6,6 +6,7 @@ import { usePublicClient } from "wagmi";
 
 import { extraDataToTokenInfo, GatedTokenInfo } from "utils/extradataToTokenInfo";
 import { getIpfsUrl } from "utils/getIpfsUrl";
+import { checkDataImage } from "utils/imageGuard";
 import { isAllowedImageDataUri } from "utils/urlValidation";
 
 import { useRoundDetailsQuery } from "./queries/useRoundDetailsQuery";
@@ -151,8 +152,8 @@ export function useGatedTokenInfo(disputeId: string, currentRoundIndex: number) 
         // which is optional
         const metadata = await response.json();
         let imageUri = metadata.image ? resolveUri(metadata.image) : null;
-        if (imageUri?.toLowerCase().startsWith("data:") && !isAllowedImageDataUri(imageUri)) {
-          imageUri = null;
+        if (imageUri?.toLowerCase().startsWith("data:")) {
+          imageUri = isAllowedImageDataUri(imageUri) ? checkDataImage(imageUri) : null;
         }
         const nftName = metadata.name || null;
 
@@ -187,7 +188,7 @@ const resolveUri = (uri: string) => {
   }
 
   if (lower.startsWith("ipfs://") || lower.includes("/ipfs/") || lower.startsWith("ipfs/")) {
-    return getIpfsUrl(uri);
+    return getIpfsUrl(uri) ?? uri;
   }
 
   if (lower.startsWith("ar://")) {

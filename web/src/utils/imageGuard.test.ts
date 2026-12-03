@@ -1,0 +1,231 @@
+// @vitest-environment node
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { getIpfsUrl } from "./getIpfsUrl";
+import {
+  checkDataImage,
+  IMAGE_LIMITS,
+  isAllowedSize,
+  loadCheckedImage,
+  readImageSize,
+  toGatewayUrl,
+} from "./imageGuard";
+
+const GATEWAY = "https://cdn.kleros.link";
+const CIDV0 = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
+const CIDV1 = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+
+const pngHeader = (width: number, height: number, frames?: number) => {
+  const parts = [Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
+  const chunk = (type: string, data: Uint8Array) => {
+    const c = new Uint8Array(12 + data.length);
+    new DataView(c.buffer).setUint32(0, data.length);
+    c.set(
+      [...type].map((ch) => ch.charCodeAt(0)),
+      4
+    );
+    c.set(data, 8);
+    return c;
+  };
+  const ihdr = new Uint8Array(13);
+  new DataView(ihdr.buffer).setUint32(0, width);
+  new DataView(ihdr.buffer).setUint32(4, height);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  parts.push(chunk("IHDR", ihdr));
+  if (frames) {
+    const a = new Uint8Array(8);
+    new DataView(a.buffer).setUint32(0, frames);
+    parts.push(chunk("acTL", a));
+  }
+  parts.push(chunk("IDAT", new Uint8Array(4)));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+};
+const padded = (head: Uint8Array, size: number) => {
+  const out = new Uint8Array(size);
+  out.set(head);
+  return out;
+};
+const jpegHeader = (w: number, h: number) => {
+  const soiApp0 = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0];
+  const sof0 = [0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
+  return Uint8Array.from([...soiApp0, ...sof0]);
+};
+const gifHeader = (w: number, h: number) =>
+  Uint8Array.from([71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 0, 0, 0, 0x2c]);
+// A static or animated GIF whose LZW data is full of 0x2C bytes.
+const gifFile = (w: number, h: number, frameCount: number, dataBytes = 60_000) => {
+  const out = [71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 0x80, 0, 0, ...new Array(6).fill(0)];
+  for (let f = 0; f < frameCount; f++) {
+    out.push(0x21, 0xf9, 4, 0, 0, 0, 0, 0);
+    out.push(0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, 2);
+    for (let left = Math.floor(dataBytes / frameCount); left > 0; left -= 255) {
+      const n = Math.min(255, left);
+      out.push(n, ...new Array(n).fill(0x2c));
+    }
+    out.push(0);
+  }
+  out.push(0x3b);
+  return Uint8Array.from(out);
+};
+
+describe("toGatewayUrl", () => {
+  it.each([
+    [`/ipfs/${CIDV0}/logo.png`, `${GATEWAY}/ipfs/${CIDV0}/logo.png`],
+    [`ipfs://${CIDV0}`, `${GATEWAY}/ipfs/${CIDV0}`],
+    [`ipfs/${CIDV1}`, `${GATEWAY}/ipfs/${CIDV1}`],
+    [`https://ipfs.io/ipfs/${CIDV0}/a.png`, `${GATEWAY}/ipfs/${CIDV0}/a.png`],
+  ])("maps %s to the gateway", (input, expected) => {
+    expect(toGatewayUrl(input)).toBe(expected);
+    expect(getIpfsUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    ".evil.example/x.png",
+    "@evil.example/x.png",
+    "https://evil.example/x.png",
+    "//evil.example/x",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "/ipfs/short/x",
+    `/ipfs/${CIDV0}/../../x`,
+    `/ipfs/${CIDV0}@evil.example`,
+    `/ipfs/${CIDV0}?x=1`,
+    "",
+    undefined,
+    "https://evil.example/not-ipfs/x",
+  ])("rejects %s", (input) => {
+    expect(toGatewayUrl(input)).toBeNull();
+  });
+});
+
+describe("IMAGE_LIMITS", () => {
+  it("pins the agreed limits", () => {
+    expect(IMAGE_LIMITS).toEqual({
+      maxSide: 8192,
+      maxPixels: 50_000_000,
+      maxBytes: 20_000_000,
+      maxSvgBytes: 1_000_000,
+      headBytes: 65_536,
+    });
+  });
+});
+
+describe("readImageSize and isAllowedSize", () => {
+  it("allows images within the limits", () => {
+    expect(isAllowedSize(readImageSize(pngHeader(512, 512)))).toBe(true);
+    expect(isAllowedSize(readImageSize(jpegHeader(800, 600)))).toBe(true);
+    expect(isAllowedSize(readImageSize(gifHeader(400, 300)))).toBe(true);
+    expect(isAllowedSize(readImageSize(pngHeader(6000, 4000)))).toBe(true);
+  });
+
+  it("counts GIF frames by block, not by 0x2C bytes in the image data", () => {
+    expect(readImageSize(gifFile(400, 300, 1))?.frames).toBe(1);
+    expect(isAllowedSize(readImageSize(gifFile(400, 300, 1)))).toBe(true);
+    expect(readImageSize(gifFile(400, 300, 12, 12_000))?.frames).toBe(12);
+    expect(isAllowedSize(readImageSize(gifFile(2000, 2000, 20, 20_000)))).toBe(false);
+  });
+
+  it("rejects oversized, many-frame and non-image input", () => {
+    expect(isAllowedSize(readImageSize(pngHeader(60000, 60000)))).toBe(false);
+    expect(isAllowedSize(readImageSize(pngHeader(9000, 10)))).toBe(false);
+    expect(isAllowedSize(readImageSize(pngHeader(1000, 1000, 500)))).toBe(false);
+    expect(isAllowedSize(readImageSize(pngHeader(8000, 8000)))).toBe(false);
+    expect(isAllowedSize(readImageSize(jpegHeader(60000, 60000)))).toBe(false);
+    expect(isAllowedSize(readImageSize(new TextEncoder().encode("<!doctype html><script>x</script>")))).toBe(false);
+  });
+});
+
+describe("loadCheckedImage", () => {
+  const files: Record<string, Uint8Array> = {
+    small: pngHeader(512, 512),
+    huge: pngHeader(60000, 60000),
+    html: new TextEncoder().encode("<!doctype html><p>not an image</p>"),
+    bigsvg: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'>" + " ".repeat(300_000) + "</svg>"),
+    smallsvg: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><script>x</script></svg>"),
+    bigsvg2: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'>" + " ".repeat(1_100_000) + "</svg>"),
+    gif: gifFile(400, 300, 1),
+    hugepadded: padded(pngHeader(60000, 60000), 3_000_000),
+    bigphoto: padded(jpegHeader(6000, 4000), 200_000),
+  };
+  const seen: http.IncomingHttpHeaders[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers);
+    const body = files[(req.url ?? "").split("/").pop() ?? ""];
+    if (!body) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    res.end(body);
+  });
+  const OTHER = "https://other.example";
+  const at = (name: string) => `${GATEWAY}/ipfs/${CIDV0}/${name}`;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      realFetch(String(url).replace(GATEWAY, base).replace(OTHER, base), init)
+    );
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    server.close();
+  });
+
+  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto"])("returns the gateway URL itself for %s", async (name) => {
+    expect(await loadCheckedImage(at(name))).toBe(at(name));
+  });
+
+  it.each(["bigsvg2", "huge", "hugepadded", "html", "missing"])("returns null for gateway file %s", async (name) => {
+    expect(await loadCheckedImage(at(name))).toBeNull();
+  });
+
+  it("returns a blob URL for an image within the limits on another host", async () => {
+    expect(String(await loadCheckedImage(`${OTHER}/small`))).toMatch(/^blob:/);
+  });
+
+  it.each([`${OTHER}/smallsvg`, `${OTHER}/huge`, "http://other.example/small", "javascript:alert(1)", null])(
+    "returns null for %s",
+    async (url) => {
+      expect(await loadCheckedImage(url)).toBeNull();
+    }
+  );
+
+  it("sends no Range or Referer header", () => {
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((h) => !h.range && !h.referer)).toBe(true);
+  });
+});
+
+describe("checkDataImage", () => {
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const smallPng = `data:image/png;base64,${b64(pngHeader(64, 64))}`;
+
+  it("returns a data: image within the limits", () => {
+    expect(checkDataImage(smallPng)).toBe(smallPng);
+    expect(checkDataImage(`data:image/gif;base64,${b64(gifFile(400, 300, 1))}`)).not.toBeNull();
+  });
+
+  it.each([
+    `data:image/png;base64,${b64(pngHeader(60000, 60000))}`,
+    `data:text/html;base64,${b64(new TextEncoder().encode("<p>x</p>"))}`,
+    `data:image/png;base64,${b64(new TextEncoder().encode("<p>x</p>"))}`,
+    "data:image/png;base64,!!!",
+    "https://x.example/a.png",
+  ])("returns null for %s", (value) => {
+    expect(checkDataImage(value)).toBeNull();
+  });
+});
