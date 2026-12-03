@@ -307,6 +307,26 @@ describe("loadCheckedImage", () => {
       "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='g'><stop offset='0'/>" +
         "</linearGradient></defs><rect fill='url(#g)'/></svg>"
     ),
+    svgprefixeduse: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' xmlns:s='http://www.w3.org/2000/svg'><defs><g id='a'><rect/></g>" +
+        "<g id='b'><s:use href='#a'/><s:use href='#a'/></g></defs><use href='#b'/></svg>"
+    ),
+    svgmaskchain: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><defs><mask id='m1'><rect/></mask>" +
+        "<mask id='m2'><rect mask='url(#m1)'/><rect mask='url(#m1)'/></mask></defs><rect mask='url(#m2)'/></svg>"
+    ),
+    svgstylesheetpi: new TextEncoder().encode(
+      "<?xml-stylesheet type='text/css' href='data:text/css,rect%7Bfill:red%7D'?>" +
+        "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>"
+    ),
+    svgstylefanout: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{mask:url(#m)}</style>" +
+        `<defs><mask id='m'>${"<circle/>".repeat(100)}</mask></defs>${"<rect/>".repeat(300)}</svg>`
+    ),
+    svgxmldecl: new TextEncoder().encode(
+      "<?xml version='1.0' encoding='UTF-8'?><svg xmlns='http://www.w3.org/2000/svg'>" +
+        "<clipPath id='c'><rect/></clipPath><rect clip-path='url(#c)'/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -344,12 +364,19 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "bigsvg", "bigphoto", "exifphoto", "svgdataname", "svginternalref", "svggradient"])(
-    "returns the gateway URL itself for %s",
-    async (name) => {
-      expect(await loadCheckedImage(at(name))).toBe(at(name));
-    }
-  );
+  it.each([
+    "small",
+    "gif",
+    "bigsvg",
+    "bigphoto",
+    "exifphoto",
+    "svgdataname",
+    "svginternalref",
+    "svggradient",
+    "svgxmldecl",
+  ])("returns the gateway URL itself for %s", async (name) => {
+    expect(await loadCheckedImage(at(name))).toBe(at(name));
+  });
 
   it.each([
     "bigsvg2",
@@ -375,6 +402,10 @@ describe("loadCheckedImage", () => {
     "svguseloop",
     "svgcssescapeonly",
     "svgentityonly",
+    "svgprefixeduse",
+    "svgmaskchain",
+    "svgstylesheetpi",
+    "svgstylefanout",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });

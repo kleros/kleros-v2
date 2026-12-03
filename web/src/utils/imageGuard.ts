@@ -240,35 +240,69 @@ const PLAIN_SVG_ELEMENTS = new Set([
   "mask",
   "style",
 ]);
-const MAX_SVG_ELEMENTS = 5000;
+const MAX_SVG_ELEMENTS = 2000;
+const MAX_SVG_REFERENCE_COST = 20_000;
+const PLAIN_ID = /^[A-Za-z_][\w.-]*$/;
+const URL_REFERENCE = /url\(\s*["']?#([^"')\s]*)/gi;
 
 /** True when CSS or an attribute value can load nothing: only url(#fragment), no escapes, imports or data: URIs. */
 const isInert = (value: string) => !/\\|@import|data:|image(?:-set)?\s*\(|url\s*\(\s*["']?(?!#)/i.test(value);
 
+/** Ids an element points at through href or url(#id), or null when one is not a plain fragment. */
+const referencesOf = (el: Element): string[] | null => {
+  const ids: string[] = [];
+  for (const attr of Array.from(el.attributes)) {
+    if (attr.localName === "href") {
+      const id = attr.value.trim();
+      if (!id.startsWith("#") || !PLAIN_ID.test(id.slice(1))) return null;
+      ids.push(id.slice(1));
+    } else if (!isInert(attr.value)) return null;
+    else ids.push(...Array.from(attr.value.matchAll(URL_REFERENCE), (m) => m[1]));
+  }
+  if (el.localName === "style") {
+    const css = el.textContent ?? "";
+    if (!isInert(css)) return null;
+    ids.push(...Array.from(css.matchAll(URL_REFERENCE), (m) => m[1]));
+  }
+  return ids.every((id) => PLAIN_ID.test(id)) ? ids : null;
+};
+
 /**
  * An SVG drawn as an image still decodes rasters it embeds, and text scans miss prefixes, escapes and entities. So the
- * parsed tree must hold only plain SVG elements, every href must point inside the file, and no <use> may reach
- * another <use>, which would let references multiply.
+ * parsed tree must hold only plain SVG elements, and every reference must resolve to an element that references
+ * nothing itself, so references cannot chain or multiply. Processing instructions other than the XML declaration
+ * are refused, since an xml-stylesheet one attaches CSS that no element holds.
  */
 const isPlainSvg = (bytes: Uint8Array): boolean => {
   if (typeof DOMParser === "undefined") return false;
-  const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "image/svg+xml");
+  const text = new TextDecoder().decode(bytes);
+  if (/<\?(?!xml\s)/i.test(text)) return false;
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const elements = Array.from(doc.getElementsByTagName("*"));
   if (elements.length > MAX_SVG_ELEMENTS || doc.documentElement?.localName !== "svg") return false;
   if (doc.getElementsByTagName("parsererror").length > 0) return false;
-  return elements.every((el) => {
+  const referencing = new Set<Element>();
+  const references: { id: string; weight: number }[] = [];
+  for (const el of elements) {
     if (RENDERED_FOREIGN_NS.has(el.namespaceURI ?? "")) return false;
     if (el.namespaceURI === SVG_NS && !PLAIN_SVG_ELEMENTS.has(el.localName)) return false;
-    if (el.localName === "style" && !isInert(el.textContent ?? "")) return false;
-    for (const attr of Array.from(el.attributes)) {
-      const isHref = attr.localName === "href";
-      if (isHref ? !attr.value.trim().startsWith("#") : !isInert(attr.value)) return false;
-    }
-    if (el.localName !== "use") return true;
-    const href = el.getAttribute("href") ?? el.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? "";
-    const target = doc.getElementById(href.trim().slice(1));
-    return !!target && target.localName !== "use" && target.getElementsByTagName("use").length === 0;
-  });
+    const ids = referencesOf(el);
+    if (!ids) return false;
+    if (ids.length > 0) referencing.add(el);
+    // A style rule can apply to every element, so its references count once per element.
+    const weight = el.localName === "style" ? elements.length : 1;
+    references.push(...ids.map((id) => ({ id, weight })));
+  }
+  let cost = 0;
+  for (const { id, weight } of references) {
+    const target = doc.getElementById(id);
+    if (!target) return false;
+    const subtree = [target, ...Array.from(target.getElementsByTagName("*"))];
+    if (subtree.some((el) => referencing.has(el))) return false;
+    cost += weight * subtree.length;
+    if (cost > MAX_SVG_REFERENCE_COST) return false;
+  }
+  return true;
 };
 
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits, gateway: boolean): ImageInfo | null => {
