@@ -36,7 +36,8 @@ export const toGatewayUrl = (value: unknown): string | null => {
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
   if (!match || !CID.test(match[1])) return null;
   const url = new URL(path, GATEWAY_ORIGIN);
-  return url.origin === GATEWAY_ORIGIN && url.pathname.split("/")[2] === match[1] ? url.href : null;
+  const segments = url.pathname.split("/");
+  return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === match[1] ? url.href : null;
 };
 
 const u32 = (b: Uint8Array, i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
@@ -106,8 +107,11 @@ const gif = (b: Uint8Array): ImageInfo | null => {
       height = Math.max(height, u16le(b, i + 3) + u16le(b, i + 7));
       const packed = b[i + 9];
       i = skipSubBlocks(i + 11 + (packed & 0x80 ? 3 << ((packed & 7) + 1) : 0));
-    } else if (block === 0x21) i = skipSubBlocks(i + 2);
-    else break;
+    } else if (block === 0x21) {
+      // Decoders read a graphic control extension as 4 bytes whatever its length byte says.
+      if (b[i + 1] === 0xf9 && b[i + 2] !== 4) return null;
+      i = skipSubBlocks(i + 2);
+    } else break;
   }
   return { format: "gif", width, height, frames: Math.max(1, frames) };
 };
@@ -241,21 +245,36 @@ const PLAIN_SVG_ELEMENTS = new Set([
   "style",
 ]);
 const MAX_SVG_ELEMENTS = 2000;
-const MAX_SVG_REFERENCE_COST = 20_000;
+// Bytes of markup that references may draw again, so fan-out to a heavy target is bounded.
+const MAX_SVG_REFERENCE_BYTES = 2_000_000;
+const MAX_SVG_ASPECT = 50;
 const PLAIN_ID = /^[A-Za-z_][\w.-]*$/;
 const URL_REFERENCE = /url\(\s*["']?#([^"')\s]*)/gi;
 
-/**
- * True when CSS or an attribute value can load nothing: only url(#fragment), and no escapes, imports, data: URIs or
- * custom properties, which could carry a url() away from the element that uses it.
- */
-const isInert = (value: string) =>
-  !/\\|@import|data:|(?:var|env|attr|image|image-set)\s*\(|--[\w-]*\s*:|url\s*\(\s*["']?(?!#)/i.test(value);
+// Escapes, imports, data: URIs, CSS functions that load or indirect, custom properties (which could carry a url()
+// away from its element), costly filters and animations, and any url() that is not a #fragment.
+const LOADING_CSS = new RegExp(
+  [
+    String.raw`\\`,
+    "@import",
+    "@keyframes",
+    "data:",
+    String.raw`(?:var|env|attr|image|image-set)\s*\(`,
+    String.raw`--[\w-]*\s*:`,
+    String.raw`(?:filter|animation[\w-]*)\s*:`,
+    String.raw`url\s*\(\s*["']?(?!#)`,
+  ].join("|"),
+  "i"
+);
+
+/** True when CSS or an attribute value can load nothing and costs nothing extra to draw. */
+const isInert = (value: string) => !LOADING_CSS.test(value);
 
 /** Ids an element points at through href or url(#id), or null when one is not a plain fragment. */
 const referencesOf = (el: Element): string[] | null => {
   const ids: string[] = [];
   for (const attr of Array.from(el.attributes)) {
+    if (attr.localName === "filter" || attr.localName.startsWith("animation")) return null;
     if (attr.localName === "href") {
       const id = attr.value.trim();
       if (!id.startsWith("#") || !PLAIN_ID.test(id.slice(1))) return null;
@@ -269,6 +288,28 @@ const referencesOf = (el: Element): string[] | null => {
     if (!isInert(css) || /url\s*\(/i.test(css)) return null;
   }
   return ids.every((id) => PLAIN_ID.test(id)) ? ids : null;
+};
+
+/** The root's declared size and aspect ratio, since the page lays the image out at that ratio. */
+const hasSaneSize = (root: Element): boolean => {
+  const length = (name: string) => {
+    const value = root.getAttribute(name)?.trim();
+    if (!value || value.endsWith("%")) return null;
+    const n = Number.parseFloat(value);
+    return Number.isFinite(n) && n > 0 ? n : NaN;
+  };
+  const box = (root.getAttribute("viewBox") ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const pairs: [number | null, number | null][] = [[length("width"), length("height")]];
+  if (box.length === 4) pairs.push([box[2], box[3]]);
+  return pairs.every(([w, h]) => {
+    if (Number.isNaN(w) || Number.isNaN(h)) return false;
+    if ((w ?? 0) > IMAGE_LIMITS.maxSide || (h ?? 0) > IMAGE_LIMITS.maxSide) return false;
+    if (w === null || h === null) return true;
+    return w > 0 && h > 0 && Math.max(w / h, h / w) <= MAX_SVG_ASPECT;
+  });
 };
 
 /**
@@ -291,6 +332,7 @@ const isPlainSvg = (bytes: Uint8Array): boolean => {
   const elements = Array.from(doc.getElementsByTagName("*"));
   if (elements.length > MAX_SVG_ELEMENTS || doc.documentElement?.localName !== "svg") return false;
   if (doc.getElementsByTagName("parsererror").length > 0) return false;
+  if (!hasSaneSize(doc.documentElement)) return false;
   const referencing = new Set<Element>();
   const references: string[] = [];
   for (const el of elements) {
@@ -301,14 +343,25 @@ const isPlainSvg = (bytes: Uint8Array): boolean => {
     if (ids.length > 0) referencing.add(el);
     references.push(...ids);
   }
+  const markupBytes = (el: Element) =>
+    32 + Array.from(el.attributes).reduce((n, a) => n + a.name.length + a.value.length, 0);
+  const targetBytes = new Map<string, number>();
   let cost = 0;
   for (const id of references) {
-    const target = doc.getElementById(id);
-    if (!target) return false;
-    const subtree = [target, ...Array.from(target.getElementsByTagName("*"))];
-    if (subtree.some((el) => referencing.has(el))) return false;
-    cost += subtree.length;
-    if (cost > MAX_SVG_REFERENCE_COST) return false;
+    let bytes = targetBytes.get(id);
+    if (bytes === undefined) {
+      const target = doc.getElementById(id);
+      if (!target) return false;
+      const subtree = [target, ...Array.from(target.getElementsByTagName("*"))];
+      if (subtree.some((el) => referencing.has(el))) return false;
+      bytes = subtree.reduce(
+        (n, el) => n + markupBytes(el) + (el.childElementCount ? 0 : (el.textContent?.length ?? 0)),
+        0
+      );
+      targetBytes.set(id, bytes);
+    }
+    cost += bytes;
+    if (cost > MAX_SVG_REFERENCE_BYTES) return false;
   }
   return true;
 };
@@ -326,11 +379,27 @@ const MAX_CONCURRENT_CHECKS = 4;
 let runningChecks = 0;
 const waitingChecks: (() => void)[] = [];
 
-/** Caps parallel checks, since each one can hold up to maxBytes in memory. */
-const acquireCheck = async () => {
-  while (runningChecks >= MAX_CONCURRENT_CHECKS) await new Promise<void>((resolve) => waitingChecks.push(resolve));
-  runningChecks++;
-};
+/** Caps parallel checks, since each one can hold up to maxBytes in memory. Resolves false if aborted while waiting. */
+const acquireCheck = (signal?: AbortSignal) =>
+  new Promise<boolean>((resolve) => {
+    if (signal?.aborted) return resolve(false);
+    if (runningChecks < MAX_CONCURRENT_CHECKS) {
+      runningChecks++;
+      return resolve(true);
+    }
+    const start = () => {
+      signal?.removeEventListener("abort", cancel);
+      runningChecks++;
+      resolve(true);
+    };
+    const cancel = () => {
+      const index = waitingChecks.indexOf(start);
+      if (index >= 0) waitingChecks.splice(index, 1);
+      resolve(false);
+    };
+    waitingChecks.push(start);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
 const releaseCheck = () => {
   runningChecks--;
   waitingChecks.shift()?.();
@@ -357,7 +426,7 @@ export const loadCheckedImage = async (
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) return null;
   const gateway = isGatewayUrl(url);
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  await acquireCheck();
+  if (!(await acquireCheck(signal))) return null;
   const timeout = withTimeout(signal);
   try {
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
