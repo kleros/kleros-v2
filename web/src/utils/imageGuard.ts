@@ -213,25 +213,13 @@ const readCapped = async (
   }
 };
 
-const stripXmlComments = (text: string) => {
-  let out = "";
-  let i = 0;
-  for (let open = text.indexOf("<!--"); open !== -1; open = text.indexOf("<!--", i)) {
-    out += text.slice(i, open);
-    const close = text.indexOf("-->", open + 4);
-    if (close === -1) return out;
-    i = close + 3;
-  }
-  return out + text.slice(i);
-};
-
 /**
  * An SVG drawn as an image still decodes rasters it embeds, and escapes let an embed hide from any text scan. So a
  * gateway SVG is refused if it can embed anything: raster elements, CSS image functions, escapes, entities, CDATA, or
- * an href that does not point inside the file.
+ * an href that does not point inside the file. Comments are not stripped: a processing instruction can fake one.
  */
 const svgHasNoEmbeds = (bytes: Uint8Array): boolean => {
-  const text = stripXmlComments(new TextDecoder().decode(bytes));
+  const text = new TextDecoder().decode(bytes);
   if (/&#|&(?!(?:amp|lt|gt|quot|apos);)|<!ENTITY|<!\[CDATA\[|\\/i.test(text)) return false;
   if (/<\s*(?:image|feImage|foreignObject)\b|url\s*\(|image(?:-set)?\s*\(|@import/i.test(text)) return false;
   for (const m of text.matchAll(/href\s*=\s*["']([^"']*)/gi)) if (!m[1].trim().startsWith("#")) return false;

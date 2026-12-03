@@ -272,6 +272,9 @@ describe("loadCheckedImage", () => {
     svginternalref: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><!-- Generator: x --><defs><path id='p'/></defs><use href='#p'/></svg>"
     ),
+    svgpicomment: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><?pi <!-- ?><image href='data:image/png;base64,AAAA'/><!-- --></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -333,6 +336,7 @@ describe("loadCheckedImage", () => {
     "svgstyleurl",
     "svgtabscheme",
     "svgcdata",
+    "svgpicomment",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });
