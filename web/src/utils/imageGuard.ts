@@ -213,43 +213,28 @@ const readCapped = async (
   }
 };
 
-const decodeXmlRefs = (t: string) =>
-  t.replace(/&#x([0-9a-f]+);?|&#(\d+);?/gi, (_, hex: string | undefined, dec: string | undefined) =>
-    String.fromCodePoint(hex ? Number.parseInt(hex, 16) : Number(dec))
-  );
-const decodeCssEscapes = (t: string) =>
-  t.replace(/\\([0-9a-f]{1,6})[ \t\n\r\f]?|\\([^\n0-9a-f])/gi, (_, hex: string | undefined, ch: string | undefined) =>
-    hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (ch ?? "")
-  );
+const stripXmlComments = (text: string) => {
+  let out = "";
+  let i = 0;
+  for (let open = text.indexOf("<!--"); open !== -1; open = text.indexOf("<!--", i)) {
+    out += text.slice(i, open);
+    const close = text.indexOf("-->", open + 4);
+    if (close === -1) return out;
+    i = close + 3;
+  }
+  return out + text.slice(i);
+};
 
 /**
- * An SVG drawn as an image still decodes embedded data: rasters, so each one must pass the same checks. XML and CSS
- * escapes are decoded first, every data: URI counts whatever its MIME type, and anything not base64 is refused.
+ * An SVG drawn as an image still decodes rasters it embeds, and escapes let an embed hide from any text scan. So a
+ * gateway SVG is refused if it can embed anything: raster elements, CSS image functions, escapes, entities, CDATA, or
+ * an href that does not point inside the file.
  */
-const svgEmbedsOk = (bytes: Uint8Array, limits: ImageLimits): boolean => {
-  let text: string;
-  try {
-    text = decodeCssEscapes(decodeXmlRefs(new TextDecoder().decode(bytes)));
-  } catch {
-    return false;
-  }
-  if (/<!ENTITY/i.test(text)) return false;
-  const lower = text.toLowerCase();
-  if (lower.length !== text.length) return false;
-  let i = lower.indexOf("data");
-  while (i !== -1) {
-    let j = i + 4;
-    while (/\s/.test(text[j] ?? "")) j++;
-    if (text[j] === ":") {
-      const comma = text.indexOf(",", j);
-      if (comma < 0 || comma - j > 200 || !/;\s*base64\s*$/.test(lower.slice(j + 1, comma))) return false;
-      let k = comma + 1;
-      while (k < text.length && /[A-Za-z0-9+/=\s]/.test(text[k])) k++;
-      if (!checkDataImage(`data:image/png;base64,${text.slice(comma + 1, k)}`, limits)) return false;
-      j = k;
-    }
-    i = lower.indexOf("data", j);
-  }
+const svgHasNoEmbeds = (bytes: Uint8Array): boolean => {
+  const text = stripXmlComments(new TextDecoder().decode(bytes));
+  if (/&#|&(?!(?:amp|lt|gt|quot|apos);)|<!ENTITY|<!\[CDATA\[|\\/i.test(text)) return false;
+  if (/<\s*(?:image|feImage|foreignObject)\b|url\s*\(|image(?:-set)?\s*\(|@import/i.test(text)) return false;
+  for (const m of text.matchAll(/href\s*=\s*["']([^"']*)/gi)) if (!m[1].trim().startsWith("#")) return false;
   return true;
 };
 
@@ -257,7 +242,7 @@ const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits, gateway: bool
   const info = readImageSize(bytes);
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
   if (!isAcceptable(info, limits, gateway) || bytes.length > byteLimit(info, limits)) return null;
-  return info.format !== "svg" || svgEmbedsOk(bytes, limits) ? info : null;
+  return info.format !== "svg" || svgHasNoEmbeds(bytes) ? info : null;
 };
 
 const FETCH_TIMEOUT_MS = 30_000;

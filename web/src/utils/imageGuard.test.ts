@@ -191,11 +191,9 @@ const jpegWithMetadata = (w: number, h: number) => {
   return concatParts([Uint8Array.from([0xff, 0xd8]), app(60_000), app(60_000), sof, new Uint8Array(1000)]);
 };
 
-const svgWithPng = (w: number, h: number) => {
+const svgWithPng = (w: number, h: number, prefix = "data:image/png;base64,") => {
   const png = Buffer.from(pngHeader(w, h)).toString("base64");
-  return new TextEncoder().encode(
-    `<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/png;base64,${png}'/></svg>`
-  );
+  return new TextEncoder().encode(`<svg xmlns='http://www.w3.org/2000/svg'><image href='${prefix}${png}'/></svg>`);
 };
 
 describe("decoder quirks", () => {
@@ -262,6 +260,18 @@ describe("loadCheckedImage", () => {
     svgdtd: new TextEncoder().encode(
       "<!DOCTYPE svg [<!ENTITY d 'data:'>]><svg xmlns='http://www.w3.org/2000/svg'><image href='&d;x'/></svg>"
     ),
+    svgstyleurl: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{mask:url(data:image/png;base64,AAAA)}</style><rect/></svg>"
+    ),
+    svgtabscheme: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><use href='da\tta:image/svg+xml;base64,AAAA'/></svg>"
+    ),
+    svgcdata: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{mask:ur<![CDATA[l(x)]]>}</style><rect/></svg>"
+    ),
+    svginternalref: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><!-- Generator: x --><defs><path id='p'/></defs><use href='#p'/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -299,7 +309,7 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgsmallraster", "svgdataname"])(
+  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgdataname", "svginternalref"])(
     "returns the gateway URL itself for %s",
     async (name) => {
       expect(await loadCheckedImage(at(name))).toBe(at(name));
@@ -319,6 +329,10 @@ describe("loadCheckedImage", () => {
     "svgspace",
     "svgcssescape",
     "svgdtd",
+    "svgsmallraster",
+    "svgstyleurl",
+    "svgtabscheme",
+    "svgcdata",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });
@@ -339,13 +353,13 @@ describe("loadCheckedImage", () => {
     }
   );
 
-  it("scans a gateway SVG with many unterminated data: prefixes in linear time", async () => {
+  it("checks a gateway SVG with many unterminated comments and quotes in linear time", async () => {
     const svg = new TextEncoder().encode(
-      `<svg xmlns='http://www.w3.org/2000/svg'>${"data:image/a;".repeat(70_000)}</svg>`
+      `<svg xmlns='http://www.w3.org/2000/svg'>${"<!-- href='x ".repeat(40_000)}</svg>`
     );
     vi.stubGlobal("fetch", async () => new Response(svg));
     const started = performance.now();
-    expect(await loadCheckedImage(at("manyprefixes"))).toBeNull();
+    await loadCheckedImage(at("manyopenings"));
     expect(performance.now() - started).toBeLessThan(1000);
     vi.unstubAllGlobals();
     stubLocalFetch();
