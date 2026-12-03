@@ -334,6 +334,7 @@ const DisputeTemplateView = () => {
 };
 
 const Overview: React.FC<{ disputeDetails: DisputeDetails | undefined }> = ({ disputeDetails }) => {
+  const policyUrl = disputeDetails?.policyURI ? getIpfsUrl(disputeDetails.policyURI) : null;
   return (
     <Container>
       <h1>{disputeDetails?.title ?? INVALID_DISPUTE_DATA_ERROR}</h1>
@@ -359,8 +360,8 @@ const Overview: React.FC<{ disputeDetails: DisputeDetails | undefined }> = ({ di
       <ShadeArea>
         <p>Make sure you read and understand the Policies</p>
         <LinkContainer>
-          {disputeDetails?.policyURI && (
-            <StyledA href={getIpfsUrl(disputeDetails?.policyURI)} target="_blank" rel="noreferrer">
+          {policyUrl && (
+            <StyledA href={policyUrl} target="_blank" rel="noreferrer">
               <PolicyIcon />
               Dispute Policy
             </StyledA>

@@ -7,6 +7,7 @@ import { usePublicClient } from "wagmi";
 import { DisputeKits } from "consts/index";
 import { extraDataToTokenInfo, GatedTokenInfo } from "utils/extradataToTokenInfo";
 import { getIpfsUrl } from "utils/getIpfsUrl";
+import { checkDataImage } from "utils/imageGuard";
 
 import { useRoundDetailsQuery } from "./queries/useRoundDetailsQuery";
 import { useDisputeKitAddresses } from "./useDisputeKitAddresses";
@@ -160,7 +161,8 @@ export function useGatedTokenInfo(disputeId?: string, disputeKitAddress?: string
         // See https://github.com/ethereum/ercs/blob/master/ERCS/erc-721.md for ERC721 Metadata standard
         // which is optional
         const metadata = await response.json();
-        const imageUri = metadata.image ? resolveUri(metadata.image) : null;
+        let imageUri = metadata.image ? resolveUri(metadata.image) : null;
+        if (imageUri?.toLowerCase().startsWith("data:")) imageUri = checkDataImage(imageUri);
         const nftName = metadata.name || null;
 
         return { isERC721, tokenName, tokenSymbol, imageUri, nftName };
@@ -195,7 +197,7 @@ const resolveUri = (uri: string) => {
   }
 
   if (lower.startsWith("ipfs://") || lower.includes("/ipfs/") || lower.startsWith("ipfs/")) {
-    return getIpfsUrl(uri);
+    return getIpfsUrl(uri) ?? uri;
   }
 
   if (lower.startsWith("ar://")) {

@@ -213,6 +213,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const profileLink = `/profile/1/desc/all?address=${sender}`;
   const { id } = useParams();
+  const fileUrl = fileURI && fileURI !== "-" ? getIpfsUrl(fileURI) : null;
 
   const transactionExplorerLink = useMemo(() => {
     return getTxnExplorerLink(transactionHash ?? "");
@@ -242,9 +243,9 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
             <label>{formatDate(Number(timestamp), true)}</label>
           </StyledExternalLink>
         </BottomLeftContent>
-        {fileURI && fileURI !== "-" ? (
+        {fileUrl ? (
           <FileLinkContainer>
-            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Evidence File"}&url=${getIpfsUrl(fileURI)}`}>
+            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Evidence File"}&url=${fileUrl}`}>
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>

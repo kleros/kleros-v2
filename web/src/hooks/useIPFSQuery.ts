@@ -11,7 +11,9 @@ export const useIPFSQuery = (ipfsPath?: string) => {
     staleTime: Infinity,
     queryFn: async () => {
       if (isEnabled) {
-        return fetch(getIpfsUrl(ipfsPath)).then(async (res) => await res.json());
+        const url = getIpfsUrl(ipfsPath);
+        if (!url) throw new Error("Not an IPFS path");
+        return fetch(url).then(async (res) => await res.json());
       }
       return undefined;
     },

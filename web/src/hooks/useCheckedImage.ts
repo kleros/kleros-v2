@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+
+import { loadCheckedImage } from "utils/imageGuard";
+
+export type CheckedImage = { status: "loading" } | { status: "ready"; src: string } | { status: "failed" };
+
+const useNearScreen = (element: Element | null) => {
+  const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
+
+  useEffect(() => {
+    if (near || !element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element, near]);
+
+  return near;
+};
+
+/**
+ * Runs an https image through `loadCheckedImage` once the element given to `ref` is within 200px of the viewport.
+ * The fetch is aborted, and a blob: result revoked, on unmount or URL change.
+ */
+export const useCheckedImage = (url: string | null): CheckedImage & { ref: (element: Element | null) => void } => {
+  const [element, ref] = useState<Element | null>(null);
+  const near = useNearScreen(element);
+  const [image, setImage] = useState<CheckedImage>({ status: "loading" });
+
+  useEffect(() => {
+    if (!url) {
+      setImage({ status: "failed" });
+      return;
+    }
+    setImage({ status: "loading" });
+    if (!near) return;
+    const controller = new AbortController();
+    const revoke = (src: string | null) => src?.startsWith("blob:") && URL.revokeObjectURL(src);
+    let checkedSrc: string | null = null;
+    let active = true;
+    loadCheckedImage(url, { signal: controller.signal }).then((src) => {
+      if (!active) {
+        revoke(src);
+        return;
+      }
+      checkedSrc = src;
+      setImage(src ? { status: "ready", src } : { status: "failed" });
+    });
+    return () => {
+      active = false;
+      controller.abort();
+      revoke(checkedSrc);
+    };
+  }, [url, near]);
+
+  return { ...image, ref };
+};
