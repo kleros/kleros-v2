@@ -69,24 +69,44 @@ const png = (b: Uint8Array): ImageInfo | null => {
   return { format: "png", width: u32(b, 16), height: u32(b, 20), frames };
 };
 
-const jpeg = (b: Uint8Array): ImageInfo | null => {
-  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
-  for (let i = 2; i + 9 < b.length; ) {
-    // Like libjpeg, skip anything up to the next 0xFF that starts a marker: stray bytes, 0xFF fill and 0xFF00.
-    while (i + 9 < b.length && !(b[i] === 0xff && b[i + 1] !== 0x00 && b[i + 1] !== 0xff)) i++;
-    if (i + 9 >= b.length) break;
+const isJpegFrameHeader = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+
+/**
+ * Walks JPEG markers the way libjpeg does: bytes up to the next 0xFF that starts a marker are skipped (stray bytes,
+ * 0xFF fill, 0xFF00), SOI, TEM and RSTn stand alone, and EOI ends the walk. `visit` returns false to stop. Returns
+ * false for a segment length below 2, which decoders reject. Both the size reader and the structure check use it, so
+ * they always see the same segments.
+ */
+const walkJpeg = (b: Uint8Array, visit: (marker: number, at: number) => boolean): boolean => {
+  for (let i = 2; i + 3 < b.length; ) {
+    if (b[i] !== 0xff || b[i + 1] === 0x00 || b[i + 1] === 0xff) {
+      i++;
+      continue;
+    }
     const m = b[i + 1];
-    if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) {
+    if (m === 0xd9 || !visit(m, i)) return true;
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
       i += 2;
       continue;
     }
-    const len = (b[i + 2] << 8) | b[i + 3];
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-      return { format: "jpeg", height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8], frames: 1 };
-    }
-    i += 2 + len;
+    const length = (b[i + 2] << 8) | b[i + 3];
+    if (length < 2) return false;
+    i += 2 + length;
   }
-  return null;
+  return true;
+};
+
+const jpeg = (b: Uint8Array): ImageInfo | null => {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let info: ImageInfo | null = null;
+  const wellFormed = walkJpeg(b, (m, i) => {
+    if (!isJpegFrameHeader(m)) return true;
+    if (i + 9 <= b.length) {
+      info = { format: "jpeg", height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8], frames: 1 };
+    }
+    return false;
+  });
+  return wellFormed ? info : null;
 };
 
 // Counts image descriptors by walking GIF blocks; a byte scan miscounts because 0x2C occurs inside LZW data.
@@ -229,20 +249,12 @@ const MAX_JPEG_SCANS = 32;
 const isPlainJpeg = (b: Uint8Array): boolean => {
   let frames = 0;
   let scans = 0;
-  for (let i = 2; i + 3 < b.length; ) {
-    if (b[i] !== 0xff || b[i + 1] === 0x00 || b[i + 1] === 0xff || (b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) {
-      i++;
-      continue;
-    }
-    const m = b[i + 1];
-    if (m === 0xd9) break;
-    const length = (b[i + 2] << 8) | b[i + 3];
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) frames++;
+  const wellFormed = walkJpeg(b, (m) => {
+    if (isJpegFrameHeader(m)) frames++;
     if (m === 0xda) scans++;
-    if (frames > 1 || scans > MAX_JPEG_SCANS) return false;
-    i += 2 + length;
-  }
-  return frames === 1;
+    return frames <= 1 && scans <= MAX_JPEG_SCANS;
+  });
+  return wellFormed && frames === 1 && scans <= MAX_JPEG_SCANS;
 };
 
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null => {
