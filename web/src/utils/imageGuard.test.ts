@@ -398,6 +398,14 @@ describe("animated WebP", () => {
     }
   });
 
+  it("refuses a full file whose last frame claims more bytes than the file has", () => {
+    const file = webpAnimated(100, 100, 3);
+    const lastAnmf = file.length - 38;
+    new DataView(file.buffer).setUint32(lastAnmf + 4, 30 + 1000, true);
+    const dataUri = `data:image/webp;base64,${Buffer.from(file).toString("base64")}`;
+    expect(checkDataImage(dataUri)).toBeNull();
+  });
+
   it("refuses frames nested inside another frame's declared size", () => {
     const outer = webpAnimated(100, 100, 3);
     // Grow the first ANMF's declared size so the next two ANMF chunks fall inside it.
