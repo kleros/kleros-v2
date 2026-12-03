@@ -4,7 +4,6 @@ export const IMAGE_LIMITS = {
   maxSide: 8192,
   maxPixels: 50_000_000,
   maxBytes: 20_000_000,
-  maxSvgBytes: 1_000_000,
   headBytes: 65_536,
 };
 
@@ -156,7 +155,8 @@ export const readImageSize = (bytes: Uint8Array): ImageInfo | null =>
 
 export const isAllowedSize = (info: ImageInfo | null, limits: ImageLimits = IMAGE_LIMITS): boolean => {
   if (!info) return false;
-  if (info.format === "svg") return true;
+  // SVG is refused: no header check can bound what it draws or embeds.
+  if (info.format === "svg") return false;
   const { width, height, frames } = info;
   return (
     width > 0 &&
@@ -179,24 +179,19 @@ const concat = (chunks: Uint8Array[], total: number) => {
 
 const isGatewayUrl = (url: string) => toGatewayUrl(url) === url;
 const isJpegStart = (b: Uint8Array) => b[0] === 0xff && b[1] === 0xd8;
-const byteLimit = (info: ImageInfo | null, limits: ImageLimits) =>
-  info?.format === "svg" ? limits.maxSvgBytes : limits.maxBytes;
-const isAcceptable = (info: ImageInfo, limits: ImageLimits, gateway: boolean) =>
-  isAllowedSize(info, limits) && (info.format !== "svg" || gateway);
 
 /** Head check: the info, false to reject, or null when undecided (a JPEG's size can sit after large metadata). */
-const checkHead = (head: Uint8Array, limits: ImageLimits, gateway: boolean): ImageInfo | null | false => {
+const checkHead = (head: Uint8Array, limits: ImageLimits): ImageInfo | null | false => {
   const info = readImageSize(head);
   if (!info) return isJpegStart(head) ? null : false;
-  return isAcceptable(info, limits, gateway) ? info : false;
+  return isAllowedSize(info, limits) ? info : false;
 };
 
 type Body = { bytes: Uint8Array; headInfo: ImageInfo | null };
 
 const readCapped = async (
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  limits: ImageLimits,
-  gateway: boolean
+  limits: ImageLimits
 ): Promise<Body | null> => {
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -209,171 +204,18 @@ const readCapped = async (
     total += value.length;
     if (!headDone && total >= limits.headBytes) {
       headDone = true;
-      const head = checkHead(concat(chunks, total).subarray(0, limits.headBytes), limits, gateway);
+      const head = checkHead(concat(chunks, total).subarray(0, limits.headBytes), limits);
       if (head === false) return null;
       headInfo = head;
     }
-    if (total > byteLimit(headInfo, limits)) return null;
+    if (total > limits.maxBytes) return null;
   }
 };
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const RENDERED_FOREIGN_NS = new Set(["http://www.w3.org/1999/xhtml", "http://www.w3.org/1998/Math/MathML"]);
-const PLAIN_SVG_ELEMENTS = new Set([
-  "svg",
-  "g",
-  "defs",
-  "symbol",
-  "use",
-  "path",
-  "rect",
-  "circle",
-  "ellipse",
-  "line",
-  "polyline",
-  "polygon",
-  "text",
-  "tspan",
-  "title",
-  "desc",
-  "metadata",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "clipPath",
-  "mask",
-  "style",
-]);
-const MAX_SVG_ELEMENTS = 2000;
-// Bytes of markup that references may draw again, so fan-out to a heavy target is bounded.
-const MAX_SVG_REFERENCE_BYTES = 2_000_000;
-const MAX_SVG_ASPECT = 50;
-const PLAIN_ID = /^[A-Za-z_][\w.-]*$/;
-const URL_REFERENCE = /url\(\s*["']?#([^"')\s]*)/gi;
-
-// Escapes, comments (which can split a name), imports, data: URIs, CSS functions that load or indirect, custom
-// properties (which could carry a url() away from its element), costly filters and animations, CSS sizing (the root's
-// size must come from its attributes), and any url() that is not a #fragment.
-const LOADING_CSS = new RegExp(
-  [
-    String.raw`\\`,
-    String.raw`/\*`,
-    "@import",
-    "@keyframes",
-    "data:",
-    String.raw`(?:var|env|attr|image|image-set)\s*\(`,
-    String.raw`--[\w-]*\s*:`,
-    String.raw`(?:filter|animation[\w-]*|width|height)\s*:`,
-    String.raw`url\s*\(\s*["']?(?!#)`,
-  ].join("|"),
-  "i"
-);
-
-/** True when CSS or an attribute value can load nothing and costs nothing extra to draw. */
-const isInert = (value: string) => !LOADING_CSS.test(value);
-
-/** Ids an element points at through href or url(#id), or null when one is not a plain fragment. */
-const referencesOf = (el: Element): string[] | null => {
-  const ids: string[] = [];
-  for (const attr of Array.from(el.attributes)) {
-    if (attr.localName === "filter" || attr.localName.startsWith("animation")) return null;
-    if (attr.localName === "href") {
-      const id = attr.value.trim();
-      if (!id.startsWith("#") || !PLAIN_ID.test(id.slice(1))) return null;
-      ids.push(id.slice(1));
-    } else if (!isInert(attr.value)) return null;
-    else ids.push(...Array.from(attr.value.matchAll(URL_REFERENCE), (m) => m[1]));
-  }
-  // A style rule can match any element, so its references are refused rather than weighed.
-  if (el.localName === "style") {
-    const css = el.textContent ?? "";
-    if (!isInert(css) || /url\s*\(/i.test(css)) return null;
-  }
-  return ids.every((id) => PLAIN_ID.test(id)) ? ids : null;
-};
-
-/** The root's declared size and aspect ratio, since the page lays the image out at that ratio. */
-const hasSaneSize = (root: Element): boolean => {
-  const length = (name: string) => {
-    const value = root.getAttribute(name)?.trim();
-    if (!value || /^\d+(?:\.\d+)?%$/.test(value)) return null;
-    // Other units (in, cm, em) scale the number, so only unitless or px lengths are read.
-    const match = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(value);
-    return match && Number(match[1]) > 0 ? Number(match[1]) : NaN;
-  };
-  const box = (root.getAttribute("viewBox") ?? "")
-    .trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  const pairs: [number | null, number | null][] = [[length("width"), length("height")]];
-  if (box.length === 4) pairs.push([box[2], box[3]]);
-  return pairs.every(([w, h]) => {
-    if (Number.isNaN(w) || Number.isNaN(h)) return false;
-    if ((w ?? 0) > IMAGE_LIMITS.maxSide || (h ?? 0) > IMAGE_LIMITS.maxSide) return false;
-    if (w === null || h === null) return true;
-    return w > 0 && h > 0 && Math.max(w / h, h / w) <= MAX_SVG_ASPECT;
-  });
-};
-
-/**
- * An SVG drawn as an image still decodes rasters it embeds, and text scans miss prefixes, escapes and entities. So the
- * parsed tree must hold only plain SVG elements, and every reference must resolve to an element that references
- * nothing itself, so references cannot chain or multiply. Processing instructions other than the XML declaration
- * are refused, since an xml-stylesheet one attaches CSS that no element holds.
- */
-const isPlainSvg = (bytes: Uint8Array): boolean => {
-  if (typeof DOMParser === "undefined") return false;
-  let text: string;
-  try {
-    // Strict UTF-8, so the browser and this check read the same characters.
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return false;
-  }
-  if (/<\?(?!xml\s)/i.test(text) || /<\?xml[^>]*encoding\s*=\s*["'](?!utf-8["'])/i.test(text)) return false;
-  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-  const elements = Array.from(doc.getElementsByTagName("*"));
-  if (elements.length > MAX_SVG_ELEMENTS || doc.documentElement?.localName !== "svg") return false;
-  if (doc.getElementsByTagName("parsererror").length > 0) return false;
-  if (!hasSaneSize(doc.documentElement)) return false;
-  const referencing = new Set<Element>();
-  const references: string[] = [];
-  for (const el of elements) {
-    if (RENDERED_FOREIGN_NS.has(el.namespaceURI ?? "")) return false;
-    if (el.namespaceURI === SVG_NS && !PLAIN_SVG_ELEMENTS.has(el.localName)) return false;
-    const ids = referencesOf(el);
-    if (!ids) return false;
-    if (ids.length > 0) referencing.add(el);
-    references.push(...ids);
-  }
-  const markupBytes = (el: Element) =>
-    32 + Array.from(el.attributes).reduce((n, a) => n + a.name.length + a.value.length, 0);
-  const targetBytes = new Map<string, number>();
-  let cost = 0;
-  for (const id of references) {
-    let bytes = targetBytes.get(id);
-    if (bytes === undefined) {
-      const target = doc.getElementById(id);
-      if (!target) return false;
-      const subtree = [target, ...Array.from(target.getElementsByTagName("*"))];
-      if (subtree.some((el) => referencing.has(el))) return false;
-      bytes = subtree.reduce(
-        (n, el) => n + markupBytes(el) + (el.childElementCount ? 0 : (el.textContent?.length ?? 0)),
-        0
-      );
-      targetBytes.set(id, bytes);
-    }
-    cost += bytes;
-    if (cost > MAX_SVG_REFERENCE_BYTES) return false;
-  }
-  return true;
-};
-
-const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits, gateway: boolean): ImageInfo | null => {
+const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null => {
   const info = readImageSize(bytes);
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
-  if (!isAcceptable(info, limits, gateway) || bytes.length > byteLimit(info, limits)) return null;
-  return info.format !== "svg" || isPlainSvg(bytes) ? info : null;
+  return isAllowedSize(info, limits) && bytes.length <= limits.maxBytes ? info : null;
 };
 
 const FETCH_TIMEOUT_MS = 30_000;
@@ -418,9 +260,9 @@ const withTimeout = (signal?: AbortSignal) => {
 };
 
 /**
- * Returns an `<img src>` for an https image within the limits, or null. One plain GET, since Range is not
+ * Returns an `<img src>` for an https raster image within the limits, or null. One plain GET, since Range is not
  * CORS-safelisted on every host. A gateway URL is returned as is: its content is fixed by the CID. Other hosts get a
- * blob: copy, never SVG: a blob: SVG runs script on the app's origin.
+ * blob: copy of the checked bytes.
  */
 export const loadCheckedImage = async (
   url: string | null,
@@ -435,10 +277,10 @@ export const loadCheckedImage = async (
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
     if (!response.ok || !response.body) return null;
     reader = response.body.getReader();
-    const body = await readCapped(reader, limits, gateway);
+    const body = await readCapped(reader, limits);
     if (!body) return null;
     reader = null;
-    const info = checkBody(body, limits, gateway);
+    const info = checkBody(body, limits);
     if (!info) return null;
     return gateway ? url : URL.createObjectURL(new Blob([body.bytes], { type: `image/${info.format}` }));
   } catch {
@@ -450,7 +292,7 @@ export const loadCheckedImage = async (
   }
 };
 
-const DATA_IMAGE = /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,([a-z0-9+/=\s]+)$/i;
+const DATA_IMAGE = /^data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=\s]+)$/i;
 
 const decodeBase64 = (base64: string): Uint8Array => {
   const binary = atob(base64);
@@ -459,11 +301,11 @@ const decodeBase64 = (base64: string): Uint8Array => {
   return bytes;
 };
 
-/** Returns a base64 `data:image/...` URI whose decoded bytes pass the checks, else null. SVG is refused. */
+/** Returns a base64 `data:image/...` URI whose decoded bytes pass the checks, else null. */
 export const checkDataImage = (value: unknown, limits: ImageLimits = IMAGE_LIMITS): string | null => {
   if (typeof value !== "string" || value.length > limits.maxBytes * 1.4) return null;
   const match = DATA_IMAGE.exec(value.trim());
-  if (!match || match[1].toLowerCase() === "svg+xml") return null;
+  if (!match) return null;
   let bytes: Uint8Array;
   try {
     bytes = decodeBase64(match[2].replace(/\s/g, ""));
@@ -472,5 +314,5 @@ export const checkDataImage = (value: unknown, limits: ImageLimits = IMAGE_LIMIT
   }
   if (bytes.length > limits.maxBytes) return null;
   const info = readImageSize(bytes);
-  return info && info.format !== "svg" && isAllowedSize(info, limits) ? match[0] : null;
+  return isAllowedSize(info, limits) ? match[0] : null;
 };
