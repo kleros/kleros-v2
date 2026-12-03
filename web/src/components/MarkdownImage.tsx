@@ -34,17 +34,20 @@ interface IMarkdownImage {
   src?: string;
   alt?: string;
   title?: string;
+  width?: string | number;
+  height?: string | number;
   onExternalImage: (originalUrl: string, sanitizedUrl: string) => void;
 }
 
 /** Shows markdown images after a size check. A failed image becomes a placeholder with a link. */
-const MarkdownImage: React.FC<IMarkdownImage> = ({ src, alt, title, onExternalImage }) => {
+const MarkdownImage: React.FC<IMarkdownImage> = ({ src, alt, title, width, height, onExternalImage }) => {
   const { t } = useTranslation();
   const gatewayUrl = toGatewayUrl(src);
   const externalUrl = !gatewayUrl && src ? getSafeNavigationUrl(src) : undefined;
   const image = useCheckedImage(gatewayUrl ?? externalUrl ?? null);
 
-  if (image.status === "ready") return <StyledImg ref={image.ref} src={image.src} alt={alt ?? ""} title={title} />;
+  if (image.status === "ready")
+    return <StyledImg ref={image.ref} src={image.src} alt={alt ?? ""} {...{ title, width, height }} />;
 
   if (gatewayUrl) {
     if (image.status === "loading")
@@ -55,7 +58,7 @@ const MarkdownImage: React.FC<IMarkdownImage> = ({ src, alt, title, onExternalIm
       );
     return (
       <Placeholder ref={image.ref}>
-        {t("misc.image_not_shown")}
+        {t("misc.image_not_shown")}{" "}
         <a href={gatewayUrl} target="_blank" rel="noopener noreferrer">
           {alt || gatewayUrl}
         </a>

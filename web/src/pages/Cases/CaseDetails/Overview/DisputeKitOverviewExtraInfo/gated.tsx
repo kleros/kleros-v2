@@ -140,7 +140,8 @@ const TokenImg: React.FC<{ isERC721: boolean; imageUri: string | null; displayNa
   const [imgError, setImgError] = useState(false);
   const isDataUri = imageUri?.toLowerCase().startsWith("data:") ?? false;
   const checked = useCheckedImage(isERC721 && !isDataUri ? imageUri : null);
-  const src = isDataUri ? imageUri : checked.status === "ready" ? checked.src : null;
+  const checkedSrc = checked.status === "ready" ? checked.src : null;
+  const src = isDataUri ? imageUri : checkedSrc;
 
   if (isERC721 && src && !imgError) {
     return (

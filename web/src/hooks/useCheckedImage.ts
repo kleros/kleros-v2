@@ -22,34 +22,36 @@ const useNearScreen = (element: Element | null) => {
   return near;
 };
 
+const revoke = (src: string | null) => {
+  if (src?.startsWith("blob:")) URL.revokeObjectURL(src);
+};
+
 /**
  * Runs an https image through `loadCheckedImage` once the element given to `ref` is within 200px of the viewport.
  * The fetch is aborted, and a blob: result revoked, on unmount or URL change.
  */
 export const useCheckedImage = (url: string | null): CheckedImage & { ref: (element: Element | null) => void } => {
-  const [element, ref] = useState<Element | null>(null);
+  const [element, setElement] = useState<Element | null>(null);
   const near = useNearScreen(element);
-  const [image, setImage] = useState<CheckedImage>({ status: "loading" });
+  const [result, setResult] = useState<{ url: string; image: CheckedImage } | null>(null);
 
   useEffect(() => {
-    if (!url) {
-      setImage({ status: "failed" });
-      return;
-    }
-    setImage({ status: "loading" });
-    if (!near) return;
+    if (!url || !near) return;
     const controller = new AbortController();
-    const revoke = (src: string | null) => src?.startsWith("blob:") && URL.revokeObjectURL(src);
     let checkedSrc: string | null = null;
     let active = true;
-    loadCheckedImage(url, { signal: controller.signal }).then((src) => {
-      if (!active) {
-        revoke(src);
-        return;
-      }
-      checkedSrc = src;
-      setImage(src ? { status: "ready", src } : { status: "failed" });
-    });
+    loadCheckedImage(url, { signal: controller.signal })
+      .then((src) => {
+        if (!active) {
+          revoke(src);
+          return;
+        }
+        checkedSrc = src;
+        setResult({ url, image: src ? { status: "ready", src } : { status: "failed" } });
+      })
+      .catch(() => {
+        if (active) setResult({ url, image: { status: "failed" } });
+      });
     return () => {
       active = false;
       controller.abort();
@@ -57,5 +59,8 @@ export const useCheckedImage = (url: string | null): CheckedImage & { ref: (elem
     };
   }, [url, near]);
 
-  return { ...image, ref };
+  let image: CheckedImage = { status: "loading" };
+  if (!url) image = { status: "failed" };
+  else if (result?.url === url) image = result.image;
+  return { ...image, ref: setElement };
 };

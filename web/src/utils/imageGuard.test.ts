@@ -144,6 +144,60 @@ describe("readImageSize and isAllowedSize", () => {
   });
 });
 
+const concatParts = (parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+};
+
+// Animated WebP: VP8X with the animation flag, then one ANMF chunk per frame.
+const webpAnimated = (w: number, h: number, frames: number) => {
+  const chunk = (type: string, size: number) => {
+    const c = new Uint8Array(8 + size);
+    c.set([...type].map((x) => x.charCodeAt(0)));
+    new DataView(c.buffer).setUint32(4, size, true);
+    return c;
+  };
+  const vp8x = chunk("VP8X", 10);
+  vp8x[8] = 0x02;
+  vp8x.set(
+    [(w - 1) & 255, ((w - 1) >> 8) & 255, (w - 1) >> 16, (h - 1) & 255, ((h - 1) >> 8) & 255, (h - 1) >> 16],
+    12
+  );
+  const body = concatParts([vp8x, ...Array.from({ length: frames }, () => chunk("ANMF", 16))]);
+  const head = new Uint8Array(12);
+  head.set([..."RIFF"].map((x) => x.charCodeAt(0)));
+  new DataView(head.buffer).setUint32(4, 4 + body.length, true);
+  head.set(
+    [..."WEBP"].map((x) => x.charCodeAt(0)),
+    8
+  );
+  return concatParts([head, body]);
+};
+
+// A JPEG with 120 KB of APP1 metadata before its size, as phones write.
+const jpegWithMetadata = (w: number, h: number) => {
+  const app = (n: number) => {
+    const a = new Uint8Array(4 + n);
+    a.set([0xff, 0xe1, (n + 2) >> 8, (n + 2) & 255]);
+    return a;
+  };
+  const sof = Uint8Array.from([0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0]);
+  return concatParts([Uint8Array.from([0xff, 0xd8]), app(60_000), app(60_000), sof, new Uint8Array(1000)]);
+};
+
+describe("animated WebP", () => {
+  it("counts frames against the pixel limit", () => {
+    expect(readImageSize(webpAnimated(4000, 4000, 4))?.frames).toBe(4);
+    expect(isAllowedSize(readImageSize(webpAnimated(4000, 4000, 4)))).toBe(false);
+    expect(isAllowedSize(readImageSize(webpAnimated(1000, 1000, 4)))).toBe(true);
+  });
+});
+
 describe("loadCheckedImage", () => {
   const files: Record<string, Uint8Array> = {
     small: pngHeader(512, 512),
@@ -155,6 +209,7 @@ describe("loadCheckedImage", () => {
     gif: gifFile(400, 300, 1),
     hugepadded: padded(pngHeader(60000, 60000), 3_000_000),
     bigphoto: padded(jpegHeader(6000, 4000), 200_000),
+    exifphoto: jpegWithMetadata(6000, 4000),
   };
   const seen: http.IncomingHttpHeaders[] = [];
   const server = http.createServer((req, res) => {
@@ -185,9 +240,12 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto"])("returns the gateway URL itself for %s", async (name) => {
-    expect(await loadCheckedImage(at(name))).toBe(at(name));
-  });
+  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto"])(
+    "returns the gateway URL itself for %s",
+    async (name) => {
+      expect(await loadCheckedImage(at(name))).toBe(at(name));
+    }
+  );
 
   it.each(["bigsvg2", "huge", "hugepadded", "html", "missing"])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
@@ -195,6 +253,11 @@ describe("loadCheckedImage", () => {
 
   it("returns a blob URL for an image within the limits on another host", async () => {
     expect(String(await loadCheckedImage(`${OTHER}/small`))).toMatch(/^blob:/);
+    expect(String(await loadCheckedImage(`${OTHER}/exifphoto`))).toMatch(/^blob:/);
+  });
+
+  it("treats a gateway URL without a valid IPFS path as another host", async () => {
+    expect(await loadCheckedImage(`${GATEWAY}/ipfs/../x/smallsvg`)).toBeNull();
   });
 
   it.each([`${OTHER}/smallsvg`, `${OTHER}/huge`, "http://other.example/small", "javascript:alert(1)", null])(
@@ -225,6 +288,8 @@ describe("checkDataImage", () => {
     `data:image/png;base64,${b64(new TextEncoder().encode("<p>x</p>"))}`,
     "data:image/png;base64,!!!",
     "https://x.example/a.png",
+    `data:image/svg+xml;base64,${b64(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"))}`,
+    `data:image/png;base64,${"A".repeat(30_000_000)}`,
   ])("returns null for %s", (value) => {
     expect(checkDataImage(value)).toBeNull();
   });

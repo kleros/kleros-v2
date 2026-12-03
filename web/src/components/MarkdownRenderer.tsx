@@ -418,8 +418,8 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
                 </a>
               );
             },
-            img: ({ src, alt, title }) => (
-              <MarkdownImage src={src} alt={alt} title={title} onExternalImage={handleExternalLink} />
+            img: ({ src, alt, title, width, height }) => (
+              <MarkdownImage {...{ src, alt, title, width, height }} onExternalImage={handleExternalLink} />
             ),
           }}
         >

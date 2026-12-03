@@ -33,6 +33,23 @@ describe("useCheckedImage", () => {
     expect(revoke).not.toHaveBeenCalled();
   });
 
+  it("does not return the previous URL's image after the URL changes", async () => {
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    loadCheckedImage.mockResolvedValueOnce("blob:first").mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ url }) => useCheckedImage(url), {
+      initialProps: { url: "https://other.example/a.png" },
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", src: "blob:first" }));
+    rerender({ url: "https://other.example/b.png" });
+    expect(result.current).toMatchObject({ status: "loading" });
+  });
+
+  it("fails when the loader rejects", async () => {
+    loadCheckedImage.mockRejectedValue(new Error("boom"));
+    const { result } = renderHook(() => useCheckedImage("https://other.example/x.png"));
+    await waitFor(() => expect(result.current).toMatchObject({ status: "failed" }));
+  });
+
   it("fails without loading when there is no URL", () => {
     const { result } = renderHook(() => useCheckedImage(null));
     expect(result.current).toMatchObject({ status: "failed" });
