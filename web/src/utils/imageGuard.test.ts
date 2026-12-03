@@ -83,6 +83,8 @@ describe("toGatewayUrl", () => {
     [`ipfs://${CIDV0}`, `${GATEWAY}/ipfs/${CIDV0}`],
     [`ipfs/${CIDV1}`, `${GATEWAY}/ipfs/${CIDV1}`],
     [`https://ipfs.io/ipfs/${CIDV0}/a.png`, `${GATEWAY}/ipfs/${CIDV0}/a.png`],
+    [`ipfs://ipfs/${CIDV0}`, `${GATEWAY}/ipfs/${CIDV0}`],
+    [`ipfs://${CIDV0}?filename=a.png`, `${GATEWAY}/ipfs/${CIDV0}`],
   ])("maps %s to the gateway", (input, expected) => {
     expect(toGatewayUrl(input)).toBe(expected);
     expect(getIpfsUrl(input)).toBe(expected);
@@ -171,7 +173,18 @@ const webpAnimated = (w: number, h: number, frames: number) => {
     [(w - 1) & 255, ((w - 1) >> 8) & 255, (w - 1) >> 16, (h - 1) & 255, ((h - 1) >> 8) & 255, (h - 1) >> 16],
     12
   );
-  const body = concatParts([vp8x, ...Array.from({ length: frames }, () => chunk("ANMF", 16))]);
+  // Each frame: a 16-byte ANMF header, then a VP8L sub-chunk (5 bytes, padded to 6) ending at the frame's end.
+  const frame = () => {
+    const anmf = chunk("ANMF", 16 + 14);
+    anmf.set(
+      [..."VP8L"].map((x) => x.charCodeAt(0)),
+      24
+    );
+    new DataView(anmf.buffer).setUint32(28, 5, true);
+    anmf[32] = 0x2f;
+    return anmf;
+  };
+  const body = concatParts([vp8x, ...Array.from({ length: frames }, frame)]);
   const head = new Uint8Array(12);
   head.set([..."RIFF"].map((x) => x.charCodeAt(0)));
   new DataView(head.buffer).setUint32(4, 4 + body.length, true);
@@ -323,6 +336,24 @@ describe("JPEG structure", () => {
     expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
   });
 
+  it("treats TEM and RST as standalone markers", () => {
+    expect(readImageSize(jpegFile([[0xff, 0x01], [0xff, 0xd3], sof(64, 48), sos]))).toMatchObject({
+      width: 64,
+      height: 48,
+    });
+  });
+
+  it("refuses reserved markers, which decoders skip without reading a length", () => {
+    // The marker's length covers the 40 scans after it, so only the reserved-marker rule can catch them.
+    const file = jpegFile([
+      sof(64, 64),
+      sos,
+      [0xff, 0x02, (2 + 40 * 12) >> 8, (2 + 40 * 12) & 255],
+      ...new Array(40).fill(sos),
+    ]);
+    expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
+  });
+
   it("refuses a segment length below 2", () => {
     const file = jpegFile([[0xff, 0xe0, 0, 1], sof(64, 64), sos]);
     expect(readImageSize(file)).toBeNull();
@@ -340,11 +371,31 @@ describe("animated WebP", () => {
     expect(isAllowedSize(readImageSize(webpAnimated(1, 1, 1001)))).toBe(false);
   });
 
+  it("refuses a frame whose image sub-chunk ends before the frame's declared end", () => {
+    const frame = (declaredExtra: number) => {
+      const vp8l = Uint8Array.from([..."VP8L"].map((c) => c.charCodeAt(0)).concat([5, 0, 0, 0, 0x2f, 0, 0, 0, 0, 0]));
+      const header = new Uint8Array(16);
+      const size = header.length + vp8l.length + declaredExtra;
+      const anmf = new Uint8Array(8 + size);
+      anmf.set([..."ANMF"].map((c) => c.charCodeAt(0)));
+      new DataView(anmf.buffer).setUint32(4, size, true);
+      anmf.set(header, 8);
+      anmf.set(vp8l, 24);
+      return anmf;
+    };
+    const file = (extra: number) => {
+      const animated = webpAnimated(100, 100, 0);
+      return concatParts([animated, frame(extra)]);
+    };
+    expect(readImageSize(file(0))?.frames).toBe(1);
+    expect(isAllowedSize(readImageSize(file(2)))).toBe(false);
+  });
+
   it("refuses frames nested inside another frame's declared size", () => {
     const outer = webpAnimated(100, 100, 3);
     // Grow the first ANMF's declared size so the next two ANMF chunks fall inside it.
     const firstAnmf = 12 + 18;
-    new DataView(outer.buffer).setUint32(firstAnmf + 4, 16 + 2 * 24, true);
+    new DataView(outer.buffer).setUint32(firstAnmf + 4, 30 + 2 * 38, true);
     expect(isAllowedSize(readImageSize(outer))).toBe(false);
   });
 

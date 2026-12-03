@@ -25,7 +25,7 @@ const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})$/;
 export const toGatewayUrl = (value: unknown): string | null => {
   if (typeof value !== "string" || value.length === 0) return null;
   let path = value.trim();
-  if (path.startsWith("ipfs://")) path = "/ipfs/" + path.slice(7);
+  if (path.startsWith("ipfs://")) path = "/ipfs/" + path.slice(7).replace(/[?#].*$/, "");
   else if (path.startsWith("ipfs/")) path = "/" + path;
   else if (/^https:\/\//i.test(path)) {
     try {
@@ -34,6 +34,8 @@ export const toGatewayUrl = (value: unknown): string | null => {
       return null;
     }
   }
+  // The legacy double prefix that older NFT collections use.
+  if (path.startsWith("/ipfs/ipfs/")) path = path.slice(5);
   // An encoded slash or backslash could be decoded by a server into a different path.
   if (/%(?:2f|5c)/i.test(path)) return null;
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
@@ -88,6 +90,8 @@ const walkJpeg = (b: Uint8Array, visit: (marker: number, at: number) => boolean)
     }
     const m = b[i + 1];
     if (m === 0xd9 || !visit(m, i)) return true;
+    // Reserved markers: inside a restart interval, decoders resync past them without reading a length.
+    if (m >= 0x02 && m <= 0xbf) return false;
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
       i += 2;
       continue;
@@ -163,15 +167,30 @@ const webp = (b: Uint8Array): ImageInfo | null => {
 };
 
 // Animated WebP stores one ANMF chunk per frame.
+/**
+ * libwebp reads an ANMF only up to its image sub-chunk and parses what follows as more top-level chunks. So a frame
+ * must be an optional ALPH then one VP8 or VP8L sub-chunk that ends exactly at the ANMF's declared end, leaving no room
+ * for hidden frames.
+ */
+const isPlainWebpFrame = (b: Uint8Array, start: number, end: number): boolean => {
+  let j = start;
+  if (j + 8 <= end && isTag(b, j, "ALPH")) {
+    const size = u32le(b, j + 4);
+    j += 8 + size + (size & 1);
+  }
+  if (j + 8 > end || !(isTag(b, j, "VP8 ") || isTag(b, j, "VP8L"))) return false;
+  const size = u32le(b, j + 4);
+  const imageEnd = j + 8 + size;
+  return imageEnd === end || imageEnd + (size & 1) === end;
+};
+
 const countWebpFrames = (b: Uint8Array): number => {
   let frames = 0;
   for (let i = 12; i + 8 <= b.length; ) {
     const size = u32le(b, i + 4);
     if (isTag(b, i, "ANMF")) {
       frames++;
-      // libwebp reads an ANMF only up to its frame data and parses the rest as more chunks, so frames nested in
-      // an ANMF's declared size would play without being counted.
-      for (let j = i + 8; j + 4 <= Math.min(b.length, i + 8 + size); j++) if (isTag(b, j, "ANMF")) return Infinity;
+      if (!isPlainWebpFrame(b, i + 8 + 16, i + 8 + size)) return Infinity;
     }
     i += 8 + size + (size & 1);
   }
@@ -330,7 +349,10 @@ export const loadCheckedImage = async (
   const timeout = withTimeout(signal);
   try {
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
-    if (!response.ok || !response.body) return null;
+    if (!response.ok || !response.body) {
+      response.body?.cancel().catch(() => {});
+      return null;
+    }
     reader = response.body.getReader();
     const body = await readCapped(reader, limits);
     if (!body) return null;

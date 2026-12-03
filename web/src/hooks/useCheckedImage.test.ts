@@ -98,6 +98,22 @@ describe("useCheckedImage", () => {
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:shared"));
   });
 
+  it("ignores a released check that resolves after the same URL mounts again", async () => {
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let resolveFirst: (src: string) => void = () => {};
+    loadCheckedImage
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const a = "https://other.example/again.png";
+    const { result, rerender } = renderHook(({ url }) => useCheckedImage(url), { initialProps: { url: a } });
+    await waitFor(() => expect(loadCheckedImage).toHaveBeenCalledTimes(1));
+    rerender({ url: "https://other.example/between.png" });
+    rerender({ url: a });
+    await act(async () => resolveFirst("blob:stale"));
+    expect(result.current).toMatchObject({ status: "loading" });
+  });
+
   it("fails when the loader rejects", async () => {
     loadCheckedImage.mockRejectedValue(new Error("boom"));
     const { result } = renderHook(() => useCheckedImage("https://other.example/x.png"));
