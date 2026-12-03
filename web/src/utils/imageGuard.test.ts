@@ -97,6 +97,7 @@ describe("toGatewayUrl", () => {
     "data:text/html,x",
     "/ipfs/short/x",
     `/ipfs/${CIDV0}/../../x`,
+    `/ipfs/${CIDV0}/../${CIDV0}XX`,
     `/ipfs/${CIDV0}@evil.example`,
     `/ipfs/${CIDV0}?x=1`,
     "",
@@ -254,6 +255,14 @@ describe("loadCheckedImage", () => {
     exifphoto: jpegWithMetadata(6000, 4000),
     svgbomb: svgWithPng(60000, 60000),
     svgsmallraster: svgWithPng(64, 64),
+    svgentity: svgWithPng(60000, 60000, "data&#58;image/png;base64,"),
+    svgoctet: svgWithPng(60000, 60000, "data:application/octet-stream;base64,"),
+    svgspace: svgWithPng(60000, 60000, "data: image/png;base64,"),
+    svgcssescape: svgWithPng(60000, 60000, "data\\3a image/png;base64,"),
+    svgdtd: new TextEncoder().encode(
+      "<!DOCTYPE svg [<!ENTITY d 'data:'>]><svg xmlns='http://www.w3.org/2000/svg'><image href='&d;x'/></svg>"
+    ),
+    svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
     ),
@@ -290,19 +299,29 @@ describe("loadCheckedImage", () => {
     server.close();
   });
 
-  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgsmallraster"])(
+  it.each(["small", "gif", "smallsvg", "bigsvg", "bigphoto", "exifphoto", "svgsmallraster", "svgdataname"])(
     "returns the gateway URL itself for %s",
     async (name) => {
       expect(await loadCheckedImage(at(name))).toBe(at(name));
     }
   );
 
-  it.each(["bigsvg2", "huge", "hugepadded", "html", "missing", "svgbomb", "svgurlencoded"])(
-    "returns null for gateway file %s",
-    async (name) => {
-      expect(await loadCheckedImage(at(name))).toBeNull();
-    }
-  );
+  it.each([
+    "bigsvg2",
+    "huge",
+    "hugepadded",
+    "html",
+    "missing",
+    "svgbomb",
+    "svgurlencoded",
+    "svgentity",
+    "svgoctet",
+    "svgspace",
+    "svgcssescape",
+    "svgdtd",
+  ])("returns null for gateway file %s", async (name) => {
+    expect(await loadCheckedImage(at(name))).toBeNull();
+  });
 
   it("returns a blob URL for an image within the limits on another host", async () => {
     expect(String(await loadCheckedImage(`${OTHER}/small`))).toMatch(/^blob:/);
@@ -319,6 +338,18 @@ describe("loadCheckedImage", () => {
       expect(await loadCheckedImage(url)).toBeNull();
     }
   );
+
+  it("scans a gateway SVG with many unterminated data: prefixes in linear time", async () => {
+    const svg = new TextEncoder().encode(
+      `<svg xmlns='http://www.w3.org/2000/svg'>${"data:image/a;".repeat(70_000)}</svg>`
+    );
+    vi.stubGlobal("fetch", async () => new Response(svg));
+    const started = performance.now();
+    expect(await loadCheckedImage(at("manyprefixes"))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
 
   it("stops reading once the head or the byte cap rejects the image", async () => {
     let pulled = 0;
