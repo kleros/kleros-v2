@@ -371,6 +371,18 @@ describe("loadCheckedImage", () => {
     svgsized: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='256' viewBox='0 0 512 256'><rect/></svg>"
     ),
+    svgcsscomment: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><rect style='fil/**/ter:blur(9px)'/></svg>"
+    ),
+    svginches: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='100in' height='100in'><rect/></svg>"
+    ),
+    svgcsssize: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>svg{width:100000px}</style><rect/></svg>"
+    ),
+    svgpxsize: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='64px' height='100%'><rect/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -420,6 +432,7 @@ describe("loadCheckedImage", () => {
     "svgxmldecl",
     "svgplainstyle",
     "svgsized",
+    "svgpxsize",
   ])("returns the gateway URL itself for %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBe(at(name));
   });
@@ -462,6 +475,9 @@ describe("loadCheckedImage", () => {
     "svgcssfilter",
     "svgkeyframes",
     "svghrefonly",
+    "svgcsscomment",
+    "svginches",
+    "svgcsssize",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });
