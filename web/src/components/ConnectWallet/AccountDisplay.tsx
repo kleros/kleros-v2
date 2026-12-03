@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import styled, { css } from "styled-components";
 
 import Identicon from "react-identicons";
@@ -110,10 +110,15 @@ export const IdenticonOrAvatar: React.FC<IIdenticonOrAvatar> = ({ size = "20", a
   });
   const avatar = useCheckedImage(name ? ensAvatarUrl(name) : null);
 
+  // Bytes that pass the header check can still fail to decode; show the identicon then.
+  const [broken, setBroken] = useState(false);
+  const avatarSrc = avatar.status === "ready" ? avatar.src : null;
+  useEffect(() => setBroken(false), [avatarSrc]);
+
   return (
     <AvatarWrapper ref={avatar.ref}>
-      {avatar.status === "ready" ? (
-        <StyledAvatar src={avatar.src} alt="avatar" size={size} />
+      {avatarSrc && !broken ? (
+        <StyledAvatar src={avatarSrc} alt="avatar" size={size} onError={() => setBroken(true)} />
       ) : (
         <StyledIdenticon size={size} string={address} />
       )}

@@ -247,6 +247,24 @@ describe("decoder quirks", () => {
     expect(readImageSize(apng)).toBeNull();
   });
 
+  it("rejects an APNG with a second acTL or a first acTL of the wrong length", () => {
+    const chunk = (length: number, frames: number) => {
+      const c = new Uint8Array(12 + length);
+      new DataView(c.buffer).setUint32(0, length);
+      c.set(
+        [..."acTL"].map((x) => x.charCodeAt(0)),
+        4
+      );
+      new DataView(c.buffer).setUint32(8, frames);
+      return c;
+    };
+    const base = pngHeader(100, 100);
+    const withChunks = (...chunks: Uint8Array[]) => concatParts([base.subarray(0, 33), ...chunks, base.subarray(33)]);
+    expect(readImageSize(withChunks(chunk(8, 2)))?.frames).toBe(2);
+    expect(readImageSize(withChunks(chunk(8, 1), chunk(8, 500)))).toBeNull();
+    expect(readImageSize(withChunks(chunk(12, 1)))).toBeNull();
+  });
+
   it("reads static lossless and lossy WebP sizes", () => {
     const riff = (kind: string, payload: number[]) => {
       const body = Uint8Array.from([...[...kind].map((c) => c.charCodeAt(0)), payload.length, 0, 0, 0, ...payload]);
@@ -280,24 +298,6 @@ describe("decoder quirks", () => {
     const sof = (w: number, h: number) => [0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, ...sof(60000, 60000)]);
     expect(readImageSize(jpeg)).toMatchObject({ width: 60000, height: 60000 });
-  });
-
-  it("uses the first APNG acTL, as decoders do", () => {
-    const actl = (frames: number) => {
-      const c = new Uint8Array(20);
-      new DataView(c.buffer).setUint32(0, 8);
-      c.set(
-        [..."acTL"].map((x) => x.charCodeAt(0)),
-        4
-      );
-      new DataView(c.buffer).setUint32(8, frames);
-      return c;
-    };
-    const base = pngHeader(7000, 7000);
-    const ihdrEnd = 8 + 25;
-    const apng = concatParts([base.subarray(0, ihdrEnd), actl(1000), actl(1), base.subarray(ihdrEnd)]);
-    expect(readImageSize(apng)?.frames).toBe(1000);
-    expect(isAllowedSize(readImageSize(apng))).toBe(false);
   });
 });
 

@@ -17,8 +17,11 @@ export const getIpfsUrl = (value: unknown): string | null => {
       return null;
     }
   }
+  // An encoded slash or backslash could be decoded by a server into a different path.
+  if (/%(?:2f|5c)/i.test(path)) return null;
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
   if (!match || !CID.test(match[1])) return null;
   const url = new URL(path, GATEWAY_ORIGIN);
-  return url.origin === GATEWAY_ORIGIN && url.pathname.startsWith(`/ipfs/${match[1]}`) ? url.href : null;
+  const segments = url.pathname.split("/");
+  return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === match[1] ? url.href : null;
 };
