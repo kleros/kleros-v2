@@ -32,6 +32,8 @@ export const toGatewayUrl = (value: unknown): string | null => {
       return null;
     }
   }
+  // An encoded slash or backslash could be decoded by a server into a different path.
+  if (/%(?:2f|5c)/i.test(path)) return null;
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
   if (!match || !CID.test(match[1])) return null;
   const url = new URL(path, GATEWAY_ORIGIN);
@@ -55,8 +57,11 @@ const png = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 24 || u32(b, 0) !== 0x89504e47 || ascii(b, 12, 4) !== "IHDR") return null;
   let frames = 0;
   for (let i = 8; i + 8 <= b.length; ) {
-    // Decoders use the first acTL, so later ones are ignored.
-    if (!frames && isTag(b, i + 4, "acTL") && i + 12 <= b.length) frames = Math.max(1, u32(b, i + 8));
+    // Decoders use the first valid acTL and skip an invalid one, so an invalid first acTL is refused.
+    if (!frames && isTag(b, i + 4, "acTL") && i + 12 <= b.length) {
+      if (u32(b, i) !== 8 || u32(b, i + 8) === 0) return null;
+      frames = u32(b, i + 8);
+    }
     if (isTag(b, i + 4, "IDAT")) break;
     i += 12 + u32(b, i);
   }
@@ -109,6 +114,9 @@ const gif = (b: Uint8Array): ImageInfo | null => {
     } else if (block === 0x21) {
       // Decoders read a graphic control extension as 4 bytes whatever its length byte says.
       if (b[i + 1] === 0xf9 && b[i + 2] !== 4) return null;
+      // Some decoders read a looping application block's data as at least 3 bytes, so only the standard shape passes.
+      if (b[i + 1] === 0xff && (b[i + 2] !== 11 || (i + 14 < b.length && b[i + 14] !== 3 && b[i + 14] !== 0)))
+        return null;
       i = skipSubBlocks(i + 2);
     } else break;
   }
@@ -212,10 +220,36 @@ const readCapped = async (
   }
 };
 
+const MAX_JPEG_SCANS = 32;
+
+/**
+ * True when a JPEG has exactly one frame header and at most MAX_JPEG_SCANS scans. Decoders differ on which of several
+ * frame headers they use, and each progressive scan is another full pass over the image.
+ */
+const isPlainJpeg = (b: Uint8Array): boolean => {
+  let frames = 0;
+  let scans = 0;
+  for (let i = 2; i + 3 < b.length; ) {
+    if (b[i] !== 0xff || b[i + 1] === 0x00 || b[i + 1] === 0xff || (b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) {
+      i++;
+      continue;
+    }
+    const m = b[i + 1];
+    if (m === 0xd9) break;
+    const length = (b[i + 2] << 8) | b[i + 3];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) frames++;
+    if (m === 0xda) scans++;
+    if (frames > 1 || scans > MAX_JPEG_SCANS) return false;
+    i += 2 + length;
+  }
+  return frames === 1;
+};
+
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null => {
   const info = readImageSize(bytes);
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
-  return isAllowedSize(info, limits) && bytes.length <= limits.maxBytes ? info : null;
+  if (!isAllowedSize(info, limits) || bytes.length > limits.maxBytes) return null;
+  return info.format !== "jpeg" || isPlainJpeg(bytes) ? info : null;
 };
 
 const FETCH_TIMEOUT_MS = 30_000;
@@ -312,7 +346,5 @@ export const checkDataImage = (value: unknown, limits: ImageLimits = IMAGE_LIMIT
   } catch {
     return null;
   }
-  if (bytes.length > limits.maxBytes) return null;
-  const info = readImageSize(bytes);
-  return isAllowedSize(info, limits) ? match[0] : null;
+  return checkBody({ bytes, headInfo: null }, limits) ? match[0] : null;
 };

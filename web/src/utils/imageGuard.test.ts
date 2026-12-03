@@ -99,6 +99,7 @@ describe("toGatewayUrl", () => {
     `/ipfs/${CIDV0}/../../x`,
     `/ipfs/${CIDV0}/../${CIDV0}XX`,
     `/ipfs/${CIDV0}/../../ipns/${CIDV0}`,
+    `/ipfs/${CIDV0}/a..%2F..%2Fx`,
     `/ipfs/${CIDV0}@evil.example`,
     `/ipfs/${CIDV0}?x=1`,
     "",
@@ -209,6 +210,66 @@ describe("decoder quirks", () => {
     expect(readImageSize(gif)).toBeNull();
   });
 
+  it("sizes a GIF frame by its offset plus its size", () => {
+    const gif = Uint8Array.from([
+      ...[71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0, 0, 0],
+      ...[0x2c, 9000 & 255, 9000 >> 8, 0, 0, 10, 0, 10, 0, 0, 2, 2, 0x44, 1, 0, 0x3b],
+    ]);
+    expect(readImageSize(gif)).toMatchObject({ width: 9010, height: 10 });
+    expect(isAllowedSize(readImageSize(gif))).toBe(false);
+  });
+
+  it("rejects a GIF application block of a non-standard shape", () => {
+    const netscape = [..."NETSCAPE2.0"].map((c) => c.charCodeAt(0));
+    const gif = (subLength: number) =>
+      Uint8Array.from([
+        ...[71, 73, 70, 56, 57, 97, 10, 0, 10, 0, 0, 0, 0],
+        ...[0x21, 0xff, 11, ...netscape, subLength, ...new Array(subLength).fill(1), 0],
+        ...[0x2c, 0, 0, 0, 0, 10, 0, 10, 0, 0, 2, 2, 0x44, 1, 0, 0x3b],
+      ]);
+    expect(readImageSize(gif(3))).not.toBeNull();
+    expect(readImageSize(gif(1))).toBeNull();
+  });
+
+  it("rejects an APNG whose first acTL is invalid", () => {
+    const actl = (frames: number) => {
+      const c = new Uint8Array(20);
+      new DataView(c.buffer).setUint32(0, 8);
+      c.set(
+        [..."acTL"].map((x) => x.charCodeAt(0)),
+        4
+      );
+      new DataView(c.buffer).setUint32(8, frames);
+      return c;
+    };
+    const base = pngHeader(100, 100);
+    const apng = concatParts([base.subarray(0, 33), actl(0), actl(500), base.subarray(33)]);
+    expect(readImageSize(apng)).toBeNull();
+  });
+
+  it("reads static lossless and lossy WebP sizes", () => {
+    const riff = (kind: string, payload: number[]) => {
+      const body = Uint8Array.from([...[...kind].map((c) => c.charCodeAt(0)), payload.length, 0, 0, 0, ...payload]);
+      const head = new Uint8Array(12);
+      head.set([..."RIFF"].map((c) => c.charCodeAt(0)));
+      new DataView(head.buffer).setUint32(4, 4 + body.length, true);
+      head.set(
+        [..."WEBP"].map((c) => c.charCodeAt(0)),
+        8
+      );
+      return concatParts([head, body, new Uint8Array(16)]);
+    };
+    // VP8L: signature 0x2f, then 14-bit width-1 and height-1.
+    const w = 16000 - 1;
+    const h = 2 - 1;
+    const bits = w | (h << 14);
+    const lossless = riff("VP8L", [0x2f, bits & 255, (bits >> 8) & 255, (bits >> 16) & 255, (bits >> 24) & 255]);
+    expect(readImageSize(lossless)).toMatchObject({ width: 16000, height: 2 });
+    // VP8: frame tag, start code, then 14-bit width and height.
+    const lossy = riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, 16000 & 255, 16000 >> 8, 2, 0]);
+    expect(readImageSize(lossy)).toMatchObject({ width: 16000, height: 2 });
+  });
+
   it("skips JPEG bytes up to the next marker, as libjpeg does", () => {
     const sof = (w: number, h: number) => [0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0x00, 0x12, 0x34, ...sof(60000, 60000)]);
@@ -237,6 +298,28 @@ describe("decoder quirks", () => {
     const apng = concatParts([base.subarray(0, ihdrEnd), actl(1000), actl(1), base.subarray(ihdrEnd)]);
     expect(readImageSize(apng)?.frames).toBe(1000);
     expect(isAllowedSize(readImageSize(apng))).toBe(false);
+  });
+});
+
+const sof = (w: number, h: number) => [0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
+const sos = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34];
+const jpegFile = (parts: number[][]) => Uint8Array.from([0xff, 0xd8, ...parts.flat(), 0xff, 0xd9]);
+
+describe("JPEG structure", () => {
+  it("accepts one frame header with a few scans", () => {
+    expect(
+      checkDataImage(`data:image/jpeg;base64,${Buffer.from(jpegFile([sof(64, 64), sos, sos])).toString("base64")}`)
+    ).not.toBeNull();
+  });
+
+  it("refuses a second frame header, which some decoders use instead of the first", () => {
+    const file = jpegFile([sof(8, 8), sos, sof(60000, 60000), sos]);
+    expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
+  });
+
+  it("refuses more than 32 scans, each a full decode pass", () => {
+    const file = jpegFile([sof(64, 64), ...new Array(33).fill(sos)]);
+    expect(checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`)).toBeNull();
   });
 });
 
@@ -310,6 +393,10 @@ describe("loadCheckedImage", () => {
   it("returns a blob URL for an image within the limits on another host", async () => {
     expect(String(await loadCheckedImage(`${OTHER}/small`))).toMatch(/^blob:/);
     expect(String(await loadCheckedImage(`${OTHER}/exifphoto`))).toMatch(/^blob:/);
+  });
+
+  it("returns a blob copy, not the URL, for an IPFS path on another host", async () => {
+    expect(String(await loadCheckedImage(`${OTHER}/ipfs/${CIDV0}/small`))).toMatch(/^blob:/);
   });
 
   it("treats a gateway URL without a valid IPFS path as another host", async () => {
