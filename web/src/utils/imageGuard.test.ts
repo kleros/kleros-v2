@@ -535,6 +535,49 @@ describe("loadCheckedImage", () => {
     stubLocalFetch();
   });
 
+  it("frees every limiter slot after aborts", async () => {
+    const started: AbortSignal[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      started.push(init.signal as AbortSignal);
+      return new Promise((_resolve, reject) =>
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+      );
+    });
+    const callers = Array.from({ length: 4 }, () => new AbortController());
+    const results = callers.map((c, n) => loadCheckedImage(`${OTHER}/slot${n}`, { signal: c.signal }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toHaveLength(4);
+    for (const c of callers) c.abort();
+    await Promise.all(results);
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("gives up on a host that never answers after 30 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      signal = init.signal as AbortSignal;
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+      );
+    });
+    const result = loadCheckedImage(`${OTHER}/stalled`);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toBeNull();
+    expect(signal?.aborted).toBe(true);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("accepts a plain SVG from the gateway but never from another host", async () => {
+    expect(await loadCheckedImage(at("svgsized"))).toBe(at("svgsized"));
+    expect(await loadCheckedImage(`${OTHER}/svgsized`)).toBeNull();
+  });
+
   it("stops reading once the head or the byte cap rejects the image", async () => {
     let pulled = 0;
     const stream = (head: Uint8Array, total: number) =>

@@ -70,6 +70,19 @@ describe("useCheckedImage", () => {
     expect(revoke).toHaveBeenCalledWith("blob:late");
   });
 
+  it("aborts its check on unmount", async () => {
+    let signal: AbortSignal | undefined;
+    loadCheckedImage.mockImplementation(((_url: string | null, options?: { signal?: AbortSignal }) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    }) as never);
+    const { unmount } = renderHook(() => useCheckedImage("https://other.example/slow.png"));
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("fails when the loader rejects", async () => {
     loadCheckedImage.mockRejectedValue(new Error("boom"));
     const { result } = renderHook(() => useCheckedImage("https://other.example/x.png"));

@@ -16,6 +16,13 @@ type ExternalLinkHandler = (originalUrl: string, sanitizedUrl: string) => void;
 const ExternalImageContext = createContext<ExternalLinkHandler>(() => {});
 
 /** Stable component type for react-markdown, so re-renders do not remount images and restart their checks. */
+/** Stable component type, so an image inside a link is not remounted on every render. */
+const MarkdownLink = ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  <a href={href} {...props}>
+    {children}
+  </a>
+);
+
 const MarkdownImg = ({ src, alt, title, width, height }: React.ImgHTMLAttributes<HTMLImageElement>) => (
   <MarkdownImage {...{ src, alt, title, width, height }} onExternalImage={useContext(ExternalImageContext)} />
 );
@@ -420,13 +427,7 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
               ],
             ]}
             components={{
-              a: ({ href, children, ...props }) => {
-                return (
-                  <a href={href} {...props}>
-                    {children}
-                  </a>
-                );
-              },
+              a: MarkdownLink,
               img: MarkdownImg,
             }}
           >
