@@ -391,6 +391,13 @@ describe("animated WebP", () => {
     expect(isAllowedSize(readImageSize(file(2)))).toBe(false);
   });
 
+  it("does not refuse a valid animation whose head is cut inside a frame", () => {
+    const file = webpAnimated(100, 100, 50);
+    for (let cut = 31; cut < file.length; cut++) {
+      expect(readImageSize(file.subarray(0, cut))?.frames, `cut at ${cut}`).not.toBe(Infinity);
+    }
+  });
+
   it("refuses frames nested inside another frame's declared size", () => {
     const outer = webpAnimated(100, 100, 3);
     // Grow the first ANMF's declared size so the next two ANMF chunks fall inside it.
