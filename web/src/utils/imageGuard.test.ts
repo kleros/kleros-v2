@@ -327,6 +327,20 @@ describe("loadCheckedImage", () => {
       "<?xml version='1.0' encoding='UTF-8'?><svg xmlns='http://www.w3.org/2000/svg'>" +
         "<clipPath id='c'><rect/></clipPath><rect clip-path='url(#c)'/></svg>"
     ),
+    svgvarindirect: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' style='--m:url(#m)'><defs><mask id='m'><rect/></mask></defs>" +
+        "<rect style='mask:var(--m)'/></svg>"
+    ),
+    svgstyleref: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{mask:url(#m)}</style>" +
+        "<defs><mask id='m'><circle/></mask></defs><rect/></svg>"
+    ),
+    svglatin1: new TextEncoder().encode(
+      "<?xml version='1.0' encoding='ISO-8859-1'?><svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>"
+    ),
+    svgplainstyle: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>.a{fill:#fff}</style><rect class='a'/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -374,6 +388,7 @@ describe("loadCheckedImage", () => {
     "svginternalref",
     "svggradient",
     "svgxmldecl",
+    "svgplainstyle",
   ])("returns the gateway URL itself for %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBe(at(name));
   });
@@ -406,6 +421,9 @@ describe("loadCheckedImage", () => {
     "svgmaskchain",
     "svgstylesheetpi",
     "svgstylefanout",
+    "svgvarindirect",
+    "svgstyleref",
+    "svglatin1",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });

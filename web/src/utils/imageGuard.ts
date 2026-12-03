@@ -245,8 +245,12 @@ const MAX_SVG_REFERENCE_COST = 20_000;
 const PLAIN_ID = /^[A-Za-z_][\w.-]*$/;
 const URL_REFERENCE = /url\(\s*["']?#([^"')\s]*)/gi;
 
-/** True when CSS or an attribute value can load nothing: only url(#fragment), no escapes, imports or data: URIs. */
-const isInert = (value: string) => !/\\|@import|data:|image(?:-set)?\s*\(|url\s*\(\s*["']?(?!#)/i.test(value);
+/**
+ * True when CSS or an attribute value can load nothing: only url(#fragment), and no escapes, imports, data: URIs or
+ * custom properties, which could carry a url() away from the element that uses it.
+ */
+const isInert = (value: string) =>
+  !/\\|@import|data:|(?:var|env|attr|image|image-set)\s*\(|--[\w-]*\s*:|url\s*\(\s*["']?(?!#)/i.test(value);
 
 /** Ids an element points at through href or url(#id), or null when one is not a plain fragment. */
 const referencesOf = (el: Element): string[] | null => {
@@ -259,10 +263,10 @@ const referencesOf = (el: Element): string[] | null => {
     } else if (!isInert(attr.value)) return null;
     else ids.push(...Array.from(attr.value.matchAll(URL_REFERENCE), (m) => m[1]));
   }
+  // A style rule can match any element, so its references are refused rather than weighed.
   if (el.localName === "style") {
     const css = el.textContent ?? "";
-    if (!isInert(css)) return null;
-    ids.push(...Array.from(css.matchAll(URL_REFERENCE), (m) => m[1]));
+    if (!isInert(css) || /url\s*\(/i.test(css)) return null;
   }
   return ids.every((id) => PLAIN_ID.test(id)) ? ids : null;
 };
@@ -275,31 +279,35 @@ const referencesOf = (el: Element): string[] | null => {
  */
 const isPlainSvg = (bytes: Uint8Array): boolean => {
   if (typeof DOMParser === "undefined") return false;
-  const text = new TextDecoder().decode(bytes);
-  if (/<\?(?!xml\s)/i.test(text)) return false;
+  let text: string;
+  try {
+    // Strict UTF-8, so the browser and this check read the same characters.
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  if (/<\?(?!xml\s)/i.test(text) || /<\?xml[^>]*encoding\s*=\s*["'](?!utf-8["'])/i.test(text)) return false;
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const elements = Array.from(doc.getElementsByTagName("*"));
   if (elements.length > MAX_SVG_ELEMENTS || doc.documentElement?.localName !== "svg") return false;
   if (doc.getElementsByTagName("parsererror").length > 0) return false;
   const referencing = new Set<Element>();
-  const references: { id: string; weight: number }[] = [];
+  const references: string[] = [];
   for (const el of elements) {
     if (RENDERED_FOREIGN_NS.has(el.namespaceURI ?? "")) return false;
     if (el.namespaceURI === SVG_NS && !PLAIN_SVG_ELEMENTS.has(el.localName)) return false;
     const ids = referencesOf(el);
     if (!ids) return false;
     if (ids.length > 0) referencing.add(el);
-    // A style rule can apply to every element, so its references count once per element.
-    const weight = el.localName === "style" ? elements.length : 1;
-    references.push(...ids.map((id) => ({ id, weight })));
+    references.push(...ids);
   }
   let cost = 0;
-  for (const { id, weight } of references) {
+  for (const id of references) {
     const target = doc.getElementById(id);
     if (!target) return false;
     const subtree = [target, ...Array.from(target.getElementsByTagName("*"))];
     if (subtree.some((el) => referencing.has(el))) return false;
-    cost += weight * subtree.length;
+    cost += subtree.length;
     if (cost > MAX_SVG_REFERENCE_COST) return false;
   }
   return true;
