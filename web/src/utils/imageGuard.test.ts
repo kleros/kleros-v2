@@ -102,6 +102,7 @@ describe("toGatewayUrl", () => {
     "/ipfs/short/x",
     `/ipfs/${CIDV0}/../../x`,
     `/ipfs/${CIDV0}/../${CIDV0}XX`,
+    `/ipfs/${CIDV0}/../../ipns/${CIDV0}`,
     `/ipfs/${CIDV0}@evil.example`,
     `/ipfs/${CIDV0}?x=1`,
     "",
@@ -208,6 +209,14 @@ describe("decoder quirks", () => {
     ]);
     expect(readImageSize(gif)).toMatchObject({ width: 20000, height: 20000 });
     expect(isAllowedSize(readImageSize(gif))).toBe(false);
+  });
+
+  it("rejects a GIF whose graphic control extension is not 4 bytes", () => {
+    const gif = Uint8Array.from([
+      ...[71, 73, 70, 56, 57, 97, 10, 0, 10, 0, 0, 0, 0],
+      ...[0x21, 0xf9, 1, 0, 0, 0x2c, 0, 0, 0, 0, 10, 0, 10, 0, 0, 2, 2, 0x44, 1, 0, 0x3b],
+    ]);
+    expect(readImageSize(gif)).toBeNull();
   });
 
   it("skips JPEG bytes up to the next marker, as libjpeg does", () => {
@@ -341,6 +350,27 @@ describe("loadCheckedImage", () => {
     svgplainstyle: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><style>.a{fill:#fff}</style><rect class='a'/></svg>"
     ),
+    svgfanout: new TextEncoder().encode(
+      `<svg xmlns='http://www.w3.org/2000/svg'><defs><path id='p' d='${"M0 0L1 1".repeat(20_000)}'/></defs>` +
+        `${"<use href='#p'/>".repeat(50)}</svg>`
+    ),
+    svghuge: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='100000' height='10'><rect/></svg>"
+    ),
+    svgtall: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1000'><rect/></svg>"),
+    svgfilterattr: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><rect filter='blur(9px)'/></svg>"),
+    svgcssfilter: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><rect style='filter:blur(9px)'/></svg>"
+    ),
+    svgkeyframes: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><style>@keyframes s{to{opacity:0}}</style><rect/></svg>"
+    ),
+    svghrefonly: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg'><linearGradient id='g' href='https://x.example/g'/></svg>"
+    ),
+    svgsized: new TextEncoder().encode(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='256' viewBox='0 0 512 256'><rect/></svg>"
+    ),
     svgdataname: new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' data-name='logo'><rect/></svg>"),
     svgurlencoded: new TextEncoder().encode(
       "<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'/></svg>"
@@ -389,6 +419,7 @@ describe("loadCheckedImage", () => {
     "svggradient",
     "svgxmldecl",
     "svgplainstyle",
+    "svgsized",
   ])("returns the gateway URL itself for %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBe(at(name));
   });
@@ -424,6 +455,13 @@ describe("loadCheckedImage", () => {
     "svgvarindirect",
     "svgstyleref",
     "svglatin1",
+    "svgfanout",
+    "svghuge",
+    "svgtall",
+    "svgfilterattr",
+    "svgcssfilter",
+    "svgkeyframes",
+    "svghrefonly",
   ])("returns null for gateway file %s", async (name) => {
     expect(await loadCheckedImage(at(name))).toBeNull();
   });
@@ -452,6 +490,31 @@ describe("loadCheckedImage", () => {
     const started = performance.now();
     await loadCheckedImage(at("manyopenings"));
     expect(performance.now() - started).toBeLessThan(1000);
+    vi.unstubAllGlobals();
+    stubLocalFetch();
+  });
+
+  it("runs at most four checks at once and lets a waiting check be aborted", async () => {
+    const started: AbortSignal[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      started.push(init.signal as AbortSignal);
+      return new Promise((_resolve, reject) =>
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+      );
+    });
+    const callers = Array.from({ length: 6 }, () => new AbortController());
+    const results = callers.map((c, n) => loadCheckedImage(`${OTHER}/hang${n}`, { signal: c.signal }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toHaveLength(4);
+    callers[5].abort();
+    expect(await results[5]).toBeNull();
+    callers[0].abort();
+    expect(started[0].aborted).toBe(true);
+    expect(await results[0]).toBeNull();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toHaveLength(5);
+    for (const c of callers) c.abort();
+    await Promise.all(results);
     vi.unstubAllGlobals();
     stubLocalFetch();
   });

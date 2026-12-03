@@ -1,7 +1,7 @@
 import React from "react";
 import { ThemeProvider } from "styled-components";
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +46,14 @@ describe("MarkdownRenderer images", () => {
     renderMarkdown(`![logo](${GATEWAY_IMAGE})`);
     expect(await screen.findByText("misc.image_not_shown")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "logo" })).toHaveAttribute("href", GATEWAY_IMAGE);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the message and link when a checked image fails to load", async () => {
+    loadCheckedImage.mockImplementation(async (url) => url);
+    renderMarkdown(`![logo](${GATEWAY_IMAGE})`);
+    fireEvent.error(await screen.findByRole("img", { name: "logo" }));
+    expect(await screen.findByText("misc.image_not_shown")).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 

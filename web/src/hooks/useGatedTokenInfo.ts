@@ -155,7 +155,7 @@ export function useGatedTokenInfo(disputeId: string, currentRoundIndex: number) 
         if (imageUri?.toLowerCase().startsWith("data:")) {
           imageUri = isAllowedImageDataUri(imageUri) ? checkDataImage(imageUri) : null;
         }
-        const nftName = metadata.name || null;
+        const nftName = typeof metadata.name === "string" && metadata.name ? metadata.name : null;
 
         return { isERC721, tokenName, tokenSymbol, imageUri, nftName };
       } catch {
