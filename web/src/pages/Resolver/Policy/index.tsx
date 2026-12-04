@@ -123,7 +123,7 @@ const Policy: React.FC = () => {
       ) : (
         <UnverifiedLink value={disputeData.policyURI}>
           <StyledPolicyIcon />
-          {t("misc.inspect_uploaded_policy")}
+          Inspect the uploaded policy
         </UnverifiedLink>
       )}
       <NavigationButtons prevRoute="/resolver/notable-persons" nextRoute="/resolver/preview" />

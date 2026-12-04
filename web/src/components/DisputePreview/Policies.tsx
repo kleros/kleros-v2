@@ -85,7 +85,7 @@ export const Policies: React.FC<IPolicies> = ({ disputePolicyURI, courtId, attac
       ) : (
         <UnverifiedLink value={attachment?.uri}>
           <StyledPaperclipIcon />
-          {attachment?.label ?? t("misc.attachment")}
+          {attachment?.label ?? "Attachment"}
         </UnverifiedLink>
       )}
       {disputePolicyUrl ? (
@@ -96,7 +96,7 @@ export const Policies: React.FC<IPolicies> = ({ disputePolicyURI, courtId, attac
       ) : (
         <UnverifiedLink value={disputePolicyURI}>
           <StyledPolicyIcon />
-          {t("misc.dispute_policy")}
+          Dispute Policy
         </UnverifiedLink>
       )}
       {isUndefined(courtId) ? null : (
