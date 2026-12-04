@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import styled, { css } from "styled-components";
 
+import { useCheckedImage } from "hooks/useCheckedImage";
 import { useGatedTokenInfo } from "hooks/useGatedTokenInfo";
 import { shortenAddress } from "utils/shortenAddress";
 
@@ -137,16 +138,20 @@ const TokenImg: React.FC<{ isERC721: boolean; imageUri: string | null; displayNa
   displayName,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const isDataUri = imageUri?.toLowerCase().startsWith("data:") ?? false;
+  const checked = useCheckedImage(isERC721 && !isDataUri ? imageUri : null);
+  const checkedSrc = checked.status === "ready" ? checked.src : null;
+  const src = isDataUri ? imageUri : checkedSrc;
 
-  if (isERC721 && imageUri && !imgError) {
+  if (isERC721 && src && !imgError) {
     return (
-      <ImageContainer>
-        <NFTImage src={imageUri} alt={displayName} onError={() => setImgError(true)} loading="lazy" />
+      <ImageContainer ref={checked.ref}>
+        <NFTImage src={src} alt={displayName} onError={() => setImgError(true)} loading="lazy" />
       </ImageContainer>
     );
   } else if (isERC721) {
     return (
-      <ImageContainer>
+      <ImageContainer ref={checked.ref}>
         <PlaceholderText>🖼️</PlaceholderText>
       </ImageContainer>
     );

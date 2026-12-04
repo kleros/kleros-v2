@@ -13,13 +13,14 @@ import useIsDesktop from "hooks/useIsDesktop";
 import { getIpfsUrl } from "utils/getIpfsUrl";
 import { errorToast, infoToast, successToast } from "utils/wrapWithToast";
 
-import { getFileUploaderMsg, isUndefined } from "src/utils";
+import { getFileUploaderMsg } from "src/utils";
 
 import { hoverShortTransitionTiming } from "styles/commonStyles";
 import { landscapeStyle } from "styles/landscapeStyle";
 import { responsiveSize } from "styles/responsiveSize";
 
 import { InternalLink } from "components/InternalLink";
+import UnverifiedLink from "components/UnverifiedLink";
 import Header from "pages/Resolver/Header";
 
 import NavigationButtons from "../NavigationButtons";
@@ -95,6 +96,7 @@ const StyledInternalLink = styled(InternalLink)`
 const Policy: React.FC = () => {
   const { t } = useTranslation();
   const { disputeData, setDisputeData, setIsPolicyUploading } = useNewDisputeContext();
+  const policyUrl = disputeData.policyURI ? getIpfsUrl(disputeData.policyURI) : null;
   const { uploadFile, roleRestrictions } = useAtlasProvider();
   const isDesktop = useIsDesktop();
   const handleFileUpload = (file: File) => {
@@ -124,12 +126,17 @@ const Policy: React.FC = () => {
         variant={isDesktop ? "info" : undefined}
         msg={`${t("misc.you_can_attach_additional")}\n${getFileUploaderMsg(Roles.Policy, roleRestrictions, t)}`}
       />
-      {!isUndefined(disputeData.policyURI) ? (
-        <StyledInternalLink to={`/attachment/?title=misc.policy_file&url=${getIpfsUrl(disputeData.policyURI)}`}>
+      {policyUrl ? (
+        <StyledInternalLink to={`/attachment/?title=misc.policy_file&url=${policyUrl}`}>
           <StyledPolicyIcon />
           {t("misc.inspect_uploaded_policy")}
         </StyledInternalLink>
-      ) : null}
+      ) : (
+        <UnverifiedLink value={disputeData.policyURI}>
+          <StyledPolicyIcon />
+          {t("misc.inspect_uploaded_policy")}
+        </UnverifiedLink>
+      )}
       <NavigationButtons prevRoute="/resolver/notable-persons" nextRoute="/resolver/preview" />
     </Container>
   );
