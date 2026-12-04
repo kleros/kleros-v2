@@ -20,6 +20,7 @@ import { responsiveSize } from "styles/responsiveSize";
 
 import { ExternalLink } from "./ExternalLink";
 import { InternalLink } from "./InternalLink";
+import UnverifiedLink from "./UnverifiedLink";
 import JurorTitle from "pages/Home/TopJurors/JurorCard/JurorTitle";
 
 const StyledCard = styled(Card)`
@@ -213,7 +214,8 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const profileLink = `/profile/1/desc/all?address=${sender}`;
   const { id } = useParams();
-  const fileUrl = fileURI && fileURI !== "-" ? getIpfsUrl(fileURI) : null;
+  const hasFile = !!fileURI?.trim() && fileURI !== "-";
+  const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
 
   const transactionExplorerLink = useMemo(() => {
     return getTxnExplorerLink(transactionHash ?? "");
@@ -249,6 +251,13 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>
+          </FileLinkContainer>
+        ) : hasFile ? (
+          <FileLinkContainer>
+            <UnverifiedLink value={fileURI}>
+              <AttachmentIcon />
+              <AttachedFileText />
+            </UnverifiedLink>
           </FileLinkContainer>
         ) : null}
       </BottomShade>

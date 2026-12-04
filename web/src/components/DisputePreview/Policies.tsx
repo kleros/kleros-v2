@@ -13,6 +13,7 @@ import { hoverShortTransitionTiming } from "styles/commonStyles";
 import { landscapeStyle } from "styles/landscapeStyle";
 
 import { InternalLink } from "components/InternalLink";
+import UnverifiedLink from "components/UnverifiedLink";
 
 const Container = styled.div`
   display: flex;
@@ -81,13 +82,23 @@ export const Policies: React.FC<IPolicies> = ({ disputePolicyURI, courtId, attac
           <StyledPaperclipIcon />
           {attachment?.label ?? "Attachment"}
         </StyledInternalLink>
-      ) : null}
+      ) : (
+        <UnverifiedLink value={attachment?.uri}>
+          <StyledPaperclipIcon />
+          {attachment?.label ?? t("misc.attachment")}
+        </UnverifiedLink>
+      )}
       {disputePolicyUrl ? (
         <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Dispute Policy"}&url=${disputePolicyUrl}`}>
           <StyledPolicyIcon />
           Dispute Policy
         </StyledInternalLink>
-      ) : null}
+      ) : (
+        <UnverifiedLink value={disputePolicyURI}>
+          <StyledPolicyIcon />
+          {t("misc.dispute_policy")}
+        </UnverifiedLink>
+      )}
       {isUndefined(courtId) ? null : (
         <StyledInternalLink to={`/courts/${courtId}/policy?section=description`}>
           <StyledPolicyIcon />

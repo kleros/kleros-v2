@@ -18,6 +18,7 @@ import { landscapeStyle } from "styles/landscapeStyle";
 import { responsiveSize } from "styles/responsiveSize";
 
 import { InternalLink } from "components/InternalLink";
+import UnverifiedLink from "components/UnverifiedLink";
 import Header from "pages/Resolver/Header";
 
 import NavigationButtons from "../NavigationButtons";
@@ -119,7 +120,12 @@ const Policy: React.FC = () => {
           <StyledPolicyIcon />
           Inspect the uploaded policy
         </StyledInternalLink>
-      ) : null}
+      ) : (
+        <UnverifiedLink value={disputeData.policyURI}>
+          <StyledPolicyIcon />
+          {t("misc.inspect_uploaded_policy")}
+        </UnverifiedLink>
+      )}
       <NavigationButtons prevRoute="/resolver/notable-persons" nextRoute="/resolver/preview" />
     </Container>
   );
