@@ -437,6 +437,7 @@
   "misc": {
     "image_not_shown": "Image could not be shown",
     "image_from_host": "Image from {{host}}",
+    "link_not_verified": "Link could not be verified:",
     "attachment": "Attachment",
     "open_in_new_tab": "Open in new tab",
     "case": "Case",

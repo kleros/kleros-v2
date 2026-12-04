@@ -24,6 +24,7 @@ import { landscapeStyle } from "styles/landscapeStyle";
 
 import JSONEditor from "components/JSONEditor";
 import ReactMarkdown from "components/ReactMarkdown";
+import UnverifiedLink from "components/UnverifiedLink";
 
 import CustomContextInputs from "./CustomContextInputs";
 import FetchDisputeRequestInput, { DisputeRequest } from "./FetchDisputeRequestInput";
@@ -339,11 +340,13 @@ const Overview: React.FC<{ disputeDetails: DisputeDetails | undefined }> = ({ di
       <ShadeArea>
         <p>Make sure you read and understand the Policies</p>
         <LinkContainer>
-          {policyUrl && (
+          {policyUrl ? (
             <StyledA href={policyUrl} target="_blank" rel="noreferrer">
               <PolicyIcon />
               Dispute Policy
             </StyledA>
+          ) : (
+            <UnverifiedLink value={disputeDetails?.policyURI} />
           )}
         </LinkContainer>
       </ShadeArea>

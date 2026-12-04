@@ -24,6 +24,7 @@ import JurorLink from "components/JurorLink";
 import { ExternalLink } from "./ExternalLink";
 import { InternalLink } from "./InternalLink";
 import MarkdownRenderer from "./MarkdownRenderer";
+import UnverifiedLink from "./UnverifiedLink";
 
 const StyledCard = styled(Card)`
   width: 100%;
@@ -210,7 +211,8 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const { i18n } = useTranslation();
   const { id } = useParams();
-  const fileUrl = fileURI && fileURI !== "-" ? getIpfsUrl(fileURI) : null;
+  const hasFile = !!fileURI?.trim() && fileURI !== "-";
+  const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
   const profileLink = `/profile/stakes/1?address=${sender}`;
 
   const transactionExplorerLink = useMemo(() => {
@@ -254,6 +256,13 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>
+          </FileLinkContainer>
+        ) : hasFile ? (
+          <FileLinkContainer>
+            <UnverifiedLink value={fileURI}>
+              <AttachmentIcon />
+              <AttachedFileText />
+            </UnverifiedLink>
           </FileLinkContainer>
         ) : null}
       </BottomShade>

@@ -437,6 +437,7 @@
   "misc": {
     "image_not_shown": "Impossible d'afficher l'image",
     "image_from_host": "Image de {{host}}",
+    "link_not_verified": "Le lien n'a pas pu être vérifié :",
     "attachment": "Pièce jointe",
     "open_in_new_tab": "Ouvrir dans un nouvel onglet",
     "case": "Litige",
