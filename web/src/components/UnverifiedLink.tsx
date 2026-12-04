@@ -13,9 +13,18 @@ const LinkButton = styled.button`
   cursor: pointer;
   color: ${({ theme }) => theme.primaryBlue};
   overflow-wrap: anywhere;
+
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.primaryBlue};
+    outline-offset: 2px;
+  }
 `;
 
 const UnverifiedText = styled.span`
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   color: ${({ theme }) => theme.secondaryText};
   overflow-wrap: anywhere;
   user-select: text;
@@ -35,7 +44,12 @@ const UnverifiedLink: React.FC<IUnverifiedLink> = ({ value, children }) => {
 
   const safeUrl = getSafeNavigationUrl(raw);
   if (!safeUrl) {
-    return <UnverifiedText>Link could not be verified: {raw}</UnverifiedText>;
+    return (
+      <UnverifiedText>
+        {children}
+        <span>{`(Link could not be verified: ${raw})`}</span>
+      </UnverifiedText>
+    );
   }
 
   return (
