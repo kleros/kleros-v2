@@ -4,15 +4,14 @@ import { getIpfsUrl } from "utils/getIpfsUrl";
 import { isUndefined } from "utils/index";
 
 export const useIPFSQuery = (ipfsPath?: string) => {
-  const isEnabled = !isUndefined(ipfsPath);
+  const url = isUndefined(ipfsPath) ? null : getIpfsUrl(ipfsPath);
+  const isEnabled = url !== null;
   return useQuery({
     queryKey: [`IPFS${ipfsPath}`],
     enabled: isEnabled,
     staleTime: Infinity,
     queryFn: async () => {
-      if (isEnabled) {
-        return fetch(getIpfsUrl(ipfsPath)).then(async (res) => await res.json());
-      }
+      if (url) return fetch(url).then(async (res) => await res.json());
       return undefined;
     },
   });
