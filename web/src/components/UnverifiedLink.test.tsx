@@ -38,7 +38,8 @@ describe("UnverifiedLink", () => {
     (value) => {
       const { container } = renderLink(value);
       expect(container.querySelector("a, [href], button")).toBeNull();
-      expect(screen.getByText(`misc.link_not_verified ${value}`)).toBeInTheDocument();
+      expect(container).toHaveTextContent("Dispute policy");
+      expect(screen.getByText(`(misc.link_not_verified ${value})`)).toBeInTheDocument();
     }
   );
 
