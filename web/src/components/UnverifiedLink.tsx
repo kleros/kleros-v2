@@ -32,9 +32,14 @@ const UnverifiedText = styled.span`
   user-select: text;
 `;
 
+const PREVIEW_CHARS = 120;
+const EXPANDED_CHARS = 10_000;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
 interface IUnverifiedLink {
   /** A stored reference that `getIpfsUrl` did not accept. */
-  value?: string | null;
+  value?: unknown;
   children: React.ReactNode;
 }
 
@@ -42,22 +47,31 @@ interface IUnverifiedLink {
 const UnverifiedLink: React.FC<IUnverifiedLink> = ({ value, children }) => {
   const { t } = useTranslation();
   const [isWarningOpen, setIsWarningOpen] = useState(false);
-  const raw = value?.trim();
-  if (!raw) return null;
+  const [isExpanded, setIsExpanded] = useState(false);
+  if (typeof value !== "string" || !/\S/.test(value)) return null;
 
+  const raw = value.trim();
   const safeUrl = getSafeNavigationUrl(raw);
   if (!safeUrl) {
     return (
       <UnverifiedText>
         {children}
-        <span>{`(${t("misc.link_not_verified")} ${raw})`}</span>
+        <span>{`(${t("misc.link_not_verified")} ${clip(value, isExpanded ? EXPANDED_CHARS : PREVIEW_CHARS)})`}</span>
+        {!isExpanded && value.length > PREVIEW_CHARS ? (
+          <LinkButton type="button" onClick={() => setIsExpanded(true)}>
+            {t("misc.show_full_link")}
+          </LinkButton>
+        ) : null}
+        <LinkButton type="button" onClick={() => navigator.clipboard?.writeText(value).catch(() => {})}>
+          {t("misc.copy_link")}
+        </LinkButton>
       </UnverifiedText>
     );
   }
 
   return (
     <>
-      <LinkButton type="button" title={safeUrl} onClick={() => setIsWarningOpen(true)}>
+      <LinkButton type="button" onClick={() => setIsWarningOpen(true)}>
         {children}
       </LinkButton>
       <ExternalLinkWarning

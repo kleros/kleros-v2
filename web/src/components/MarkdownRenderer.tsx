@@ -340,7 +340,7 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
     // content: the container only exists once there is content to render.
   }, [handleExternalLink, content]);
 
-  if (!content || content.trim() === "") {
+  if (typeof content !== "string" || content.trim() === "") {
     return null;
   }
 

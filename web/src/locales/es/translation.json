@@ -438,6 +438,8 @@
     "image_not_shown": "No se pudo mostrar la imagen",
     "image_from_host": "Imagen de {{host}}",
     "link_not_verified": "No se pudo verificar el enlace:",
+    "show_full_link": "Mostrar el enlace completo",
+    "copy_link": "Copiar enlace",
     "attachment": "Adjunto",
     "open_in_new_tab": "Abrir en nueva pestaña",
     "case": "Caso",

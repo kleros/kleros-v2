@@ -211,7 +211,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const { i18n } = useTranslation();
   const { id } = useParams();
-  const hasFile = !!fileURI?.trim() && fileURI !== "-";
+  const hasFile = typeof fileURI === "string" && fileURI.trim() !== "" && fileURI !== "-";
   const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
   const profileLink = `/profile/stakes/1?address=${sender}`;
 

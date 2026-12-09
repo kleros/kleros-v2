@@ -19,17 +19,22 @@ export interface ImageInfo {
 }
 
 const GATEWAY_ORIGIN = new URL(IPFS_GATEWAY).origin;
-const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})$/;
+const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,199})$/;
 
 /** Returns `<gateway>/ipfs/<cid>[/path]` for IPFS references, or null for anything else. */
 export const toGatewayUrl = (value: unknown): string | null => {
   if (typeof value !== "string" || value.length === 0) return null;
   let path = value.trim();
-  if (path.startsWith("ipfs://")) path = "/ipfs/" + path.slice(7).replace(/[?#].*$/, "");
-  else if (path.startsWith("ipfs/")) path = "/" + path;
+  if (path.startsWith("ipfs://")) {
+    const rest = path.slice(7);
+    const cut = rest.search(/[?#]/);
+    path = "/ipfs/" + (cut < 0 ? rest : rest.slice(0, cut));
+  } else if (path.startsWith("ipfs/")) path = "/" + path;
   else if (/^https:\/\//i.test(path)) {
     try {
-      path = new URL(path).pathname;
+      const parsed = new URL(path);
+      if (parsed.username || parsed.password) return null;
+      path = parsed.pathname;
     } catch {
       return null;
     }
@@ -40,9 +45,13 @@ export const toGatewayUrl = (value: unknown): string | null => {
   if (/%(?:2f|5c)/i.test(path)) return null;
   const match = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/.exec(path);
   if (!match || !CID.test(match[1])) return null;
-  const url = new URL(path, GATEWAY_ORIGIN);
-  const segments = url.pathname.split("/");
-  return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === match[1] ? url.href : null;
+  try {
+    const url = new URL(path, GATEWAY_ORIGIN);
+    const segments = url.pathname.split("/");
+    return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === match[1] ? url.href : null;
+  } catch {
+    return null;
+  }
 };
 
 const u32 = (b: Uint8Array, i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
@@ -76,44 +85,39 @@ const png = (b: Uint8Array): ImageInfo | null => {
 
 const isJpegFrameHeader = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
 
-/**
- * Walks JPEG markers the way libjpeg does: bytes up to the next 0xFF that starts a marker are skipped (stray bytes,
- * 0xFF fill, 0xFF00), SOI, TEM and RSTn stand alone, and EOI ends the walk. `visit` returns false to stop. Returns
- * false for a segment length below 2, which decoders reject. Both the size reader and the structure check use it, so
- * they always see the same segments.
- */
-const walkJpeg = (b: Uint8Array, visit: (marker: number, at: number) => boolean): boolean => {
-  for (let i = 2; i + 3 < b.length; ) {
+const walkJpeg = (b: Uint8Array, visit: (marker: number, at: number) => boolean, start = 0): number => {
+  for (let i = start + 2; i + 3 < b.length; ) {
     if (b[i] !== 0xff || b[i + 1] === 0x00 || b[i + 1] === 0xff) {
       i++;
       continue;
     }
     const m = b[i + 1];
-    if (m === 0xd9 || !visit(m, i)) return true;
+    if (m === 0xd9) return i + 2;
+    if (!visit(m, i)) return i;
     // Reserved markers: inside a restart interval, decoders resync past them without reading a length.
-    if (m >= 0x02 && m <= 0xbf) return false;
+    if (m >= 0x02 && m <= 0xbf) return -1;
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
       i += 2;
       continue;
     }
     const length = (b[i + 2] << 8) | b[i + 3];
-    if (length < 2) return false;
+    if (length < 2) return -1;
     i += 2 + length;
   }
-  return true;
+  return b.length;
 };
 
 const jpeg = (b: Uint8Array): ImageInfo | null => {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   let info: ImageInfo | null = null;
-  const wellFormed = walkJpeg(b, (m, i) => {
+  const end = walkJpeg(b, (m, i) => {
     if (!isJpegFrameHeader(m)) return true;
     if (i + 9 <= b.length) {
       info = { format: "jpeg", height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8], frames: 1 };
     }
     return false;
   });
-  return wellFormed ? info : null;
+  return end === -1 ? null : info;
 };
 
 // Counts image descriptors by walking GIF blocks; a byte scan miscounts because 0x2C occurs inside LZW data.
@@ -271,20 +275,98 @@ const readCapped = async (
 };
 
 const MAX_JPEG_SCANS = 32;
+const MAX_JPEG_IMAGES = 4;
 
-/**
- * True when a JPEG has exactly one frame header and at most MAX_JPEG_SCANS scans. Decoders differ on which of several
- * frame headers they use, and each progressive scan is another full pass over the image.
- */
-const isPlainJpeg = (b: Uint8Array): boolean => {
+interface JpegImage {
+  width: number;
+  height: number;
+  end: number;
+  mpf: { at: number; end: number }[];
+}
+
+const readJpegAt = (b: Uint8Array, start: number): JpegImage | null => {
+  if (b[start] !== 0xff || b[start + 1] !== 0xd8) return null;
+  const image: JpegImage = { width: 0, height: 0, end: 0, mpf: [] };
   let frames = 0;
   let scans = 0;
-  const wellFormed = walkJpeg(b, (m) => {
-    if (isJpegFrameHeader(m)) frames++;
-    if (m === 0xda) scans++;
-    return frames <= 1 && scans <= MAX_JPEG_SCANS;
-  });
-  return wellFormed && frames === 1 && scans <= MAX_JPEG_SCANS;
+  image.end = walkJpeg(
+    b,
+    (m, i) => {
+      if (isJpegFrameHeader(m) && ++frames === 1 && i + 9 <= b.length) {
+        image.height = (b[i + 5] << 8) | b[i + 6];
+        image.width = (b[i + 7] << 8) | b[i + 8];
+      }
+      if (m === 0xda) scans++;
+      if (m === 0xe2 && isTag(b, i + 4, "MPF\0")) {
+        image.mpf.push({ at: i + 4, end: Math.min(i + 2 + ((b[i + 2] << 8) | b[i + 3]), b.length) });
+      }
+      return frames <= 1 && scans <= MAX_JPEG_SCANS;
+    },
+    start
+  );
+  return image.end !== -1 && frames === 1 && scans <= MAX_JPEG_SCANS ? image : null;
+};
+
+const readMpfStarts = (b: Uint8Array, segments: JpegImage["mpf"]): number[] | null => {
+  if (segments.length === 0) return [];
+  if (segments.length > 1) return null;
+  const base = segments[0].at + 4;
+  const limit = segments[0].end;
+  const little = b[base] === 0x49 && b[base + 1] === 0x49;
+  if (!little && !(b[base] === 0x4d && b[base + 1] === 0x4d)) return null;
+  const r16 = (i: number) => (little ? u16le(b, i) : (b[i] << 8) | b[i + 1]);
+  const r32 = (i: number) => (little ? u32le(b, i) : u32(b, i));
+  if (base + 8 > limit || r16(base + 2) !== 0x2a) return null;
+  const ifd = base + r32(base + 4);
+  if (ifd + 2 > limit) return null;
+  const tags = r16(ifd);
+  if (ifd + 2 + tags * 12 > limit) return null;
+  let starts: number[] | null = null;
+  for (let tag = ifd + 2; tag < ifd + 2 + tags * 12; tag += 12) {
+    const id = r16(tag);
+    if (id === 0xb001 && r32(tag + 8) > MAX_JPEG_IMAGES) return null;
+    if (id !== 0xb002) continue;
+    if (starts) return null;
+    const size = r32(tag + 4);
+    const entries = base + r32(tag + 8);
+    if (size < 16 || size % 16 !== 0 || size / 16 > MAX_JPEG_IMAGES || entries + size > limit) return null;
+    starts = [];
+    for (let at = entries + 16; at < entries + size; at += 16) {
+      const offset = r32(at + 8);
+      const start = base + offset;
+      if (offset === 0 || start + 2 > b.length || b[start] !== 0xff || b[start + 1] !== 0xd8) return null;
+      starts.push(start);
+    }
+  }
+  return starts;
+};
+
+const isAllowedJpeg = (b: Uint8Array, info: ImageInfo, limits: ImageLimits): boolean => {
+  const first = readJpegAt(b, 0);
+  const mpfStarts = first && readMpfStarts(b, first.mpf);
+  if (!first || !mpfStarts) return false;
+  const extras = new Map<number, JpegImage>();
+  const add = (start: number): JpegImage | null => {
+    const known = extras.get(start);
+    if (known) return known;
+    const image = extras.size < MAX_JPEG_IMAGES - 1 ? readJpegAt(b, start) : null;
+    if (image) extras.set(start, image);
+    return image;
+  };
+  if (!mpfStarts.every((start) => add(start))) return false;
+  for (let i = first.end; i + 2 < b.length; ) {
+    if (b[i] === 0xff && b[i + 1] === 0xd8 && b[i + 2] === 0xff) {
+      const image = add(i);
+      if (!image) return false;
+      i = image.end;
+    } else i++;
+  }
+  let pixels = info.width * info.height;
+  for (const { width, height } of extras.values()) {
+    if (width === 0 || height === 0 || width > limits.maxSide || height > limits.maxSide) return false;
+    pixels += width * height;
+  }
+  return pixels <= limits.maxPixels;
 };
 
 const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null => {
@@ -292,39 +374,44 @@ const checkBody = ({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | 
   if (!info || (headInfo && info.format !== headInfo.format)) return null;
   if (info.format === "webp" && countWebpFrames(bytes, true) === Infinity) return null;
   if (!isAllowedSize(info, limits) || bytes.length > limits.maxBytes) return null;
-  return info.format !== "jpeg" || isPlainJpeg(bytes) ? info : null;
+  return info.format !== "jpeg" || isAllowedJpeg(bytes, info, limits) ? info : null;
 };
 
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_CONCURRENT_CHECKS = 4;
 
-let runningChecks = 0;
-const waitingChecks: (() => void)[] = [];
+interface CheckPool {
+  running: number;
+  waiting: (() => void)[];
+}
+
+const gatewayPool: CheckPool = { running: 0, waiting: [] };
+const otherPool: CheckPool = { running: 0, waiting: [] };
 
 /** Caps parallel checks, since each one can hold up to maxBytes in memory. Resolves false if aborted while waiting. */
-const acquireCheck = (signal?: AbortSignal) =>
+const acquireCheck = (pool: CheckPool, signal?: AbortSignal) =>
   new Promise<boolean>((resolve) => {
     if (signal?.aborted) return resolve(false);
-    if (runningChecks < MAX_CONCURRENT_CHECKS) {
-      runningChecks++;
+    if (pool.running < MAX_CONCURRENT_CHECKS) {
+      pool.running++;
       return resolve(true);
     }
     const start = () => {
       signal?.removeEventListener("abort", cancel);
-      runningChecks++;
+      pool.running++;
       resolve(true);
     };
     const cancel = () => {
-      const index = waitingChecks.indexOf(start);
-      if (index >= 0) waitingChecks.splice(index, 1);
+      const index = pool.waiting.indexOf(start);
+      if (index >= 0) pool.waiting.splice(index, 1);
       resolve(false);
     };
-    waitingChecks.push(start);
+    pool.waiting.push(start);
     signal?.addEventListener("abort", cancel, { once: true });
   });
-const releaseCheck = () => {
-  runningChecks--;
-  waitingChecks.shift()?.();
+const releaseCheck = (pool: CheckPool) => {
+  pool.running--;
+  pool.waiting.shift()?.();
 };
 
 /** Aborts when the caller's signal aborts or after FETCH_TIMEOUT_MS, so a stalled host cannot hold a check open. */
@@ -348,7 +435,8 @@ export const loadCheckedImage = async (
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) return null;
   const gateway = isGatewayUrl(url);
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  if (!(await acquireCheck(signal))) return null;
+  const pool = gateway ? gatewayPool : otherPool;
+  if (!(await acquireCheck(pool, signal))) return null;
   const timeout = withTimeout(signal);
   try {
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
@@ -366,7 +454,7 @@ export const loadCheckedImage = async (
   } catch {
     return null;
   } finally {
-    releaseCheck();
+    releaseCheck(pool);
     timeout.clear();
     reader?.cancel().catch(() => {});
   }
