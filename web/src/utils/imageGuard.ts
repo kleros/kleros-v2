@@ -354,8 +354,8 @@ const isAllowedJpeg = (b: Uint8Array, info: ImageInfo, limits: ImageLimits): boo
     return image;
   };
   if (!mpfStarts.every((start) => add(start))) return false;
-  for (let i = first.end; i + 2 < b.length; ) {
-    if (b[i] === 0xff && b[i + 1] === 0xd8 && b[i + 2] === 0xff) {
+  for (let i = first.end; i + 1 < b.length; ) {
+    if (b[i] === 0xff && b[i + 1] === 0xd8) {
       const image = add(i);
       if (!image) return false;
       i = image.end;
