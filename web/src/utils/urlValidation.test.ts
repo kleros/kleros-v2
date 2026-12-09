@@ -37,6 +37,12 @@ describe("getSafeNavigationUrl", () => {
     expect(getSafeNavigationUrl("mailto:test@example.com")).toBeUndefined();
     expect(getSafeNavigationUrl("/cases/1")).toBeUndefined();
   });
+
+  it("rejects a URL with a username or password", () => {
+    expect(getSafeNavigationUrl("https://cdn.kleros.link@evil.example/x")).toBeUndefined();
+    expect(getSafeNavigationUrl("https://user:secret@example.com/x")).toBeUndefined();
+    expect(getSafeNavigationUrl("//user@example.com/x")).toBeUndefined();
+  });
 });
 
 describe("isSafeNavigationUrl", () => {
@@ -58,6 +64,11 @@ describe("getAllowedAttachmentUrl", () => {
     expect(getAllowedAttachmentUrl("https://example.com/ipfs/QmHash")).toBeUndefined();
     expect(getAllowedAttachmentUrl(`${GATEWAY_ORIGIN}/not-ipfs/QmHash`)).toBeUndefined();
     expect(getAllowedAttachmentUrl("javascript:alert(1)")).toBeUndefined();
+  });
+
+  it("blocks a URL with a username or password", () => {
+    expect(getAllowedAttachmentUrl("https://user@cdn.kleros.link/ipfs/QmTestHash/file.pdf")).toBeUndefined();
+    expect(getAllowedAttachmentUrl("https://user:secret@cdn.kleros.link/ipfs/QmTestHash/file.pdf")).toBeUndefined();
   });
 });
 

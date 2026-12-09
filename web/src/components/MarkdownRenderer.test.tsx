@@ -3,7 +3,7 @@ import { ThemeProvider } from "styled-components";
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lightTheme } from "styles/themes";
 
@@ -98,5 +98,43 @@ describe("MarkdownRenderer images", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "misc.image_from_host" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("https://evil.example/x.png");
+  });
+});
+
+describe("MarkdownRenderer checked images", () => {
+  beforeEach(() => {
+    loadCheckedImage.mockReset();
+  });
+
+  it.each([
+    ["a gateway image", `![logo](${GATEWAY_IMAGE})`],
+    ["an image from another host", "![logo](https://other.example/x.png)"],
+    [
+      "an image that sets its own size",
+      '<img src="https://other.example/x.png" alt="logo" width="4000" height="4000">',
+    ],
+  ])("bounds the size of %s whatever its metadata says", async (_name, markdown) => {
+    loadCheckedImage.mockImplementation(async (url) => url);
+    renderMarkdown(markdown);
+    const img = await screen.findByRole("img", { name: "logo" });
+    expect(img).toHaveStyle({ maxWidth: "100%", maxHeight: "600px", objectFit: "contain" });
+  });
+});
+
+describe("MarkdownRenderer without URL.canParse", () => {
+  beforeEach(() => {
+    loadCheckedImage.mockReset();
+    Object.defineProperty(URL, "canParse", { value: undefined, configurable: true });
+  });
+
+  afterEach(() => {
+    delete (URL as { canParse?: unknown }).canParse;
+  });
+
+  it("does not throw on an image from another host and leaves it unchecked", () => {
+    loadCheckedImage.mockResolvedValue("blob:checked");
+    expect(() => renderMarkdown("![x](https://a.example/x.png)")).not.toThrow();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(loadCheckedImage).not.toHaveBeenCalledWith("https://a.example/x.png", expect.anything());
   });
 });
