@@ -486,6 +486,13 @@ describe("JPEG second images", () => {
     expect(check(join(small, small, small, small))).not.toBeNull();
   });
 
+  it("counts an appended image whose SOI is followed by bytes before its first marker", () => {
+    const withJunk = Uint8Array.from([0xff, 0xd8, 0x00, 0x12, ...image(30000, 30000).subarray(2)]);
+    expect(check(join(image(16, 16), withJunk))).toBeNull();
+    const smallWithJunk = Uint8Array.from([0xff, 0xd8, 0x00, 0x12, ...image(16, 16).subarray(2)]);
+    expect(check(join(image(16, 16), smallWithJunk))).not.toBeNull();
+  });
+
   it("refuses an extra image that does not parse, instead of skipping it", () => {
     expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 1, 0, 0])))).toBeNull();
     expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])))).toBeNull();
