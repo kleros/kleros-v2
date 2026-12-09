@@ -47,18 +47,19 @@ interface IUnverifiedLink {
 const UnverifiedLink: React.FC<IUnverifiedLink> = ({ value, children }) => {
   const { t } = useTranslation();
   const [isWarningOpen, setIsWarningOpen] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [expandedValue, setExpandedValue] = useState<unknown>(null);
   if (typeof value !== "string" || !/\S/.test(value)) return null;
 
+  const isExpanded = expandedValue === value;
   const raw = value.trim();
-  const safeUrl = getSafeNavigationUrl(raw);
+  const safeUrl = getSafeNavigationUrl(value);
   if (!safeUrl) {
     return (
       <UnverifiedText>
         {children}
         <span>{`(${t("misc.link_not_verified")} ${clip(value, isExpanded ? EXPANDED_CHARS : PREVIEW_CHARS)})`}</span>
         {!isExpanded && value.length > PREVIEW_CHARS ? (
-          <LinkButton type="button" onClick={() => setIsExpanded(true)}>
+          <LinkButton type="button" onClick={() => setExpandedValue(value)}>
             {t("misc.show_full_link")}
           </LinkButton>
         ) : null}

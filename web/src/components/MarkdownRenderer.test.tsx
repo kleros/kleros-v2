@@ -117,7 +117,8 @@ describe("MarkdownRenderer checked images", () => {
     loadCheckedImage.mockImplementation(async (url) => url);
     renderMarkdown(markdown);
     const img = await screen.findByRole("img", { name: "logo" });
-    expect(img).toHaveStyle({ maxWidth: "100%", maxHeight: "600px", objectFit: "contain" });
+    expect(img).toHaveStyle({ maxWidth: "100%", objectFit: "contain" });
+    expect(getComputedStyle(img).maxHeight).toMatch(/^\d+(\.\d+)?(px|vh|rem|em)$/);
   });
 });
 

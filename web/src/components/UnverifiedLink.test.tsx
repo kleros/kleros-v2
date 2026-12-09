@@ -192,6 +192,31 @@ describe("UnverifiedLink with an https value of extreme size", () => {
   });
 });
 
+describe("UnverifiedLink state and stored length", () => {
+  it("collapses again when the value changes after an expansion", async () => {
+    const first = "x".repeat(1000);
+    const second = "y".repeat(1000);
+    const { rerender } = renderLink(first);
+    await userEvent.click(screen.getByRole("button", { name: "misc.show_full_link" }));
+    expect(screen.getByText(/misc\.link_not_verified/).textContent).toBe(`(misc.link_not_verified ${first})`);
+    rerender(
+      <ThemeProvider theme={lightTheme}>
+        <UnverifiedLink value={second}>Dispute policy</UnverifiedLink>
+      </ThemeProvider>
+    );
+    expect(screen.getByText(/misc\.link_not_verified/).textContent).toBe(
+      `(misc.link_not_verified ${second.slice(0, 120)}…)`
+    );
+    expect(screen.getByRole("button", { name: "misc.show_full_link" })).toBeInTheDocument();
+  });
+
+  it("applies the 2048 cap to the stored value, not to its trimmed form", () => {
+    renderLink(`${" ".repeat(3000)}https://other.example/policy.pdf`);
+    expect(screen.queryByRole("button", { name: "Dispute policy" })).toBeNull();
+    expect(screen.getByRole("button", { name: "misc.copy_link" })).toBeInTheDocument();
+  });
+});
+
 describe("UnverifiedLink with a URL that has credentials", () => {
   it.each([
     "https://cdn.kleros.link@evil.example/ipfs/policy.pdf",
