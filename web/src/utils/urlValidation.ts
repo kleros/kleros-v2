@@ -47,6 +47,10 @@ export const isSafeNavigationUrl = (url: string) => {
 };
 
 export const getAllowedAttachmentUrl = (url: string): string | undefined => {
+  if (typeof url !== "string" || url.length > MAX_NAVIGATION_URL_CHARS) {
+    return undefined;
+  }
+
   const safe = sanitizeHref(url);
   if (!safe) {
     return undefined;
