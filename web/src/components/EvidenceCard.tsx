@@ -1,7 +1,6 @@
 import React, { useMemo } from "react";
 import styled, { css } from "styled-components";
 
-import ReactMarkdown from "react-markdown";
 import { useParams } from "react-router-dom";
 
 import { Card } from "@kleros/ui-components-library";
@@ -20,6 +19,8 @@ import { responsiveSize } from "styles/responsiveSize";
 
 import { ExternalLink } from "./ExternalLink";
 import { InternalLink } from "./InternalLink";
+import MarkdownRenderer from "./MarkdownRenderer";
+import UnverifiedLink from "./UnverifiedLink";
 import JurorTitle from "pages/Home/TopJurors/JurorCard/JurorTitle";
 
 const StyledCard = styled(Card)`
@@ -65,14 +66,7 @@ const Index = styled.p`
   color: ${({ theme }) => theme.secondaryText};
 `;
 
-const ReactMarkdownWrapper = styled.div``;
-const StyledReactMarkdown = styled(ReactMarkdown)`
-  a {
-    font-size: 16px;
-  }
-  code {
-    color: ${({ theme }) => theme.secondaryText};
-  }
+const ReactMarkdownWrapper = styled.div`
   p {
     margin: 0;
   }
@@ -213,6 +207,8 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const profileLink = `/profile/1/desc/all?address=${sender}`;
   const { id } = useParams();
+  const hasFile = typeof fileURI === "string" && fileURI.trim() !== "" && fileURI !== "-";
+  const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
 
   const transactionExplorerLink = useMemo(() => {
     return getTxnExplorerLink(transactionHash ?? "");
@@ -227,7 +223,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
         </IndexAndName>
         {name && description ? (
           <ReactMarkdownWrapper dir="auto">
-            <StyledReactMarkdown>{description}</StyledReactMarkdown>
+            <MarkdownRenderer content={description} />
           </ReactMarkdownWrapper>
         ) : (
           <p>{evidence}</p>
@@ -242,12 +238,19 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
             <label>{formatDate(Number(timestamp), true)}</label>
           </StyledExternalLink>
         </BottomLeftContent>
-        {fileURI && fileURI !== "-" ? (
+        {fileUrl ? (
           <FileLinkContainer>
-            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Evidence File"}&url=${getIpfsUrl(fileURI)}`}>
+            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Evidence File"}&url=${fileUrl}`}>
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>
+          </FileLinkContainer>
+        ) : hasFile ? (
+          <FileLinkContainer>
+            <UnverifiedLink value={fileURI}>
+              <AttachmentIcon />
+              <AttachedFileText />
+            </UnverifiedLink>
           </FileLinkContainer>
         ) : null}
       </BottomShade>

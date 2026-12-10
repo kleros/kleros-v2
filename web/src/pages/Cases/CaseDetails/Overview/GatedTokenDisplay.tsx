@@ -3,6 +3,7 @@ import styled, { css } from "styled-components";
 
 import NewTabIcon from "svgs/icons/new-tab.svg";
 
+import { useCheckedImage } from "hooks/useCheckedImage";
 import { shortenAddress } from "utils/shortenAddress";
 
 import { getAddressExplorerLink } from "src/utils";
@@ -151,6 +152,10 @@ const GatedTokenDisplay: React.FC<IGatedTokenDisplay> = ({
   isLoading,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const isDataUri = imageUri?.toLowerCase().startsWith("data:") ?? false;
+  const checked = useCheckedImage(isERC721 && !isDataUri ? imageUri : null);
+  const checkedSrc = checked.status === "ready" ? checked.src : null;
+  const imageSrc = isDataUri ? imageUri : checkedSrc;
 
   if (isLoading) {
     return (
@@ -172,16 +177,17 @@ const GatedTokenDisplay: React.FC<IGatedTokenDisplay> = ({
   const displayName = nftName || tokenName || "Unknown Token";
   const truncatedAddress = shortenAddress(tokenAddress);
 
-  const TokenImg: React.FC = () => {
-    if (isERC721 && imageUri && !imgError) {
+  // A render function: a component declared here remounts on every render and loops through the ref.
+  const renderTokenImg = () => {
+    if (isERC721 && imageSrc && !imgError) {
       return (
-        <ImageContainer>
-          <NFTImage src={imageUri} alt={nftName || displayName} onError={() => setImgError(true)} loading="lazy" />
+        <ImageContainer ref={checked.ref}>
+          <NFTImage src={imageSrc} alt={nftName || displayName} onError={() => setImgError(true)} loading="lazy" />
         </ImageContainer>
       );
     } else if (isERC721) {
       return (
-        <ImageContainer>
+        <ImageContainer ref={checked.ref}>
           <PlaceholderText>🖼️</PlaceholderText>
         </ImageContainer>
       );
@@ -197,7 +203,7 @@ const GatedTokenDisplay: React.FC<IGatedTokenDisplay> = ({
         <Badge>Token Gated</Badge>
       </WithHelpTooltip>
       <CardContainer>
-        <TokenImg />
+        {renderTokenImg()}
         <InfoSection>
           <TokenName>{displayName}</TokenName>
           {tokenSymbol ? <TokenSymbolLabel>${tokenSymbol}</TokenSymbolLabel> : null}
