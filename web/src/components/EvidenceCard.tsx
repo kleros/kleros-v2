@@ -66,7 +66,11 @@ const Index = styled.p`
   color: ${({ theme }) => theme.secondaryText};
 `;
 
-const ReactMarkdownWrapper = styled.div``;
+const ReactMarkdownWrapper = styled.div`
+  p {
+    margin: 0;
+  }
+`;
 
 const BottomShade = styled.div`
   background-color: ${({ theme }) => theme.lightBlue};
