@@ -17,6 +17,7 @@ import { responsiveSize } from "styles/responsiveSize";
 import ExternalLinkWarning from "components/ExternalLinkWarning";
 import MarkdownRenderer from "components/MarkdownRenderer";
 import { StyledSkeleton } from "components/StyledSkeleton";
+import UnverifiedLink from "components/UnverifiedLink";
 import WithHelpTooltip from "components/WithHelpTooltip";
 
 import CardLabel from "../DisputeView/CardLabels";
@@ -109,15 +110,6 @@ const FrontendUrlLink = styled.a`
     text-decoration: underline;
     color: ${({ theme }) => theme.secondaryBlue};
   }
-`;
-
-const FlaggedFrontendUrl = styled.span`
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: ${({ theme }) => theme.secondaryText};
-  font-size: 14px;
 `;
 
 interface IDisputeContext {
@@ -227,7 +219,7 @@ export const DisputeContext: React.FC<IDisputeContext> = ({
         <FrontendUrlSection>
           <FrontendUrlLabel>{t("misc.arbitrable_url")}:</FrontendUrlLabel>
           <WithHelpTooltip tooltipMsg={t("tooltips.unsafe_frontend_url")}>
-            <FlaggedFrontendUrl title={frontendUrl}>{frontendUrl}</FlaggedFrontendUrl>
+            <UnverifiedLink value={frontendUrl} />
           </WithHelpTooltip>
         </FrontendUrlSection>
       ) : null}

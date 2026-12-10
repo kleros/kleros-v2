@@ -40,7 +40,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 interface IUnverifiedLink {
   /** A stored reference that `getIpfsUrl` did not accept. */
   value?: unknown;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }
 
 /** A stored link not on the IPFS gateway: https opens through the external-link warning, anything else is text. */
