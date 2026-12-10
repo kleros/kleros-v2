@@ -37,6 +37,12 @@ describe("getSafeNavigationUrl", () => {
     expect(getSafeNavigationUrl("mailto:test@example.com")).toBeUndefined();
     expect(getSafeNavigationUrl("/cases/1")).toBeUndefined();
   });
+
+  it("rejects a URL with a username or password", () => {
+    expect(getSafeNavigationUrl("https://cdn.kleros.link@evil.example/x")).toBeUndefined();
+    expect(getSafeNavigationUrl("https://user:secret@example.com/x")).toBeUndefined();
+    expect(getSafeNavigationUrl("//user@example.com/x")).toBeUndefined();
+  });
 });
 
 describe("isSafeNavigationUrl", () => {
@@ -58,6 +64,25 @@ describe("getAllowedAttachmentUrl", () => {
     expect(getAllowedAttachmentUrl("https://example.com/ipfs/QmHash")).toBeUndefined();
     expect(getAllowedAttachmentUrl(`${GATEWAY_ORIGIN}/not-ipfs/QmHash`)).toBeUndefined();
     expect(getAllowedAttachmentUrl("javascript:alert(1)")).toBeUndefined();
+  });
+
+  it("blocks a URL with a username or password", () => {
+    expect(getAllowedAttachmentUrl("https://user@cdn.kleros.link/ipfs/QmTestHash/file.pdf")).toBeUndefined();
+    expect(getAllowedAttachmentUrl("https://user:secret@cdn.kleros.link/ipfs/QmTestHash/file.pdf")).toBeUndefined();
+  });
+
+  it("refuses a value over 2048 characters without stalling", () => {
+    const value = `${GATEWAY_ORIGIN}/ipfs/QmTestHash/&${"#38;".repeat(20_000)}`;
+    const started = performance.now();
+    expect(getAllowedAttachmentUrl(value)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps a gateway URL of 2048 characters", () => {
+    const prefix = `${GATEWAY_ORIGIN}/ipfs/QmTestHash/`;
+    const value = prefix + "a".repeat(2048 - prefix.length);
+    expect(getAllowedAttachmentUrl(value)).toBe(value);
+    expect(getAllowedAttachmentUrl(`${value}a`)).toBeUndefined();
   });
 });
 

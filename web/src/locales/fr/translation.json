@@ -435,6 +435,11 @@
     "show_likely_spam": "Afficher le spam probable"
   },
   "misc": {
+    "image_not_shown": "Impossible d'afficher l'image",
+    "image_from_host": "Image de {{host}}",
+    "link_not_verified": "Le lien n'a pas pu être vérifié :",
+    "show_full_link": "Afficher le lien complet",
+    "copy_link": "Copier le lien",
     "attachment": "Pièce jointe",
     "open_in_new_tab": "Ouvrir dans un nouvel onglet",
     "case": "Litige",
