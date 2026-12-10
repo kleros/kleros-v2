@@ -15,6 +15,7 @@ import {
 } from "./imageGuard";
 
 const GATEWAY = "https://cdn.kleros.link";
+const isGateway = (url: unknown) => new URL(String(url)).origin === GATEWAY;
 const CIDV0 = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
 const CIDV1 = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
 
@@ -747,7 +748,7 @@ describe("loadCheckedImage", () => {
 
   it("keeps four stalled checks on another host from delaying a gateway check", async () => {
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-      if (String(url).startsWith(GATEWAY)) return Promise.resolve(new Response(pngHeader(10, 10)));
+      if (isGateway(url)) return Promise.resolve(new Response(pngHeader(10, 10)));
       return new Promise((_resolve, reject) =>
         init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
       );
@@ -768,7 +769,7 @@ describe("loadCheckedImage", () => {
 
   it("counts ENS avatars as another host, so stalled ones do not delay a gateway check", async () => {
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-      if (String(url).startsWith(GATEWAY)) return Promise.resolve(new Response(pngHeader(10, 10)));
+      if (isGateway(url)) return Promise.resolve(new Response(pngHeader(10, 10)));
       return new Promise((_resolve, reject) =>
         init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
       );
@@ -789,7 +790,7 @@ describe("loadCheckedImage", () => {
 
   it("keeps four stalled gateway checks from delaying a check on another host", async () => {
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-      if (!String(url).startsWith(GATEWAY)) return Promise.resolve(new Response(pngHeader(10, 10)));
+      if (!isGateway(url)) return Promise.resolve(new Response(pngHeader(10, 10)));
       return new Promise((_resolve, reject) =>
         init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
       );
@@ -822,8 +823,8 @@ describe("loadCheckedImage", () => {
       loadCheckedImage(n % 2 ? at(`g${n}`) : `${OTHER}/o${n}`, { signal: c.signal })
     );
     await new Promise((r) => setTimeout(r, 10));
-    expect(started.filter((u) => u.startsWith(GATEWAY))).toHaveLength(4);
-    expect(started.filter((u) => !u.startsWith(GATEWAY))).toHaveLength(4);
+    expect(started.filter((u) => isGateway(u))).toHaveLength(4);
+    expect(started.filter((u) => !isGateway(u))).toHaveLength(4);
     await Promise.all(results.map((r, n) => (callers[n].abort(), r)));
   });
 
