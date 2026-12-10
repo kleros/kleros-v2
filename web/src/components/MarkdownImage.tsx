@@ -30,6 +30,8 @@ const PlaceholderButton = styled.button`
 
 const StyledImg = styled.img`
   max-width: 100%;
+  max-height: 600px;
+  object-fit: contain;
 `;
 
 interface IMarkdownImage {

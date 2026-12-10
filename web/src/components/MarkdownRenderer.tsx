@@ -20,6 +20,12 @@ const MarkdownImg = ({ src, alt, title, width, height }: React.ImgHTMLAttributes
   <MarkdownImage {...{ src, alt, title, width, height }} onExternalImage={useContext(ExternalImageContext)} />
 );
 
+const MarkdownLink = ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  <a href={href} {...props}>
+    {children}
+  </a>
+);
+
 const MarkdownContainer = styled.div`
   font-size: 16px;
   line-height: 1.6;
@@ -307,7 +313,7 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
     // content: the container only exists once there is content to render.
   }, [handleExternalLink, content]);
 
-  if (!content || content.trim() === "") {
+  if (typeof content !== "string" || content.trim() === "") {
     return null;
   }
 
@@ -395,13 +401,7 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
               ],
             ]}
             components={{
-              a: ({ href, children, ...props }) => {
-                return (
-                  <a href={href} {...props}>
-                    {children}
-                  </a>
-                );
-              },
+              a: MarkdownLink,
               img: MarkdownImg,
             }}
           >

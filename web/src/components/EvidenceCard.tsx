@@ -1,7 +1,6 @@
 import React, { useMemo } from "react";
 import styled, { css } from "styled-components";
 
-import ReactMarkdown from "react-markdown";
 import { useParams } from "react-router-dom";
 
 import { Card } from "@kleros/ui-components-library";
@@ -20,6 +19,7 @@ import { responsiveSize } from "styles/responsiveSize";
 
 import { ExternalLink } from "./ExternalLink";
 import { InternalLink } from "./InternalLink";
+import MarkdownRenderer from "./MarkdownRenderer";
 import UnverifiedLink from "./UnverifiedLink";
 import JurorTitle from "pages/Home/TopJurors/JurorCard/JurorTitle";
 
@@ -67,17 +67,6 @@ const Index = styled.p`
 `;
 
 const ReactMarkdownWrapper = styled.div``;
-const StyledReactMarkdown = styled(ReactMarkdown)`
-  a {
-    font-size: 16px;
-  }
-  code {
-    color: ${({ theme }) => theme.secondaryText};
-  }
-  p {
-    margin: 0;
-  }
-`;
 
 const BottomShade = styled.div`
   background-color: ${({ theme }) => theme.lightBlue};
@@ -214,7 +203,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const profileLink = `/profile/1/desc/all?address=${sender}`;
   const { id } = useParams();
-  const hasFile = !!fileURI?.trim() && fileURI !== "-";
+  const hasFile = typeof fileURI === "string" && fileURI.trim() !== "" && fileURI !== "-";
   const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
 
   const transactionExplorerLink = useMemo(() => {
@@ -230,7 +219,7 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
         </IndexAndName>
         {name && description ? (
           <ReactMarkdownWrapper dir="auto">
-            <StyledReactMarkdown>{description}</StyledReactMarkdown>
+            <MarkdownRenderer content={description} />
           </ReactMarkdownWrapper>
         ) : (
           <p>{evidence}</p>
