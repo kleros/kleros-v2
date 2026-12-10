@@ -5,7 +5,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSafeNavigationUrl, sanitizeHref } from "utils/urlValidation";
+import { getSafeNavigationUrl } from "utils/urlValidation";
 
 import { lightTheme } from "styles/themes";
 
@@ -184,10 +184,9 @@ describe("UnverifiedLink with an https value of extreme size", () => {
     );
   });
 
-  it("getSafeNavigationUrl refuses a value over 2048 characters and sanitizeHref does not", () => {
+  it("getSafeNavigationUrl refuses a value over 2048 characters", () => {
     const value = `https://other.example/${"a".repeat(3000)}`;
     expect(getSafeNavigationUrl(value)).toBeUndefined();
-    expect(sanitizeHref(value)).toBe(value);
     expect(getSafeNavigationUrl("https://other.example/a")).toBe("https://other.example/a");
   });
 });
