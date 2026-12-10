@@ -538,6 +538,26 @@ describe("JPEG second images", () => {
     const small = image(16, 16);
     expect(check(mpf(small, [small, small, small]))).not.toBeNull();
   });
+
+  const mpfSegment = [0xff, 0xe2, 0, 6, 0x4d, 0x50, 0x46, 0];
+  const repeatedMpf = (count: number) => {
+    const segments = new Uint8Array(count * mpfSegment.length);
+    for (let k = 0; k < count; k++) segments.set(mpfSegment, k * mpfSegment.length);
+    return join(Uint8Array.from([0xff, 0xd8]), segments, image(64, 64).subarray(2));
+  };
+
+  it("refuses an image with two MPF segments", () => {
+    expect(check(jpegFile([mpfSegment, mpfSegment, sof(64, 64), sos]))).toBeNull();
+  });
+
+  it("refuses an image with many repeated MPF segments", () => {
+    expect(check(repeatedMpf(100_000))).toBeNull();
+  });
+
+  it("refuses an appended image with two MPF segments", () => {
+    expect(check(join(image(16, 16), repeatedMpf(2)))).toBeNull();
+    expect(check(join(image(16, 16), repeatedMpf(1)))).not.toBeNull();
+  });
 });
 
 describe("animated WebP", () => {
