@@ -119,7 +119,7 @@ describe("MarkdownRenderer checked images", () => {
     const img = await screen.findByRole("img", { name: "logo" });
     expect(img).toHaveStyle({ maxWidth: "100%", objectFit: "contain" });
     expect(getComputedStyle(img).maxHeight).toMatch(
-      /^\d*\.?\d+(px|rem|em|ch|vh|vw|vmin|vmax|svh|lvh|dvh)$|^(min|calc|clamp)\(/
+      /^\d*\.?\d+(px|rem|em|ch|vh|vw|vmin|vmax|svh|lvh|dvh)$|^(min|calc|clamp)\([^%]*\)$/
     );
   });
 });
