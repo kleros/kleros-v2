@@ -5,10 +5,6 @@ export const isExternalLink = (url: string): boolean => {
 
   const trimmedUrl = url.trim();
 
-  if (trimmedUrl.startsWith("/") || trimmedUrl.startsWith("./") || trimmedUrl.startsWith("../")) {
-    return false;
-  }
-
   if (trimmedUrl.startsWith("#")) {
     return false;
   }

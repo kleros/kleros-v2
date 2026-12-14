@@ -332,10 +332,17 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
       }
     };
 
+    // A middle click opens the link from auxclick, not click.
+    const handleAuxClick = (event: MouseEvent) => {
+      if (event.button === 1) handleClick(event);
+    };
+
     container.addEventListener("click", handleClick, true);
+    container.addEventListener("auxclick", handleAuxClick, true);
 
     return () => {
       container.removeEventListener("click", handleClick, true);
+      container.removeEventListener("auxclick", handleAuxClick, true);
     };
     // content: the container only exists once there is content to render.
   }, [handleExternalLink, content]);
@@ -416,6 +423,10 @@ const MarkdownRenderer: React.FC<IMarkdownRenderer> = ({ content, className }) =
                   ],
                   attributes: {
                     ...(defaultSchema?.attributes ?? {}),
+                    // Size attributes on any tag can stretch the page past the browser's maximum height.
+                    "*": (defaultSchema?.attributes?.["*"] ?? []).filter(
+                      (attribute) => !["height", "width", "size"].includes(String(attribute))
+                    ),
                     a: ["href", "title", "target", "rel"],
                     img: ["src", "alt", "title", "width", "height"],
                     th: ["scope", "colspan", "rowspan"],

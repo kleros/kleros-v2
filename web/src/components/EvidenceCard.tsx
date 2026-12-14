@@ -162,6 +162,10 @@ const StyledInternalLink = styled(InternalLink)`
 
 const FileLinkContainer = styled.div`
   margin-left: auto;
+
+  svg {
+    width: 16px;
+  }
 `;
 
 const StyledJurorInternalLink = styled(InternalLink)`

@@ -295,6 +295,31 @@ describe("decoder quirks", () => {
     expect(readImageSize(gif(1))).toBeNull();
   });
 
+  it("rejects a GIF looping block with more than one sub-block", () => {
+    const netscape = [..."NETSCAPE2.0"].map((c) => c.charCodeAt(0));
+    const gif = Uint8Array.from([
+      ...[71, 73, 70, 56, 57, 97, 10, 0, 10, 0, 0, 0, 0],
+      ...[0x21, 0xff, 11, ...netscape, 3, 1, 0, 0, 1, 2, 0],
+      ...[0x2c, 0, 0, 0, 0, 10, 0, 10, 0, 0, 2, 2, 0x44, 1, 0, 0x3b],
+    ]);
+    expect(readImageSize(gif)).toBeNull();
+  });
+
+  it("rejects a PNG that reaches IEND without IDAT, and keeps one whose IDAT is past the bytes read", () => {
+    const chunk = (type: string, length: number) => {
+      const c = new Uint8Array(12 + length);
+      new DataView(c.buffer).setUint32(0, length);
+      c.set(
+        [...type].map((x) => x.charCodeAt(0)),
+        4
+      );
+      return c;
+    };
+    const header = pngHeader(100, 100).subarray(0, 33);
+    expect(readImageSize(concatParts([header, chunk("IEND", 0)]))).toBeNull();
+    expect(readImageSize(concatParts([header, chunk("tEXt", 100_000).subarray(0, 1_000)]))).not.toBeNull();
+  });
+
   it("rejects an APNG whose first acTL is invalid", () => {
     const actl = (frames: number) => {
       const c = new Uint8Array(20);
@@ -465,6 +490,13 @@ describe("JPEG second images", () => {
 
   it("refuses a 16x16 JPEG followed by a 30000x30000 JPEG", () => {
     expect(check(join(image(16, 16), image(30000, 30000)))).toBeNull();
+  });
+
+  it("counts a JPEG stored inside a segment of an appended image", () => {
+    const inner = Array.from(image(30000, 30000));
+    const segment = [0xff, 0xef, (inner.length + 2) >> 8, (inner.length + 2) & 255, ...inner];
+    expect(check(join(image(640, 480), jpegFile([segment, sof(16, 16), sos])))).toBeNull();
+    expect(check(join(image(640, 480), jpegFile([[0xff, 0xef, 0, 4, 1, 2], sof(16, 16), sos])))).not.toBeNull();
   });
 
   it("accepts a 4000x3000 photo with a 1000x750 gain map, appended or listed in an MPF index", () => {

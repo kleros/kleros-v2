@@ -83,6 +83,38 @@ describe("MarkdownRenderer images", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("https://attacker.example/page");
   });
 
+  it.each(["[out](//attacker.example/page)", '<a href="/\\attacker.example/page">out</a>'])(
+    "warns before following a link to another host in %s",
+    async (content) => {
+      renderMarkdown(content);
+      fireEvent.click(await screen.findByRole("link", { name: "out" }));
+      expect(await screen.findByRole("dialog")).toHaveTextContent("attacker.example/page");
+    }
+  );
+
+  it.each(["#/cases/1", "/#/cases/1", "/cases/1", "./x"])("does not warn on the internal link %s", async (href) => {
+    renderMarkdown(`[in](${href})`);
+    fireEvent.click(await screen.findByRole("link", { name: "in" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("warns on a middle click and ignores other auxiliary buttons", async () => {
+    renderMarkdown("[out](https://attacker.example/page)");
+    const link = await screen.findByRole("link", { name: "out" });
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("https://attacker.example/page");
+  });
+
+  it("drops size attributes from raw HTML", () => {
+    const { container } = renderMarkdown(
+      '<table height="40000000" width="9"><tbody><tr><td height="40000000">x</td></tr></tbody></table><hr size="9">'
+    );
+    expect(container.querySelector("td")).not.toBeNull();
+    expect(container.querySelector("[height], [width], [size]")).toBeNull();
+  });
+
   it("shows an image from another host inline when the check passes", async () => {
     loadCheckedImage.mockResolvedValue("blob:checked");
     renderMarkdown("![x](https://other.example/x.png)");
