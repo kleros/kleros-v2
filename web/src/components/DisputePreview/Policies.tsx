@@ -13,6 +13,7 @@ import { hoverShortTransitionTiming } from "styles/commonStyles";
 import { landscapeStyle } from "styles/landscapeStyle";
 
 import { InternalLink } from "components/InternalLink";
+import UnverifiedLink from "components/UnverifiedLink";
 
 const Container = styled.div`
   display: flex;
@@ -70,25 +71,33 @@ interface IPolicies {
 
 export const Policies: React.FC<IPolicies> = ({ disputePolicyURI, courtId, attachment }) => {
   const { id } = useParams();
+  const attachmentUrl = attachment?.uri ? getIpfsUrl(attachment.uri) : null;
+  const disputePolicyUrl = disputePolicyURI ? getIpfsUrl(disputePolicyURI) : null;
 
   return (
     <Container>
       <StyledP>Policy documents:</StyledP>
-      {!isUndefined(attachment) && !isUndefined(attachment.uri) ? (
-        <StyledInternalLink
-          to={`/attachment/?disputeId=${id}&title=${"Case Policy"}&url=${getIpfsUrl(attachment.uri)}`}
-        >
+      {attachmentUrl ? (
+        <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Case Policy"}&url=${attachmentUrl}`}>
           <StyledPaperclipIcon />
-          {attachment.label ?? "Attachment"}
+          {attachment?.label ?? "Attachment"}
         </StyledInternalLink>
-      ) : null}
-      {isUndefined(disputePolicyURI) ? null : (
-        <StyledInternalLink
-          to={`/attachment/?disputeId=${id}&title=${"Dispute Policy"}&url=${getIpfsUrl(disputePolicyURI)}`}
-        >
+      ) : (
+        <UnverifiedLink value={attachment?.uri}>
+          <StyledPaperclipIcon />
+          {attachment?.label ?? "Attachment"}
+        </UnverifiedLink>
+      )}
+      {disputePolicyUrl ? (
+        <StyledInternalLink to={`/attachment/?disputeId=${id}&title=${"Dispute Policy"}&url=${disputePolicyUrl}`}>
           <StyledPolicyIcon />
           Dispute Policy
         </StyledInternalLink>
+      ) : (
+        <UnverifiedLink value={disputePolicyURI}>
+          <StyledPolicyIcon />
+          Dispute Policy
+        </UnverifiedLink>
       )}
       {isUndefined(courtId) ? null : (
         <StyledInternalLink to={`/courts/${courtId}/policy?section=description`}>

@@ -11,13 +11,14 @@ import useIsDesktop from "hooks/useIsDesktop";
 import { getIpfsUrl } from "utils/getIpfsUrl";
 import { errorToast, infoToast, successToast } from "utils/wrapWithToast";
 
-import { getFileUploaderMsg, isUndefined } from "src/utils";
+import { getFileUploaderMsg } from "src/utils";
 
 import { hoverShortTransitionTiming } from "styles/commonStyles";
 import { landscapeStyle } from "styles/landscapeStyle";
 import { responsiveSize } from "styles/responsiveSize";
 
 import { InternalLink } from "components/InternalLink";
+import UnverifiedLink from "components/UnverifiedLink";
 import Header from "pages/Resolver/Header";
 
 import NavigationButtons from "../NavigationButtons";
@@ -80,6 +81,7 @@ const StyledInternalLink = styled(InternalLink)`
 
 const Policy: React.FC = () => {
   const { disputeData, setDisputeData, setIsPolicyUploading } = useNewDisputeContext();
+  const policyUrl = disputeData.policyURI ? getIpfsUrl(disputeData.policyURI) : null;
   const { uploadFile, roleRestrictions } = useAtlasProvider();
   const isDesktop = useIsDesktop();
   const handleFileUpload = (file: File) => {
@@ -113,12 +115,17 @@ const Policy: React.FC = () => {
         variant={isDesktop ? "info" : undefined}
         msg={`You can attach additional information here. Important: the above description must reference the relevant parts of the file content.\n${getFileUploaderMsg(Roles.Policy, roleRestrictions)}`}
       />
-      {!isUndefined(disputeData.policyURI) ? (
-        <StyledInternalLink to={`/attachment/?title=${"Policy File"}&url=${getIpfsUrl(disputeData.policyURI)}`}>
+      {policyUrl ? (
+        <StyledInternalLink to={`/attachment/?title=${"Policy File"}&url=${policyUrl}`}>
           <StyledPolicyIcon />
           Inspect the uploaded policy
         </StyledInternalLink>
-      ) : null}
+      ) : (
+        <UnverifiedLink value={disputeData.policyURI}>
+          <StyledPolicyIcon />
+          Inspect the uploaded policy
+        </UnverifiedLink>
+      )}
       <NavigationButtons prevRoute="/resolver/notable-persons" nextRoute="/resolver/preview" />
     </Container>
   );

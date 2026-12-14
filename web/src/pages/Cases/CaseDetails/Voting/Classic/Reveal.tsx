@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import styled from "styled-components";
 
-import ReactMarkdown from "react-markdown";
 import { useParams } from "react-router-dom";
 import { useLocalStorage } from "react-use";
 import { encodePacked, keccak256, PrivateKeyAccount } from "viem";
@@ -21,6 +20,7 @@ import { useDisputeDetailsQuery } from "queries/useDisputeDetailsQuery";
 
 import { EnsureChain } from "components/EnsureChain";
 import InfoCard from "components/InfoCard";
+import MarkdownRenderer from "components/MarkdownRenderer";
 
 import JustificationArea from "../JustificationArea";
 
@@ -114,7 +114,7 @@ const Reveal: React.FC<IReveal> = ({ arbitrable, voteIDs, setIsOpen, commit, isR
       ) : isRevealPeriod ? (
         <>
           <ReactMarkdownWrapper dir="auto">
-            <ReactMarkdown>{disputeDetails?.question ?? ""}</ReactMarkdown>
+            <MarkdownRenderer content={disputeDetails?.question ?? ""} />
           </ReactMarkdownWrapper>
           <JustificationArea {...{ justification, setJustification }} />
           <StyledEnsureChain>

@@ -14,8 +14,9 @@ import { DisputeDetailsQuery, VotingHistoryQuery } from "src/graphql/graphql";
 
 import { responsiveSize } from "styles/responsiveSize";
 
-import ReactMarkdown from "components/ReactMarkdown";
+import MarkdownRenderer from "components/MarkdownRenderer";
 import { StyledSkeleton } from "components/StyledSkeleton";
+import UnverifiedLink from "components/UnverifiedLink";
 import WithHelpTooltip from "components/WithHelpTooltip";
 
 import CardLabel from "../DisputeView/CardLabels";
@@ -24,6 +25,8 @@ import { ExternalLink } from "../ExternalLink";
 import RulingAndRewardsIndicators from "../Verdict/RulingAndRewardsIndicators";
 
 import AliasDisplay from "./Alias";
+
+const hasText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
 const StyledH1 = styled.h1`
   margin: 0;
@@ -105,15 +108,6 @@ const FrontendUrlLabel = styled.small`
   font-weight: 600;
 `;
 
-const FlaggedFrontendUrl = styled.small`
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: ${({ theme }) => theme.secondaryText};
-  font-size: 14px;
-`;
-
 interface IDisputeContext {
   disputeDetails?: DisputeDetails;
   isRpcError?: boolean;
@@ -135,7 +129,9 @@ export const DisputeContext: React.FC<IDisputeContext> = ({
   const rounds = votingHistory?.dispute?.rounds;
   const jurorRewardsDispersed = useMemo(() => Boolean(rounds?.every((round) => round.jurorRewardsDispersed)), [rounds]);
 
-  const frontendUrl = disputeDetails?.frontendUrl?.trim() || undefined;
+  const frontendUrl = hasText(disputeDetails?.frontendUrl) ? disputeDetails.frontendUrl.trim() : undefined;
+  const question = disputeDetails?.question;
+  const description = disputeDetails?.description;
 
   const safeFrontendUrl = useMemo(() => {
     return frontendUrl ? getSafeNavigationUrl(frontendUrl) : undefined;
@@ -165,16 +161,16 @@ export const DisputeContext: React.FC<IDisputeContext> = ({
         ) : null}
         <Divider />
       </TitleSection>
-      {disputeDetails?.question?.trim() || disputeDetails?.description?.trim() ? (
+      {hasText(question) || hasText(description) ? (
         <QuestionAndDescription>
-          {disputeDetails?.question?.trim() ? (
+          {hasText(question) ? (
             <ReactMarkdownWrapper dir="auto">
-              <ReactMarkdown>{disputeDetails.question}</ReactMarkdown>
+              <MarkdownRenderer content={question} />
             </ReactMarkdownWrapper>
           ) : null}
-          {disputeDetails?.description?.trim() ? (
+          {hasText(description) ? (
             <ReactMarkdownWrapper dir="auto">
-              <ReactMarkdown>{disputeDetails.description}</ReactMarkdown>
+              <MarkdownRenderer content={description} />
             </ReactMarkdownWrapper>
           ) : null}
         </QuestionAndDescription>
@@ -193,7 +189,7 @@ export const DisputeContext: React.FC<IDisputeContext> = ({
             tooltipMsg={`This URL did not pass security validation and cannot be opened from here. 
                          It is shown for your review only.`}
           >
-            <FlaggedFrontendUrl title={frontendUrl}>{frontendUrl}</FlaggedFrontendUrl>
+            <UnverifiedLink value={frontendUrl} />
           </WithHelpTooltip>
         </FrontendUrlSection>
       ) : null}
@@ -204,7 +200,7 @@ export const DisputeContext: React.FC<IDisputeContext> = ({
             <AnswerTitleAndDescription dir="auto" key={answer.title}>
               <label>{i + 1}. </label>
               <AnswerTitle>{answer.title}</AnswerTitle>
-              <AnswerDescription>{answer.description.trim() ? ` - ${answer.description}` : null}</AnswerDescription>
+              <AnswerDescription>{hasText(answer.description) ? ` - ${answer.description}` : null}</AnswerDescription>
             </AnswerTitleAndDescription>
           ))}
         </AnswersContainer>

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 
 import Skeleton from "react-loading-skeleton";
-import ReactMarkdown from "react-markdown";
 import { useParams } from "react-router-dom";
 import { useToggle } from "react-use";
 
@@ -19,6 +18,7 @@ import { useVotingHistory } from "queries/useVotingHistory";
 import { responsiveSize } from "styles/responsiveSize";
 
 import HowItWorks from "components/HowItWorks";
+import MarkdownRenderer from "components/MarkdownRenderer";
 import BinaryVoting from "components/Popup/MiniGuides/BinaryVoting";
 
 import PendingVotesBox from "./PendingVotesBox";
@@ -48,7 +48,7 @@ const StyledTitle = styled.h1`
   font-size: ${responsiveSize(18, 24)};
 `;
 const ReactMarkdownWrapper = styled.div``;
-const StyledReactMarkDown = styled(ReactMarkdown)`
+const StyledMarkdownRenderer = styled(MarkdownRenderer)`
   max-width: inherit;
   word-wrap: break-word;
   p {
@@ -96,10 +96,10 @@ const VotingHistory: React.FC<{ arbitrable?: `0x${string}`; isQuestion: boolean 
             <>
               {disputeDetails.question ? (
                 <ReactMarkdownWrapper dir="auto">
-                  <StyledReactMarkDown>{disputeDetails.question}</StyledReactMarkDown>
+                  <StyledMarkdownRenderer content={disputeDetails.question} />
                 </ReactMarkdownWrapper>
               ) : (
-                <StyledReactMarkDown>{isError ? RPC_ERROR : INVALID_DISPUTE_DATA_ERROR}</StyledReactMarkDown>
+                <StyledMarkdownRenderer content={isError ? RPC_ERROR : INVALID_DISPUTE_DATA_ERROR} />
               )}
             </>
           )}
