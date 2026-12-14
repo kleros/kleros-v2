@@ -1,5 +1,5 @@
 /**
- * Shared value types. Frozen during a workflow run: lanes import from here and never edit it.
+ * Shared value types.
  */
 
 export type Address = `0x${string}`;
@@ -44,7 +44,7 @@ export interface TxRequest {
   /**
    * Optional gas limit. Absent, the executor simulates the call (`eth_call`), estimates it and signs with the estimate
    * plus `gasLimitBufferPercent`. Set, it skips both the simulation and the estimate and signs with this limit as is
-   * (still capped by `SubmitOptions.maxGas`), so a revert shows only on chain: no lane sets it (SPEC R5).
+   * (still capped by `SubmitOptions.maxGas`), so a revert shows only on chain: no lane sets it.
    */
   gas?: bigint;
 }

@@ -11,7 +11,7 @@ import { generateMainnetConfig, validateMainnetConfig } from "./generate";
 import { ORACLE_BRIDGING_COST_WEI, PAIR_ID, USDC_BASE } from "./parameters";
 
 /**
- * RUNBOOK 10.13's force-top-up recipe on the generated configuration (decisions [O12], [L5], [O14]): the planner, the
+ * RUNBOOK 10.13's force-top-up recipe on the generated configuration: the planner, the
  * fakes of `src/testing`, the recorded reporter balances, no network.
  */
 

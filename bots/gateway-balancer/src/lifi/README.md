@@ -1,6 +1,6 @@
 # LI.FI routing (refill lane)
 
-LI.FI is the only bridge and swap integration (specification section 5). This directory holds:
+LI.FI is the only bridge and swap integration. This directory holds:
 
 - `client.ts`: the REST client (`GET /v1/quote`, `/v1/status`, `/v1/tools`) through `ports.fetch`; never the
   `@lifi/sdk`. Every quote request is steered to the tools the bot can sign (below). Responses are validated with
@@ -30,10 +30,10 @@ A quote is rejected when any of these holds (violation prefixes in brackets):
   (`approval:`); an input other than requested (`amount:`);
 - the per-transfer limit, or no limit configured for the asset (`limit:`); the rolling 24-hour limit computed from
   `Ledger.spentSince(category "transfer")` (`daily-limit:`). A continuation leg of a bridge-then-swap (its input is
-  the intermediate token this operation's bridge delivered, LI.FI `PARTIAL`) needs no limit entry of its own
-  (decisions [L43]): the parent leg's limit entry is checked against the parent's input, and the operation's daily
+  the intermediate token this operation's bridge delivered, LI.FI `PARTIAL`) needs no limit entry of its own:
+  the parent leg's limit entry is checked against the parent's input, and the operation's daily
   spend was counted once, by the parent leg (the continuation records no second `transfer` row). It is exempt from
-  the limit entry only (decisions [L50]): its input must be in `allowedAssets` (list there every intermediate token
+  the limit entry only: its input must be in `allowedAssets` (list there every intermediate token
   you accept, Base USDC for instance) and must equal the parent bridge step's declared output token (`bridgeOutput`
   of the parent quote); a continuation whose parent declared no output token is rejected (`asset:`);
 - a minimum output that, with its normalized fees, is under the operation's budget (`budget:`); quoted fees above
@@ -53,7 +53,7 @@ rejection, never a pass:
 | `0x606326ff` | `swapAndStartBridgeTokensViaGasZip(BridgeData, SwapData[], GasZipData)` | `quote-arc-usdc-to-arbitrum-eth.json` |
 | `0x2c57e884` | `swapTokensMultipleV3ERC20ToNative(transactionId, integrator, referrer, receiver, minAmountOut, SwapData[])` (GenericSwapFacet, same chain) | `quote-base-usdc-to-base-eth.json` |
 
-Bridge entry points (`ILiFi.BridgeData` first): the facet must belong to the quote's `tool` (decisions [L44]: the
+Bridge entry points (`ILiFi.BridgeData` first): the facet must belong to the quote's `tool` (the
 LayerSwap selector only with tool `layerswap`, GasZip only with `gasZipBridge`; the tool itself is in
 `allowedTools`) and `BridgeData.bridge` must name that tool; `receiver` must be the bot EOA, `destinationChainId` the route's
 destination, `hasDestinationCall` false. Without source swaps `sendingAssetId` and `minAmount` must be the quote's
@@ -75,7 +75,7 @@ source-chain `includedSteps` one to one (count, assets, `fromAmount`, and `appro
 `estimate.approvalAddress` when reported). The recorded quotes call LI.FI's fee collector (`0xCE40…8cbd` on Base,
 `0xEDff…70da` on Arc) and, for the Base swap, the OKX router `0x67d0…81df` with its approval proxy `0x57df…114E`.
 
-Each item's own `callData` is decoded too (decisions [L34]), against the entry points the recorded quotes use
+Each item's own `callData` is decoded too, against the entry points the recorded quotes use
 (`SWAP_CALL_ABI` in `calldata.ts`); any other selector, data that does not decode, or bytes appended beyond the ABI
 encoding (an OKX-style commission suffix) is rejected:
 
@@ -88,14 +88,14 @@ encoding (an OKX-style commission suffix) is rejected:
 The OKX `RouterPath[]` (adapters, pools, raw path data) is not interpreted: the router pays `receiver` and enforces
 `minReturnAmount`, and the outer entry point enforces the operation's minimum output.
 
-**Fee recipients (decisions [L41], launch gate).** Every recorded quote pays a fee wallet through the fee forwarder,
+**Fee recipients (launch gate).** Every recorded quote pays a fee wallet through the fee forwarder,
 so the literal "signer or Diamond only" rule would reject all real quotes. The deviation: the forwarder may also pay
 an address in `feeRecipients` of the source chain, the forwarded total must equal the quote's own fee step, and it
 is bounded by `maxFeeBps` (default 100, 1 percent) of the forwarding item's input; the recorded quotes forward 25
 bps. `feeRecipients` is empty by default and **the shipped `example-config.json` ships it empty**, so `lifi-probe`
 reports every recorded class `REJECTED` (`calldata: SwapData[0].callData fee 0 pays … not an allowed fee
 recipient`) until the operator adds it. The recorded payee is `0xC06ebbefD94032B85424D51906e2A335EFAe264B` on Base
-and Arc: that is an observation from the fixtures, not a verified address. Launch gate (specification test 15):
+and Arc: that is an observation from the fixtures, not a verified address. Launch gate:
 verify LI.FI's fee wallet with LI.FI for every source chain, then add it per chain; the fixture tests set the
 recorded wallet in their own test configuration (`testSupport.ts`, `approvingLifiConfig`).
 
@@ -110,7 +110,7 @@ with `calldata: selector … is not an allowed LI.FI entry point`.
 
 Chain switching is never requested (`allowSwitchChain=false`) and a quote that touches another chain is rejected.
 
-## Tool steering (decisions [L14])
+## Tool steering
 
 Unsteered, LI.FI picks whatever tool quotes best, and for Base USDC it picked tools whose calldata the guard cannot
 decode: `nordstern` (Base USDC → Base ETH) and `relaydepository` (Base USDC → Arbitrum ETH), both rejected with
@@ -121,14 +121,14 @@ decode: `nordstern` (Base USDC → Base ETH) and `relaydepository` (Base USDC �
 - `allowExchanges`: the tools of `allowedTools` that are exchanges the guard decodes;
 
 each comma-separated in the guard's order, or LI.FI's literal `none` when that set is empty. Under the shipped
-mainnet allowlist (`src/mainnet/parameters.ts`: `feeCollection`, `layerswap`, `gasZipBridge`; decisions [L15]) every
+mainnet allowlist (`src/mainnet/parameters.ts`: `feeCollection`, `layerswap`, `gasZipBridge`) every
 request carries `allowBridges=layerswap,gasZipBridge&allowExchanges=none`. With `okx` allowlisted as well it would
 carry `allowExchanges=okx`, and live LI.FI then routed Base USDC 5 → Arbitrum ETH through an okx swap plus GasZip, a
 quote the guard rejects (see the okx pin below), instead of LayerSwap: that is why `okx` stays out. `feeCollection` is
 LI.FI's fee step, neither a bridge nor an exchange, and is never sent; a tool the guard cannot decode (`nordstern`,
 `relaydepository`) is never sent even when allowlisted.
 
-`none` is LI.FI's value for an empty selection, recorded read-only on 2026-10-13 (decisions [O4]): Base USDC 5 →
+`none` is LI.FI's value for an empty selection, recorded read-only on 2026-10-13: Base USDC 5 →
 Arbitrum ETH with `allowBridges=layerswap,gasZipBridge&allowExchanges=none` answered HTTP 200 with tool `layerswap`
 (steps `feeCollection` and `layerswap`, approval address and `transactionRequest.to` the LI.FI Diamond
 `0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`): LayerSwap converts USDC into ETH inside the bridge, so this route needs
@@ -147,7 +147,7 @@ LI.FI answers, usually no-route) and never retries with a wider selection; LI.FI
 policy above stays the only check before signing. The recorded steered quotes pass the policy under their own
 addresses, except okx's same-chain Base USDC 25 → Base ETH: its calldata carries LI.FI's `toAmountMin` − 1 as the OKX
 `minReturnAmount`, so the guard rejects it with exactly one violation (`calldata: … dagSwapTo minReturnAmount … is
-under …`) at any `requestSlippage`; that path is deferred (decisions [L1]).
+under …`) at any `requestSlippage`; that path is deferred.
 
 Adding a tool means decoding it in the guard first: record a quote, add its entry point (and for an exchange its swap
 call, plus its key in `EXCHANGE_SWAP_CALLS`) to `calldata.ts` after review, then add it to `allowedTools`. Never widen
@@ -160,7 +160,7 @@ price oracle's USD prices (the *baseline*) and persists it with `minimumAcceptab
 passes when `minimumOutput + fees deducted from the input − fees paid on top (included: false) + the same of
 earlier legs ≥ minimumAcceptable`, every fee normalized into the output asset at oracle prices. A fee paid on top
 reduces the net proceeds, so it is subtracted, never added to the budget; the fee cap (`maxQuotedFeeBps`) counts both
-kinds. A fee LI.FI reports without an `included` flag is treated as paid on top (decisions [L49]): it is subtracted,
+kinds. A fee LI.FI reports without an `included` flag is treated as paid on top: it is subtracted,
 and when it is in the source chain's native token the transaction's value must carry it (`value:` otherwise). Requotes (a stale quote before sending, or the swap after a bridge delivered an intermediate
 asset) are measured against the persisted baseline, never a fresh one. An unavailable price defers the transfer
 before anything starts.
@@ -197,7 +197,7 @@ spend row is written inside the `send:debiting` bracket, before the submit and b
 per leg: a crash before the marker resumes to `attention` and never appends a second row, and a retry after a send
 that failed before signing adds none (the limit over-counts that attempt, never under-counts).
 
-A persisted quote that has not been signed is re-evaluated against the **current** policy (decisions [L44]) before
+A persisted quote that has not been signed is re-evaluated against the **current** policy before
 its approval and before its send (also a `send:submit` resume with nothing recorded under the key): a target,
 spender, tool, asset, limit or budget the operator tightened since the quote blocks it. The leg goes back to
 `requote` with the in-progress step `policy-rejected: …` (the refill loop suspends on it as for any requote
@@ -209,16 +209,16 @@ already counted; a leg whose row aged out (a retry more than 24 hours after a se
 its input again and, when it goes, gets a fresh row.
 
 A resume at `send:submit` with no transaction recorded under the key (a crash between the `send:debiting` bracket
-and the submit) has signed nothing, so the full current policy decides again before signing (decisions [L51]): the
+and the submit) has signed nothing, so the full current policy decides again before signing: the
 quote's age (`quoteMaxAgeSeconds`; the facet data carries a deadline), the policy's re-evaluation and the daily
 limit. A leg any of them blocks is moved back: inside a `send:crediting` marker its `in-transit` amounts return to the
 source `eoa` holdings (so a native input counts as operator gas again only through its holding, never as money in
 transit), the attempt counter moves on (the next send uses `send-<leg>:<attempt+1>`), and the leg goes to `requote`
-(in-progress step `policy-rejected: …` when the policy blocked it). The frozen `Ledger` cannot release a spend row and
-none is ever written negative (decisions [L58]): the moved-back leg keeps its one `transfer` row and the requote's
+(in-progress step `policy-rejected: …` when the policy blocked it). The `Ledger` port cannot release a spend row and
+none is ever written negative: the moved-back leg keeps its one `transfer` row and the requote's
 send reuses it (`spendReserved`), so exactly one row exists and `spentSince` does not grow; when the row ages out of
 the 24-hour window the next send adds a fresh one, as for any retry. A continuation leg's input is the intermediate
-this operation delivered and stays booked in transit while it is requoted, up to a bound (decisions [L64]): every
+this operation delivered and stays booked in transit while it is requoted, up to a bound: every
 tick the policy blocks a continuation leg (its first quote, a requote, the re-evaluation before approval or send, a
 `send:submit` resume), LI.FI has no route for it (`awaiting-route:`), its quote request fails (`awaiting-route: quote
 failed: …`: a LI.FI error or timeout, or a ledger read error while quoting) or the scopes' native holding cannot pay
@@ -234,30 +234,30 @@ the same `attention` and `critical` and never requotes. Nothing stays booked in 
 under its key, never requoted. A `failed` submit credits `in-transit` back
 to `eoa` only when the journal's record under the key is `failed` with no signed bytes and no hash; anything else
 is `attention` with the funds left in transit. An approval, send or unwrap that fails before signing, an `aborted:`
-failure included (the executor's shutdown or expired wait budget, decisions [L61]), is retried on the next run under
+failure included (the executor's shutdown or expired wait budget), is retried on the next run under
 the next attempt key, with no notification and no attempt budget: the step machine never counts failures, and its
 caller sees only an in-progress step.
 
-`LifiTransfers` refuses at construction a route provider without `recheck` (decisions [L55]): the re-evaluation of a
+`LifiTransfers` refuses at construction a route provider without `recheck`: the re-evaluation of a
 persisted quote is never silently skipped. `createRouteProvider` returns the LI.FI provider, which has it.
 
-`start` checks the source holdings before the price (decisions [L25]): a credit lost in a crash yields
+`start` checks the source holdings before the price: a credit lost in a crash yields
 `insufficient-holding:` even while prices are unavailable (pinned by `transfers.test.ts`).
 
-### Verified credit (decisions [L39])
+### Verified credit
 
 The destination credit waits until the receiving transaction is `success` and the destination chain's configured
 `confirmations` deep (topology); until then the transfer stays at `bridging`. A failing `getTransactionReceipt` or
 `getBlockNumber` read keeps it there too (in-progress step `bridging: receipt read failed: …`); the time of the first
 DONE answer is persisted as `doneSeenAt`, and a read still failing more than `statusTimeoutSeconds` after it (never
 measured from the send, so a bridge that finished late survives one failing read) is `attention`, which frees the
-inbound slot (decisions [L67]). The other waits after that first DONE are bounded from `doneSeenAt` too: a DONE
+inbound slot. The other waits after that first DONE are bounded from `doneSeenAt` too: a DONE
 without a receiving hash yet, a receiving transaction not found yet, and an `unknown` status. The credit is `min(LI.FI's reported
 amount, the quote's estimated output)`: an over-reported status never inflates a holding, and raises a warning. Then:
 
 - **ERC20 delivery** (WETH for a native destination, a token destination, or an intermediate asset): a gate. At send
   the transfer records, in its step payload (`baselines`), the EOA's destination balance of every asset it may be
-  checked against: the planned asset, the wrapped native for every native-destination leg (decisions [L54], also
+  checked against: the planned asset, the wrapped native for every native-destination leg (also
   when the quote does not say it delivers wrapped, so an unexpected WETH delivery is verified and unwrapped instead of
   ending in `attention`), and the bridge step's own output token. On delivery the balance of the asset actually delivered must exceed its own baseline by at least the
   amount to credit; otherwise nothing is credited (never a partial credit), one warning is raised, and after
@@ -266,10 +266,10 @@ amount, the quote's estimated output)`: an over-reported status never inflates a
   intermediate delivery is also capped at the bridge step's own estimate when the quote reported it.
 - **Native delivery**: capped at the estimate; the balance delta net of this transfer's own gas there (`gasUsed *
   effectiveGasPrice` of its receipts) is recorded as `transfer-delta:<operationId>` and a short delta only warns. The
-  bot's other gas outflows on that chain cannot be attributed with the frozen ports, so an over-reported native
-  delivery is credited up to the quote's estimate: accepted for v1, a launch-gate item (specification test 15).
+  bot's other gas outflows on that chain cannot be attributed with the ports, so an over-reported native
+  delivery is credited up to the quote's estimate: accepted for v1, a launch-gate item.
 
-Inbound legs are serialized per destination chain over every asset a delivery can leave there (decisions [L44]): the
+Inbound legs are serialized per destination chain over every asset a delivery can leave there: the
 planned asset, the wrapped native of a native delivery (LI.FI may deliver WETH), each leg's bridge output (an
 intermediate token) and every asset whose baseline it recorded. A first leg is not sent while another open transfer
 whose set overlaps its own has been sent and has neither completed (its unwrap included) nor gone to `attention`.
@@ -281,12 +281,12 @@ one-tick-at-a-time scheduler is unchanged.
 
 ### Approvals
 
-Before a send the bot reads the token's on-chain `allowance(signer, spender)` (decisions [L35]) instead of
+Before a send the bot reads the token's on-chain `allowance(signer, spender)` instead of
 remembering an earlier approval: it approves (bounded to the input) only when the allowance is under the input.
 Several transfers of one token share one spender (the Diamond), so another transfer's send may spend an allowance
 this one saw; the transfer then approves again under the next attempt's key (`approve-<leg>-<quote>:<n>`), never by
 replaying a recorded approval; that re-approval is re-evaluated against the current policy before its new key is
-signed (decisions [L67]), so a revoked spender or target blocks it. The approval keeps its own counter (decisions [L44]): a confirmed approval never
+signed, so a revoked spender or target blocks it. The approval keeps its own counter: a confirmed approval never
 resets the send's attempt counter, so a send that failed before signing is retried under `send-<leg>:<n+1>`, never
 under the failed key again. A requote of a leg whose send failed before signing keeps the leg's own `transfer`
 spend row; when the provider's daily-limit check (which counts that row plus the requoted input) is the only
@@ -296,7 +296,7 @@ Outcomes the callers act on: `completed`, `attention`, `in-progress` (its `step`
 requote of an open transfer, or the send-time daily-limit check, was rejected; `awaiting-route:` when a requote found
 no route; `awaiting-inbound-slot:` while another leg holds the destination's slot; `bridging: delivery not verified`
 while the ERC20 credit gate fails), and `deferred` (nothing started). A deferral `reason` is exactly one of five codes followed by free text
-(decisions [L20]; pinned by `transfers.test.ts`):
+(pinned by `transfers.test.ts`):
 
 | Code | Meaning |
 | --- | --- |
@@ -306,7 +306,7 @@ while the ERC20 credit gate fails), and `deferred` (nothing started). A deferral
 | `policy-rejected:` | the signing policy refused the quote |
 | `allocations-mismatch:` | the allocation vector does not sum to the amount (a programming error) |
 
-Only the quote endpoint's HTTP 404 with LI.FI code 1002 ("no available quotes") is a route gap (decisions [L49]); a
+Only the quote endpoint's HTTP 404 with LI.FI code 1002 ("no available quotes") is a route gap; a
 404 without that code (a wrong `endpoint` path) or code 1002 under another status is an error. A LI.FI request that
 throws (an HTTP error other than "no route", or the `ports.fetch` timeout) while a transfer is
 first quoted is not a deferral: `run` throws and the caller's tick fails into the scheduler's backoff.
@@ -322,15 +322,15 @@ first quoted is not a deferral: `run` throws and the caller's tick fails into th
 | `requestSlippage` | 0.005 | LI.FI's per-request slippage parameter; not the budget. |
 | `maxLossBps` | 500 | Operation-level loss budget against the oracle baseline. |
 | `maxQuotedFeeBps` | 300 | Cap on normalized quoted fees (included and on top) as a share of the gross output. |
-| `maxFeeBps` | 100 | The most LI.FI's fee forwarder may pay inside one transaction, as a share of the forwarding `SwapData` item's input (decisions [L41]). |
+| `maxFeeBps` | 100 | The most LI.FI's fee forwarder may pay inside one transaction, as a share of the forwarding `SwapData` item's input. |
 | `allowedChains`, `allowedTools`, `allowedAssets`, `allowedTargets`, `allowedSpenders` | `[]` | Allowlists (assets, targets and spenders per chain). |
 | `allowedSwapContracts` | `[]` | Per chain: every `SwapData.callTo`/`approveTo` the Diamond may call or approve inside a transaction (fee collector, DEX router, approval proxy). Empty rejects every quote with a source swap. |
 | `layerSwapDepositories` | `[]` | Per source chain: allowed `LayerSwapData.depositoryReceiver` addresses. Empty rejects every LayerSwap quote. |
 | `feeRecipients` | `[]` | Per source chain: who LI.FI's fee forwarder may pay inside a `SwapData.callData`, besides the signer and the Diamond. Empty (the default and the shipped example) rejects every quote with a fee step that pays a third party (all recorded quotes do); add LI.FI's fee wallet only after verifying it with LI.FI (launch gate above). |
 | `creditCheckMaxTicks` | 10 | Failed checks (one per poll) of an ERC20 delivery's balance increase before the transfer goes to `attention`. |
 | `creditCheckMaxAgeSeconds` | 1800 | ...or this long after the first failed check. |
-| `continuationBlockedMaxTicks` | 20 | Blocked ticks (by the policy, for lack of a LI.FI route, or for lack of native to pay a fee paid on top; a failed quote request adds none) of a continuation leg (its input already on the destination chain) before its booking moves from `in-transit` to the `eoa` holding of that token and the transfer goes to `attention` (decisions [L64]); also after `statusTimeoutSeconds` from the first block. |
-| `limits` | `[]` | Per source chain and asset: `decimals`, `perTransfer`, `daily` in whole units. `decimals` must equal the topology's (the chain's `nativeDecimals` for `native`, the collected asset's for a token): `createRouteProvider`, `createTransfers` and `lifi-probe` refuse a mismatch, an unknown chain or an asset outside the topology, naming `lifi.limits[i]` (decisions [L36]). |
+| `continuationBlockedMaxTicks` | 20 | Blocked ticks (by the policy, for lack of a LI.FI route, or for lack of native to pay a fee paid on top; a failed quote request adds none) of a continuation leg (its input already on the destination chain) before its booking moves from `in-transit` to the `eoa` holding of that token and the transfer goes to `attention`; also after `statusTimeoutSeconds` from the first block. |
+| `limits` | `[]` | Per source chain and asset: `decimals`, `perTransfer`, `daily` in whole units. `decimals` must equal the topology's (the chain's `nativeDecimals` for `native`, the collected asset's for a token): `createRouteProvider`, `createTransfers` and `lifi-probe` refuse a mismatch, an unknown chain or an asset outside the topology, naming `lifi.limits[i]`. |
 | `nativeTokens` | `[]` | LI.FI's token for a chain's native asset when it is not the zero address (Arc: `0x3600…0000`, 6 decimals). |
 | `priceSymbols` | `WETH→ETH`, `USDC.e→USDC`, `USDbC→USDC` | Token symbol to price-oracle symbol. |
 | `quoteMaxAgeSeconds` | 120 | A quote older than this is requoted before the send. |
@@ -346,8 +346,8 @@ GATEWAY_BALANCER_CONFIG=config/production.json BALANCER_ADDRESS=0x… \
 ```
 
 Quote only, never signs, never reads the key. Its requests are steered like the bot's (above), so it checks that the
-allowlisted decodable tools still quote and pass the policy; it cannot discover a new tool (decisions [L6]). An okx
-same-chain `REJECTED` on the minimum-output check is the deferred path of decisions [L1]. For every route class it
+allowlisted decodable tools still quote and pass the policy; it cannot discover a new tool. An okx
+same-chain `REJECTED` on the minimum-output check is the deferred path described under Tool steering. For every route class it
 prints the quote's tools and steps (targets,
 spenders, bounded approvals, native value), estimated and minimum output, each fee, fees normalized into the
 output, the budget minimum and the policy verdict. Prices in the probe are the ones LI.FI reports (the bot itself

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Owned by the dispute lane (SPEC R12): which pairs it services and how. `"dispute": {}` parses to the defaults with
+ * Owned by the dispute lane: which pairs it services and how. `"dispute": {}` parses to the defaults with
  * no pair enabled (no loop, no chain I/O). A pair is serviced only when listed under `pairs` with `enabled: true`.
  * The address regex is local: importing `config/schema` here would be a circular import.
  */
@@ -17,7 +17,7 @@ const positiveMs = positiveInt;
 const gasUnits = positiveInt.transform((value) => BigInt(value));
 
 /**
- * The per-call gas caps (R5): the lane skips a call whose estimate plus the executor's `gasLimitBufferPercent` is above
+ * The per-call gas caps: the lane skips a call whose estimate plus the executor's `gasLimitBufferPercent` is above
  * its cap (the soft cap, before any operation is recorded), and the executor refuses to sign above it (`maxGas`, the
  * hard cap), so the two agree. The defaults are generous: measured with KlerosCoreRuler on anvil (see
  * src/dispute/README.md); KlerosCore and a dispute kit cost more, and on Arbitrum gas units include the L1 calldata.
@@ -33,10 +33,10 @@ const gasCapsSchema = z
 
 const executeRulingSchema = z
   .object({
-    /** Reverting attempts before the lane gives a ruling execution up with one warning (R8). */
+    /** Reverting attempts before the lane gives a ruling execution up with one warning. */
     maxAttempts: positiveInt.default(5),
     /**
-     * `"any"` arbitrable of the pair, or only these (D-D: off by default). It covers every `executeRuling`, a received
+     * `"any"` arbitrable of the pair, or only these (off by default). It covers every `executeRuling`, a received
      * creation failure's included; a row off the list stays `ruled` (`not-allowlisted`) with no notification.
      */
     arbitrables: z.union([z.literal("any"), z.array(address).min(1)]).default("any"),
@@ -53,8 +53,9 @@ const executeRulingSchema = z
 const creationFailureSchema = z
   .object({
     /**
-     * Oracle IDs with no home reporter by design (light clients): R7's guard b counts them towards the dispute's
-     * threshold although `oracles(id).outboundReporter` is zero. Any other oracle with a zero reporter is muted.
+     * Oracle IDs with no home reporter by design (light clients): creation-failure guard b counts them towards the
+     * dispute's threshold although `oracles(id).outboundReporter` is zero. Any other oracle with a zero reporter is
+     * muted.
      */
     lightClientOracles: z.array(z.number().int().min(0)).default([]),
     /**
@@ -122,10 +123,13 @@ export const pairDisputeConfigSchema = z
 
 export const disputeConfigSchema = z
   .object({
-    /** R2: both gateways of a pair must report one of these `version()`s, or the pair's dispute lane stays off. */
+    /**
+     * The version gate: both gateways of a pair must report one of these `version()`s, or the pair's dispute lane
+     * stays off.
+     */
     supportedGatewayVersions: z.array(z.string().min(1)).min(1).default(["0.9.0"]),
     /**
-     * How long a supported answer of the R2 gate holds before the lane reads both `version()`s again (a gateway
+     * How long a supported answer of the version gate holds before the lane reads both `version()`s again (a gateway
      * upgraded in place while the bot runs). The gate is also read again before every `sendCreationFailure` submit.
      */
     versionRecheckMs: positiveMs.default(3_600_000),

@@ -3,9 +3,9 @@ import type { ForeignGatewayBalance } from "../ports";
 import { economicMinimum, type PairRefillSettings } from "./config";
 
 /**
- * The refill planner (specification 3, SPEC R9): trigger strictly below `max(lowWaterCases * referenceCaseCost,
- * demandWei)` of available native ETH, where `demandWei` is the HomeGateway's demand the dispute lane publishes
- * (D-B); sweep every collected asset's withdrawable arbitration balance (never above the juror fees the refund reserve
+ * The refill planner: trigger strictly below `max(lowWaterCases * referenceCaseCost,
+ * demandWei)` of available native ETH, where `demandWei` is the HomeGateway's demand the dispute lane publishes;
+ * sweep every collected asset's withdrawable arbitration balance (never above the juror fees the refund reserve
  * read at its block) less the refunds held back for it (never the bridging category, which belongs to the reporter
  * lane); defer amounts under the economic minimum; sweep nothing while the refund reserve cannot be read. Pure: the
  * loop reads, this decides.
@@ -15,7 +15,7 @@ export interface Capacity {
   availableNative: bigint;
   /** `lowWaterCases * referenceCaseCost`, as configured. */
   lowWater: bigint;
-  /** The HomeGateway's demand (D-B): what its waiting disputes need to be created; 0 when none. */
+  /** The HomeGateway's demand: what its waiting disputes need to be created; 0 when none. */
   demandWei: bigint;
   /** `max(lowWater, demandWei)`: the refill triggers strictly below it. */
   trigger: bigint;
@@ -41,7 +41,7 @@ export interface DeferredItem {
   reason: string;
 }
 
-/** Refunds held back from an asset's sweep (R9): the amount left on the ForeignGateway. */
+/** Refunds held back from an asset's sweep: the amount left on the ForeignGateway. */
 export interface HeldBackItem {
   asset: Asset;
   amount: bigint;
@@ -50,7 +50,7 @@ export interface HeldBackItem {
 export type RefillPlan =
   | { kind: "not-configured"; reason: string }
   | { kind: "above-trigger"; capacity: Capacity }
-  /** Below the trigger, but the refund reserve could not be read: no sweep this tick (R9 fails closed here). */
+  /** Below the trigger, but the refund reserve could not be read: no sweep this tick (planning fails closed here). */
   | { kind: "sweep-blocked"; capacity: Capacity; reason: string }
   | { kind: "nothing-to-sweep"; capacity: Capacity; deferred: DeferredItem[]; heldBack: HeldBackItem[] }
   | {
@@ -104,15 +104,15 @@ export interface PlanInput {
   openClaims: ReadonlyMap<string, bigint>;
   /** ETH value of an amount of a collected asset at oracle prices; null when unavailable. */
   ethValue: (asset: Asset, amount: bigint) => bigint | null;
-  /** The refunds held back per claim key (R9): owed and not yet released; never swept. */
+  /** The refunds held back per claim key: owed and not yet released; never swept. */
   refundsHeld?: ReadonlyMap<string, bigint>;
   /**
-   * The juror fees the refund reserve read per claim key, at the block its refunds were read (R9). The sweep base is
+   * The juror fees the refund reserve read per claim key, at the block its refunds were read. The sweep base is
    * the lower of it and `arbitration`, which `balances()` reads at the latest block: an RPC answering `latest` from a
    * node behind that block cannot then sweep a refund the reserve no longer counts. Absent: `arbitration`.
    */
   reserveJurorFees?: ReadonlyMap<string, bigint>;
-  /** The HomeGateway's demand published by the dispute lane (D-B); 0 when none. */
+  /** The HomeGateway's demand published by the dispute lane; 0 when none. */
   demandWei?: bigint;
   /** Set when the refund reserve could not be read this tick: below the trigger, nothing is swept. */
   sweepBlocked?: string | null;
@@ -123,7 +123,7 @@ export function arbitrationClaimKey(pairId: PairId, asset: Pick<Asset, "chainId"
 }
 
 /**
- * What the refunds are held back from (R9): `arbitration` as `balances()` read it, or the refund reserve's
+ * What the refunds are held back from: `arbitration` as `balances()` read it, or the refund reserve's
  * `jurorFees` at its own block when that is lower (null for the one-step pair, which reads no juror fees).
  */
 export function sweepBase(arbitration: bigint, reserveJurorFees: bigint | null | undefined): bigint {

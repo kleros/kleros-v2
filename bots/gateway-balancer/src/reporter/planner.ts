@@ -66,7 +66,7 @@ export interface LegPlan {
   expectedOutput: bigint;
   /**
    * The amount a transferring leg sends: `min(holdingAmount + claimAmount, need-sized input)`, so a large leftover
-   * holding is never sent whole for a small need. Absent in operations journaled before run 010, where
+   * holding is never sent whole for a small need. Absent in operations journaled before this field existed, where
    * `needSizedInputs` derives it from the persisted fields.
    */
   transferAmount?: bigint;
@@ -212,7 +212,7 @@ async function withdrawnInFlight(deps: PlannerDeps, pairId: string, claimKey: st
 }
 
 /**
- * The need-sized input of every leg, derived from fields persisted since run 005 (`need`, `holdingUsed`, each leg's
+ * The need-sized input of every leg, derived from fields older payloads also carry (`need`, `holdingUsed`, each leg's
  * quote): legs in order, each sized to the need its predecessors left, a same-unit leg 1:1, a cross-asset leg at its
  * quote's rate. A leg that does not transfer has no input limit (`undefined`).
  */

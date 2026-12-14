@@ -1,13 +1,13 @@
 import type { Asset, Hex, PairId } from "../domain";
 
 /**
- * The refund reserve (SPEC R9, A9): the juror fees the ForeignGateway owes back as refunds of disputes the home chain
+ * The refund reserve: the juror fees the ForeignGateway owes back as refunds of disputes the home chain
  * could not create, which the refill must not sweep. Its own port, apart from `ForeignGatewayTreasury.balances()`, so
  * the reporter lane, which reads `balances()`, never pays for these reads nor stops when they fail.
  */
 
 /**
- * The owed sets of R9 (never (iv), a dispute only past its creation timeout: the refill funds those disputes' creation
+ * The owed sets (never a dispute only past its creation timeout: the refill funds those disputes' creation
  * from the same juror fees, so holding them back could deadlock an empty HomeGateway):
  * - `executed`: (i) executed after a creation failure, the refund not claimed (`pendingRefunds(id) != 0`);
  * - `failure-received`: (ii) the creation failure received on the foreign chain (`receivedRulings(id).creationFailed`)
@@ -42,14 +42,14 @@ export type RefundReading =
       /** The sum of the refunds' amounts. */
       total: bigint;
     }
-  /** Both gateways are the one-step `0.8.0`: they have no refund path, so nothing is owed, exactly (A9). */
+  /** Both gateways are the one-step `0.8.0`: they have no refund path, so nothing is owed, exactly. */
   | { status: "one-step"; detail: string }
   /**
    * `disputeIDtoHash(nextId)` is not zero at `atBlock`: a dispute exists there that the dispute lane's probe has not
    * indexed (`nextId` is its `probe` cursor), so what is owed cannot be known.
    */
   | { status: "index-behind"; atBlock: bigint; nextId: bigint; detail: string }
-  /** A gateway version that is neither supported (`dispute.supportedGatewayVersions`) nor the one-step pair (A9). */
+  /** A gateway version that is neither supported (`dispute.supportedGatewayVersions`) nor the one-step pair. */
   | { status: "unsupported"; detail: string }
   /** `version()` could not be read (an RPC error). */
   | { status: "unreadable"; detail: string };

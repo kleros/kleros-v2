@@ -92,8 +92,8 @@ function describeError(error: unknown): string {
 
 /**
  * Whether a `ChainClient` error is an execution revert, as opposed to a transport, timeout or node failure. The
- * frozen port carries no structured error; the platform's `ChainClient` marks a contract revert with the one fixed
- * suffix `revertData=0x<hex>` or `revertData=none` and a transport error without it (decisions [L42]). Only that
+ * port carries no structured error; the platform's `ChainClient` marks a contract revert with the one fixed
+ * suffix `revertData=0x<hex>` or `revertData=none` and a transport error without it. Only that
  * marker is matched, never the word "reverted" or any other text, so an unmarked error defers.
  */
 export function isRevert(error: unknown): boolean {
@@ -167,7 +167,7 @@ export class NativeTransferReporterFunding implements ReporterFunding {
    * The ERC20 fee token a CCIP reporter requires, or `null` for native fees: a zero `feeToken()`, or a read that
    * reverts on bytecode that cannot dispatch `feeToken()` at all (LayerZero, Axelar). Any other failed read (a
    * transport or unknown error, or a revert of a reporter whose code has the selector or delegates) is never taken as
-   * native: it throws `PreflightUnavailable` (decisions [L30]).
+   * native: it throws `PreflightUnavailable`.
    */
   private async feeToken(client: ChainClient, route: ReporterRoute, code: Hex): Promise<Address | null> {
     let token: Address;

@@ -20,7 +20,7 @@ function hexData(value: unknown): Hex | null {
 /**
  * Revert bytes anywhere in the error chain of a genuine contract revert (viem puts the node's `data` on the inner
  * `RpcRequestError`). Any other error (HTTP error, timeout, a node error such as a rate limit that carries a hex
- * `data` field) has none: its bytes are not revert data (decisions [L60]).
+ * `data` field) has none: its bytes are not revert data.
  */
 export function findRevertData(error: unknown): Hex | null {
   if (!isExecutionRevert(error)) return null;
@@ -49,7 +49,7 @@ export function revertSuffix(revertData: Hex | null): string {
  * True when the node executed the call and it reverted (with or without data): viem's `ExecutionRevertedError`
  * (JSON-RPC code 3 or an "execution reverted" node error) or `ContractFunctionRevertedError` anywhere in the chain.
  * A transport failure (HTTP error, timeout, refused connection) never matches, also when a 5xx body says "execution
- * reverted" (viem then builds an `ExecutionRevertedError` around the `HttpRequestError`; decisions [L70]).
+ * reverted" (viem then builds an `ExecutionRevertedError` around the `HttpRequestError`).
  */
 export function isExecutionRevert(error: unknown): boolean {
   if (!(error instanceof BaseError)) return false;
@@ -66,7 +66,7 @@ export function isExecutionRevert(error: unknown): boolean {
 
 /**
  * A plain `Error` (no cause, no viem metadata) with the short message and, for a contract revert, the fixed suffix
- * `revertData=0x<hex>` or `revertData=none` when the revert carried no bytes (decisions [L42]); a transport error
+ * `revertData=0x<hex>` or `revertData=none` when the revert carried no bytes; a transport error
  * carries no marker. Passed through the redactor.
  */
 export function plainRpcError(error: unknown, redact: Redact): Error {

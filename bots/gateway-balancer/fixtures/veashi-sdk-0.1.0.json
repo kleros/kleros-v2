@@ -11,7 +11,7 @@
    "axelar-gmp-sdk-solidity": "30196ca7",
    "solidity-bytes-utils": "0.8.4"
   },
-  "generated": "2026-10-13 by /cook gateway-bot-integration (seed); frozen during the run"
+  "generated": "2026-10-13"
  },
  "contracts": {
   "CCIPReporter": {

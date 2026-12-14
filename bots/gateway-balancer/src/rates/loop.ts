@@ -110,7 +110,7 @@ export function tokenValue(
     : tokenUsdE18 / (ethUsdE18 * 10n ** BigInt(-exponent));
 }
 
-/** Executor prefix of a failure before signing caused by shutdown or an expired wait budget (decisions [L57]). */
+/** Executor prefix of a failure before signing caused by shutdown or an expired wait budget. */
 export const ABORTED_PREFIX = "aborted:";
 
 export function updateKey(operationId: string, attempt: number): string {
@@ -359,7 +359,7 @@ export class RateLoop implements Loop {
   }
 
   /**
-   * Shutdown or an expired wait budget before signing ([L61]): not a contract rejection. Nothing was signed, so the
+   * Shutdown or an expired wait budget before signing: not a contract rejection. Nothing was signed, so the
    * next tick retries from fresh reads under a new attempt key, with no rejection counted, no notification and no
    * `deferUntil`, whatever rejection came before; the streak is left as it is.
    */
@@ -382,7 +382,7 @@ export class RateLoop implements Loop {
     hash: `0x${string}` | null
   ): Promise<TickResult> {
     const { config } = this.deps;
-    // A cooldown or max-change rejection is never held ([L1]): the next tick re-reads the guardrails, the value and
+    // A cooldown or max-change rejection is never held: the next tick re-reads the guardrails, the value and
     // the last update and computes the step again. Only the rejections those reads cannot fix wait.
     const retryNextTick = rejection === "cooldown" || rejection === "max-change";
     const deferUntil = retryNextTick
@@ -665,7 +665,7 @@ export class RateLoop implements Loop {
     return this.flag("settling");
   }
 
-  /** G5: after the trigger fired, stepping continues until the distance is under `settleBps`. */
+  /** After the trigger fired, stepping continues until the distance is under `settleBps`. */
   private setSettling(active: boolean): Promise<void> {
     return this.setFlag("settling", active);
   }

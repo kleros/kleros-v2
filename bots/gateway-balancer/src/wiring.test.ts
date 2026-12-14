@@ -13,7 +13,7 @@ import { exampleConfig, FakePriceOracle, FakeRouteProvider, FakeTransfers, makeF
 
 /**
  * The composition root's contract: every lane factory returns loops with unique ids over the example
- * topology. Stubs return no loops, so this passes before any lane delivers and keeps passing after.
+ * topology.
  */
 describe("wiring", () => {
   it("builds loops with unique ids from every lane factory", () => {
@@ -53,7 +53,7 @@ describe("wiring", () => {
 });
 
 /**
- * The `aborted:` contract in one run ([L70]): the executor's marker on every `failed` submit that never signed, as
+ * The `aborted:` contract in one run: the executor's marker on every `failed` submit that never signed, as
  * the executor writes it, is what each lane's matcher reads as "retry, not a contract rejection".
  */
 describe("the aborted: contract between the executor and the loops", () => {

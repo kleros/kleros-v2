@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type * as VeashiSdk from "@kleros/veashi-sdk";
 
 /**
- * The `@kleros/veashi-sdk` 0.1.0 getters, loaded without `ethers` (decisions [L6], [G3]).
+ * The `@kleros/veashi-sdk` 0.1.0 getters, loaded without `ethers`.
  *
  * The SDK's root entry (`dist/index.js`, its only `exports` entry for code) re-exports its TypeChain factories, which
  * `require("ethers")` eagerly; `ethers` is not a dependency of the bot. The getters themselves live in the SDK's own

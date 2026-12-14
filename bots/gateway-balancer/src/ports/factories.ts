@@ -9,8 +9,7 @@ import type { Transfers } from "./transfers";
 
 /**
  * The composition contract between lanes. `src/main.ts` wires these in this order; each lane exports its
- * factory from its `index.ts` with exactly this type, and the stubs committed with the seed keep the wiring
- * compiling before a lane delivers.
+ * factory from its `index.ts` with exactly this type.
  */
 export interface Platform {
   ports: CorePorts;
@@ -27,7 +26,7 @@ export type CreateTransfers = (
   ports: CorePorts,
   deps: { routeProvider: RouteProvider; priceOracle: PriceOracle }
 ) => Transfers;
-/** The refund reserve (R9) over the dispute gateways; the refill alone reads it, never the reporter lane. */
+/** The refund reserve over the dispute gateways; the refill alone reads it, never the reporter lane. */
 export type CreateRefundReserve = (ports: CorePorts, deps: { gateways: DisputeGateways }) => RefundReserve;
 export type CreateRefillLoops = (
   ports: CorePorts,

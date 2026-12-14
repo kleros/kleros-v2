@@ -120,7 +120,7 @@ describe("mainnet configuration generator", () => {
     }
   });
 
-  it("sets explicit message thresholds per route, never the reporter defaults, Base routes small ([L3], [O12])", () => {
+  it("sets explicit message thresholds per route, never the reporter defaults, Base routes small", () => {
     const { raw, config } = generated();
     const routes = (raw.reporter as { routes: Record<string, Record<string, unknown>> }).routes;
     for (const route of config.topology.routes) {
@@ -129,7 +129,8 @@ describe("mainnet configuration generator", () => {
         ["costPerMessage", "lowWaterMessages", "minTopUpMessages", "targetMessages"].sort()
       );
       const { lowWaterMessages, targetMessages, minTopUpMessages } = settings as Record<string, number>;
-      // Only the Base (dispute-leg) routes keep the 10-message cap; Arbitrum ones follow [O12] (parameters.test.ts).
+      // Only the Base (dispute-leg) routes keep the 10-message cap; Arbitrum ones follow the top-up formulas
+      // (parameters.test.ts).
       if (route.chainId === 8453) expect(targetMessages, route.id).toBeLessThanOrEqual(10);
       expect(targetMessages).toBeGreaterThan(lowWaterMessages);
       expect(minTopUpMessages).toBeLessThan(targetMessages - lowWaterMessages + 1);
@@ -170,7 +171,7 @@ describe("mainnet configuration generator", () => {
     ]);
   });
 
-  it("prices from two enabled families covering ETH and USDC, with minSources equal to their count ([L9])", () => {
+  it("prices from two enabled families covering ETH and USDC, with minSources equal to their count", () => {
     const { config } = generated();
     const families = priceFamilies(config);
     expect([...families.keys()].sort()).toEqual(["chainlink", "coingecko"]);
@@ -317,7 +318,7 @@ describe("deploy output", () => {
   });
 });
 
-describe("mainnet configuration rejections ([O14])", () => {
+describe("mainnet configuration rejections", () => {
   it.each([
     ["zero", "0x0000000000000000000000000000000000000000"],
     ["burn", "0x000000000000000000000000000000000000dEaD"],

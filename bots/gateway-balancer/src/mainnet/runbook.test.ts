@@ -11,7 +11,7 @@ import {
   REPORTER_THRESHOLDS,
 } from "./parameters";
 
-/** RUNBOOK section 10 against the mainnet parameters and the recorded quotes ([O6]-[O8], [O10], [L1]-[L11]). */
+/** RUNBOOK section 10 against the mainnet parameters and the recorded quotes. */
 
 const here = dirname(fileURLToPath(import.meta.url));
 const botRoot = join(here, "..", "..");
@@ -37,7 +37,7 @@ describe("RUNBOOK section 10", () => {
     expect(SECTION.slice(1)).not.toMatch(/^## /m);
   });
 
-  it("states each oracle's bridging cost, their sum and the rule that derives them ([G3])", () => {
+  it("states each oracle's bridging cost, their sum and the rule that derives them", () => {
     for (const bridge of BRIDGES) expect(SECTION, bridge).toContain(`${eth(ORACLE_BRIDGING_COST_WEI[bridge])} ETH`);
     expect(FLAT).toContain("`bridgingCost` = the sum of both routes' `costPerMessage`");
     const total = BRIDGES.reduce((sum, b) => sum + ORACLE_BRIDGING_COST_WEI[b], 0n);
@@ -50,7 +50,7 @@ describe("RUNBOOK section 10", () => {
     }
   });
 
-  it("tables every route's cost and thresholds as the generated configuration has them ([O12])", () => {
+  it("tables every route's cost and thresholds as the generated configuration has them", () => {
     for (const [prefix, direction] of ROUTES) {
       for (const bridge of BRIDGES) {
         const t = REPORTER_THRESHOLDS[direction][bridge];
@@ -67,7 +67,7 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("minTopUpMessages = ceil(0.0012 ETH / costPerMessage)");
   });
 
-  it("has the corrected reporter checklist: CCIP without feeToken(), LayerZero gasLimit(), Axelar per [O8]", () => {
+  it("has the corrected reporter checklist: CCIP without feeToken(), LayerZero gasLimit(), Axelar fixed fee()", () => {
     expect(SECTION).not.toContain("fee()(uint128)");
     expect(SECTION).not.toMatch(/"feeToken\(\)\(address\)"/);
     expect(SECTION).toContain(`grep -oi 63${toFunctionSelector("feeToken()").slice(2)} | wc -l`);
@@ -83,7 +83,7 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("only the reporter's owner (not us) can raise it");
   });
 
-  it("explains case counts in hundreds with the ETH figures, never advising to lower lowWaterCases ([O6])", () => {
+  it("explains case counts in hundreds with the ETH figures, never advising to lower lowWaterCases", () => {
     const cost = parseEther(REFERENCE_CASE_COST_ETH);
     expect(FLAT).toContain("case counts are in hundreds because the mocked court costs about $0.001 a case");
     expect(FLAT).toContain(`lowWaterCases\` ${REFILL.lowWaterCases} (${eth(cost * BigInt(REFILL.lowWaterCases))} ETH)`);
@@ -95,7 +95,7 @@ describe("RUNBOOK section 10", () => {
     expect(SECTION).toContain("# 570390000000000"); // the ForeignGateway's: 0.00057 bridging + 3.9e11 juror fees
   });
 
-  it("has the LI.FI launch gate before start ([O7], [L6])", () => {
+  it("has the LI.FI launch gate before start", () => {
     const block = SECTION.slice(SECTION.indexOf("### 10.12"), SECTION.indexOf("### 10.13"));
     expect(block.indexOf("lifi-probe")).toBeGreaterThan(0);
     expect(block.indexOf("lifi-probe")).toBeLessThan(block.indexOf("gateway-balancer-bot start"));
@@ -124,7 +124,7 @@ describe("RUNBOOK section 10", () => {
     ]) {
       expect(SECTION, entry).toContain(entry);
     }
-    // The okx router and approval proxy were dropped with okx (decisions [L15]).
+    // The okx router and approval proxy were dropped with okx.
     expect(SECTION).not.toContain("0x67d03631FE51B741C0C00c4E16eb662AC84381df");
     expect(SECTION).not.toContain("0x57df6092665eb6058DE53939612413ff4B09114E");
   });
@@ -135,12 +135,12 @@ describe("RUNBOOK section 10", () => {
       "returning LayerSwap for Base USDC 5 and 8.6 → Arbitrum ETH and Base ETH 0.0034 → Arbitrum ETH"
     );
     expect(FLAT).toContain(
-      "`okx` was removed (decisions [L15]): with `allowExchanges=okx` " +
+      "`okx` was removed: with `allowExchanges=okx` " +
         "the Base USDC 5 class routed through an okx swap plus GasZip, a step the guard always rejects"
     );
   });
 
-  it("has the seeding step: amounts, the rule and the never-relay warning ([O5], [O13])", () => {
+  it("has the seeding step: amounts, the rule and the never-relay warning", () => {
     const seed = 720_000_000_000_000n;
     const total = BRIDGES.reduce((sum, b) => sum + ORACLE_BRIDGING_COST_WEI[b], 0n);
     expect(SECTION).toContain(`VEASHI_SEED_AMOUNT_ETH=${eth(seed)}`);
@@ -150,13 +150,13 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("seed ≥ bridgingCost(default oracles) + economic minimum");
     expect(FLAT).toContain(`at least ${eth(total + parseEther(REFILL.economicMinimums.ETH))} ETH`);
     expect(FLAT).toContain("Never relay a seeded dispute");
-    // Two-step gateways: `onMessage` only records the ruling; `executeRuling` calls `rule` (SPEC S10).
+    // Two-step gateways: `onMessage` only records the ruling; `executeRuling` calls `rule`.
     expect(FLAT).toContain("`executeRuling` would revert forever on Base (it calls `rule` on the EOA)");
     expect(FLAT).not.toContain("`onMessage` calls `rule`");
     expect(SECTION).toContain("scripts/veashi/seedJurorFees.ts");
   });
 
-  it("makes the refill fire: seed first, fund below low water or raise lowWaterCases, and the USDC path ([L1])", () => {
+  it("makes the refill fire: seed first, fund below low water or raise lowWaterCases, and the USDC path", () => {
     expect(FLAT).toContain("Seed first (step 2), then bring the HomeGateway's balance below low water");
     expect(FLAT).toContain("0.00005 ETH (about 128 cases)");
     expect(Number(parseEther("0.00005") / parseEther(REFERENCE_CASE_COST_ETH))).toBe(128);
@@ -167,7 +167,7 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap");
   });
 
-  it("checks the Base reporters first, with the computed relayed-dispute count from the fixture ([L5], [L11])", () => {
+  it("checks the Base reporters first, with the computed relayed-dispute count from the fixture", () => {
     const cost = COST_PER_MESSAGE_WEI.foreignToHome.lz;
     const low = cost * BigInt(REPORTER_THRESHOLDS.foreignToHome.lz.lowWaterMessages);
     const quote = BigInt(LIVE.legs["8453->42161"].lz.wei);
@@ -188,7 +188,7 @@ describe("RUNBOOK section 10", () => {
     expect(check).toBeLessThan(FLAT.indexOf("Force a top-up on an Arbitrum route"));
   });
 
-  it("gives the force-top-up recipe for an Arbitrum route with the pool figures ([O12], [O14])", () => {
+  it("gives the force-top-up recipe for an Arbitrum route with the pool figures", () => {
     const total = BRIDGES.reduce((sum, b) => sum + ORACLE_BRIDGING_COST_WEI[b], 0n);
     expect(FLAT).toContain(`three credit ${eth(3n * total)} ETH`);
     for (const bridge of BRIDGES) {
@@ -204,20 +204,20 @@ describe("RUNBOOK section 10", () => {
     expect(FLAT).toContain("USDC-paid disputes credit the USDC bridging pool, not the native one");
   });
 
-  it("names price-unavailable on Arbitrum ETH/USD as a known pause, with its real cause ([L7])", () => {
+  it("names price-unavailable on Arbitrum ETH/USD as a known pause, with its real cause", () => {
     expect(FLAT).toContain("A stale Arbitrum ETH/USD is dropped");
     expect(FLAT).toContain("`price-unavailable` needs both Chainlink ETH/USD feeds stale, or CoinGecko down");
     expect(FLAT).toContain("known intermittent pause of the test, not a bot fault");
   });
 
-  it("gives the ruling cast send line without credentials, and when to use the UI instead ([O10])", () => {
+  it("gives the ruling cast send line without credentials, and when to use the UI instead", () => {
     expect(SECTION).toContain(
       'cast send --rpc-url $ARBITRUM_RPC --ledger $R "executeRuling(uint256,uint256,bool,bool)" ' +
         "<homeDisputeID> 1 false false"
     );
     expect(SECTION).not.toMatch(/--private-key|--mnemonic|PRIVATE_KEY=0x/);
     expect(FLAT).toContain("Use the UI when the deployer's account is in a browser wallet");
-    // The UI is in its own repository, not in this one (SPEC S10).
+    // The UI is in its own repository, not in this one.
     expect(FLAT).toContain("its own repository (`kleros/veashi-switch`)");
     expect(FLAT).toContain("The UI lives in its own repository, `kleros/veashi-switch`, not in this one");
     expect(FLAT).not.toContain("veashi-switch/README.md");
@@ -225,7 +225,7 @@ describe("RUNBOOK section 10", () => {
   });
 });
 
-describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
+describe("RUNBOOK, the two-step gateways", () => {
   const flat = (text: string) => text.replace(/\*\*/g, "").replace(/\s+/g, " ");
   const between = (start: string, end: string) => {
     const from = RUNBOOK.indexOf(start);
@@ -310,12 +310,12 @@ describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
     expect(FLAT).not.toContain("the dispute leg reverts `InsufficientFunds` on Arbitrum");
   });
 
-  // The review of S10: each corrected sentence, and the old wording gone.
+  // Each corrected sentence, and the old wording gone.
   const allFlat = flat(RUNBOOK);
   const readmeFlat = flat(readFileSync(join(botRoot, "README.md"), "utf8"));
   const disputeReadme = flat(read("dispute/README.md"));
 
-  it("says the refill goes on only for the one-step 0.8.0 pair when a version turns the dispute lane off (A9)", () => {
+  it("says the refill goes on only for the one-step 0.8.0 pair when a version turns the dispute lane off", () => {
     const section8 = flat(between("## 8. When the bot asks for you", "## 9. "));
     expect(section8).toContain("Both gateways `0.8.0` (the one-step pair): the refill goes on too");
     expect(section8).toContain(
@@ -330,7 +330,7 @@ describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
     expect(FLAT).toContain("A mixed pair (one gateway `0.8.0`, the other not) holds the refill's sweep as well");
   });
 
-  it("sends the creation failure only after a decoded revert, in every summary (R7, A4)", () => {
+  it("sends the creation failure only after a decoded revert, in every summary", () => {
     const rule =
       "with a decoded reason other than funds or a bot fault (no revert data, an RPC error or a refusal never qualifies)";
     expect(readmeFlat).toContain(`whose last create attempt still reverts ${rule}`);
@@ -344,7 +344,7 @@ describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
     );
   });
 
-  it("never says funding cannot fail a dispute: past its timeout anyone can (D-B)", () => {
+  it("never says funding cannot fail a dispute: past its timeout anyone can", () => {
     for (const [name, text] of [
       ["RUNBOOK", allFlat],
       ["README", readmeFlat],
@@ -399,7 +399,7 @@ describe("RUNBOOK, the two-step gateways (SPEC S10, A7)", () => {
 });
 
 describe("README", () => {
-  it("explains the case counts in hundreds with the ETH figures of the parameters ([O6])", () => {
+  it("explains the case counts in hundreds with the ETH figures of the parameters", () => {
     const readme = readFileSync(join(botRoot, "README.md"), "utf8").replace(/\s+/g, " ");
     const cost = parseEther(REFERENCE_CASE_COST_ETH);
     expect(readme).toContain("case counts are in hundreds");

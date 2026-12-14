@@ -419,7 +419,7 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
     });
   });
 
-  describe("ruler choice ([O10])", () => {
+  describe("ruler choice", () => {
     it("deploys a dedicated KlerosCoreRuler proxy by default, under a Veashi name, governed by the deployer", async () => {
       await installStandIn();
       await runTags(ALL_TAGS);
@@ -482,7 +482,7 @@ describe("Veashi deploy scripts (in-process hardhat, stand-in parameters)", func
       expect(await deployments.getOrNull(DEPLOYMENT_NAMES.homeGateway)).to.not.exist;
     });
 
-    it("the ruler deployed from the mainnet fee and court charges the bot's referenceCaseCostEth for the Lightbulb, under 0.000001 ETH ([L7], [O6])", async () => {
+    it("the ruler deployed from the mainnet fee and court charges the bot's referenceCaseCostEth for the Lightbulb, under 0.000001 ETH", async () => {
       const botConfig = JSON.parse(
         fs.readFileSync(path.join(REPO_ROOT, "bots", "gateway-balancer", "config", "mainnet.example.json"), "utf8")
       );

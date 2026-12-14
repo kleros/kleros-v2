@@ -272,7 +272,7 @@ export interface Journal {
   /** One atomic read-modify-write (counters and gas add up inside it). Throws `UnknownRecord` for an unknown row. */
   updateDispute(pairId: PairId, foreignId: bigint, update: DisputeUpdate): Promise<DisputeRecord>;
   /**
-   * A reorg moved the foreign ID to another dispute (R1): the row starts over as `recordDispute` would make it, with
+   * A reorg moved the foreign ID to another dispute: the row starts over as `recordDispute` would make it, with
    * no `owedSince`, attempts or gas. The values are checked first, as `recordDispute` checks them (the zero hash is
    * refused: an ID the ForeignGateway no longer has is not another dispute, so the lane keeps the row, and its state,
    * and parks it). Then it throws `UnknownRecord` for an unknown row, and `RefusedDisputeReset` for the hash the row

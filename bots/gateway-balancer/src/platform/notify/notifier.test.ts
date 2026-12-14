@@ -133,7 +133,7 @@ describe("PlatformNotifier", () => {
     expect(log.map((e) => e.suppressed)).toEqual([null, "deduplicated", null]);
   });
 
-  it("writes no dedup row unless a provider was enabled for the severity and attempted delivery (L35)", async () => {
+  it("writes no dedup row unless a provider was enabled for the severity and attempted delivery", async () => {
     const { notifier, journal, calls } = setup({
       notifications: { providers: { slack: { enabled: true, minSeverity: "critical" } } },
     });
@@ -221,7 +221,7 @@ describe("PlatformNotifier", () => {
     expect((await journal2.listNotifications())[0]?.suppressed).toBe("provider error: slack: Slack responded 500");
   });
 
-  it("undoes the dedup hit when every provider failed, so the next occurrence is delivered (S-6)", async () => {
+  it("undoes the dedup hit when every provider failed, so the next occurrence is delivered", async () => {
     let fail = true;
     const calls: Call[] = [];
     const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -249,7 +249,7 @@ describe("PlatformNotifier", () => {
     await journal.close();
   });
 
-  it("delivers the lost-ownership critical after another instance took over the owner row (L21)", async () => {
+  it("delivers the lost-ownership critical after another instance took over the owner row", async () => {
     const calls: Call[] = [];
     const { notifier, journal, clock, path } = sqliteSetup(recordingFetch(calls));
     const successor = SqliteJournal.open(path, owner({ staleAfterMs: 0 }), { redactor });

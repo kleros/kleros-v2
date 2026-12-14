@@ -231,7 +231,7 @@ export function bridgeCalldata(quote: RouteQuote, signer: Address): Hex {
 
 /**
  * `quote` with its bridge step's calldata replaced by `bridgeCalldata`; the quote and its step become LayerSwap's
- * (`layerswap`), the tool that facet belongs to (decisions [L44]).
+ * (`layerswap`), the tool that facet belongs to.
  */
 export function withBridgeCalldata(quote: RouteQuote, signer: Address): RouteQuote {
   const data = bridgeCalldata(quote, signer);
@@ -277,7 +277,7 @@ export type RecheckingFakeRouteProvider = FakeRouteProvider & {
 };
 
 /**
- * Gives the fake provider a policy re-evaluation of its own, as `LifiRouteProvider.recheck` (decisions [L44], [L59]):
+ * Gives the fake provider a policy re-evaluation of its own, as `LifiRouteProvider.recheck`:
  * the shared default of the lane's transfer tests, since `LifiTransfers` refuses a provider without one. Idempotent.
  */
 export function withRecheck(routes: FakeRouteProvider): RecheckingFakeRouteProvider {

@@ -10,7 +10,7 @@ import type {
   KeeperGuardrails,
 } from "../ports";
 
-/** The executor's fixed suffix on `failed.error` and `reverted.reason` (decisions.md). */
+/** The executor's fixed suffix on `failed.error` and `reverted.reason`. */
 const REVERT_DATA = /revertData=(0x[0-9a-fA-F]*|none)$/;
 
 /** `currencyRates(token).rateInEth` is a uint64. */

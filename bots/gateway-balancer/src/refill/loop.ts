@@ -39,7 +39,7 @@ import { RefundHoldBack, type AssetRefunds, type RefundHold } from "./refunds";
  * amount persisted in the step payload. Ledger writes are bracketed by step markers (`*:debiting`,
  * `*:crediting`); a resume at a marker is `attention`.
  *
- * Refunds the ForeignGateway owes (SPEC R9) are held back: each tick reads the refund reserve at the block of the
+ * Refunds the ForeignGateway owes are held back: each tick reads the refund reserve at the block of the
  * balances (`RefundHoldBack`), planning sweeps the arbitration balance (never above the reserve's juror fees at that
  * block) less the held refunds, its claim step claims no more, and a withdrawal not yet submitted under its key is
  * checked against the same tick's hold-back (an item that now exceeds it is skipped, its claim released). When the
@@ -91,7 +91,7 @@ interface Suspension {
 
 const MAX_STEPS_PER_TICK = 16;
 
-/** A submit `failed` before signing (shutdown, an expired wait budget, a crash; decisions [L61], [L65]). */
+/** A submit `failed` before signing (shutdown, an expired wait budget, a crash). */
 export function isAborted(error: string): boolean {
   return error.startsWith("aborted:");
 }
@@ -168,7 +168,7 @@ export class RefillLoop implements Loop {
     const availableNative = await this.deps.home.availableNative();
     const balances = await this.deps.treasury.balances();
     // Never throws: a reserve that cannot be read blocks planning, the claim step and a withdrawal not yet submitted
-    // under its key only (R9); submitted withdrawals, transfers and deposits go on.
+    // under its key only; submitted withdrawals, transfers and deposits go on.
     const hold = await this.refunds.read(balances, now);
     const demandWei = await this.demandWei();
     await this.observe(availableNative, balances, hold, demandWei, now);
@@ -181,8 +181,8 @@ export class RefillLoop implements Loop {
   }
 
   /**
-   * The HomeGateway's demand (D-B): `waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation, read
-   * as published (S7), never recomputed. Only while the pair's dispute lane is enabled: the observation outlives a lane
+   * The HomeGateway's demand: `waitingFunds.demandWei` of the dispute lane's `dispute:<pair>` observation, read
+   * as published, never recomputed. Only while the pair's dispute lane is enabled: the observation outlives a lane
    * that was switched off. 0 when absent or malformed.
    */
   private async demandWei(): Promise<bigint> {
@@ -266,7 +266,7 @@ export class RefillLoop implements Loop {
     return this.ports.notifier.notify({ ...notification, pairId: this.deps.pair.id });
   }
 
-  // --- suspension (loop-owned, see decisions.md) ---
+  // --- suspension (loop-owned) ---
 
   private fingerprint(): string {
     const { lifi, refill } = this.ports.config;
@@ -343,7 +343,7 @@ export class RefillLoop implements Loop {
   }
 
   /**
-   * A policy suspension clears on its own once a later evaluation of the open transfer passes the policy (S-8): a
+   * A policy suspension clears on its own once a later evaluation of the open transfer passes the policy: a
    * daily limit whose window rolled, a budget or fee rejection after the market moved, prices back. Only an
    * outcome that shows an approved quote counts; a restart alone never clears anything.
    */
@@ -406,7 +406,7 @@ export class RefillLoop implements Loop {
           summary: `refill ${pair.id}: ${plan.capacity.cases} cases available, not below the trigger`,
         };
       case "sweep-blocked":
-        // Fails nothing (R9): the next tick reads again. A read error still fails the tick, for the backoff.
+        // Fails nothing: the next tick reads again. A read error still fails the tick, for the backoff.
         return {
           status: hold.kind === "blocked" && hold.code === "error" ? "failed" : "deferred",
           summary: `refill ${pair.id}: below the trigger, no sweep this tick: ${plan.reason}`,
@@ -612,7 +612,7 @@ export class RefillLoop implements Loop {
 
   /**
    * Claims no more than the sweep base (the arbitration balance, or the reserve's juror fees at its block when lower)
-   * less the refunds held back this tick (R9). While the refund reserve cannot be read the step waits, changing
+   * less the refunds held back this tick. While the refund reserve cannot be read the step waits, changing
    * nothing; the claim already made by this operation stays (the withdrawal step checks it again before submitting).
    */
   private async claim(
@@ -653,7 +653,7 @@ export class RefillLoop implements Loop {
     return { kind: "continue" };
   }
 
-  /** The sweep base less the refunds held back this tick, never below 0 (R9). */
+  /** The sweep base less the refunds held back this tick, never below 0. */
   private claimableOf(item: SweepItem, balances: ForeignGatewayBalance[], refunds: AssetRefunds): bigint {
     const balance = balances.find((b) => b.asset.address.toLowerCase() === item.asset.address.toLowerCase());
     const base = sweepBase(balance?.arbitration ?? 0n, refunds.jurorFees);
@@ -662,7 +662,7 @@ export class RefillLoop implements Loop {
 
   /**
    * Before a withdrawal is first submitted under its key (a retry after `aborted:`, a resume after a crash, or right
-   * after the claim), it is checked as its claim was, against this tick's hold-back (R9, D-E):
+   * after the claim), it is checked as its claim was, against this tick's hold-back:
    * - `go` when a record exists under the key (it may be signed or in flight: its outcome is resolved as before, never
    *   second-guessed), or when the amount fits what the hold-back leaves less the open claims of other operations;
    * - `wait` when the reserve could not be read this tick, or gave no reading for the asset: nothing is signed, the
@@ -743,7 +743,7 @@ export class RefillLoop implements Loop {
         return { kind: "wait", summary: `withdrawal of ${item.asset.symbol} pending` };
       case "failed": {
         if (isAborted(outcome.error)) {
-          // Shutdown or an expired wait budget before signing (decisions [L61]): not a contract rejection. The claim
+          // Shutdown or an expired wait budget before signing: not a contract rejection. The claim
           // stays, and the next tick retries under a new attempt key; no skip, no notification, no suspension.
           state.attempt += 1;
           await this.save(op, "withdraw", state);
@@ -833,7 +833,7 @@ export class RefillLoop implements Loop {
   }
 
   /**
-   * A `Transfers` deferral, decided by its reason code (decisions [L20]); nothing was started, the operation stays at
+   * A `Transfers` deferral, decided by its reason code; nothing was started, the operation stays at
    * `transfer` and the withdrawn funds stay in the EOA under `arbitration:<pair>`.
    */
   private async deferred(op: Operation, item: SweepItem, state: RefillState, reason: string): Promise<StepResult> {
@@ -954,7 +954,7 @@ export class RefillLoop implements Loop {
     const outcome = await this.ports.executor.submit(tx, { idempotencyKey: depositKey, operationId: op.id });
     switch (outcome.status) {
       case "confirmed": {
-        // Marker first, then the spend row (decisions: spend rows idempotent per (operation, step) or after the
+        // Marker first, then the spend row (a spend row is not idempotent per (operation, step), so it goes after the
         // marker): the `deposit:recorded` marker persists `deposited` and the next item, so a crash between the two
         // writes loses at most the spend row (a resume warns), never deposits or counts the amount twice.
         state.txHashes.push(outcome.hash);

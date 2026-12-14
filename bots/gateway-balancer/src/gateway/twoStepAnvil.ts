@@ -10,7 +10,7 @@
  * - Each oracle has a ReporterMock on each leg, whose dispatcher is that leg's gateway, writing into an AdapterMock
  *   on its own leg: what a bridge would carry.
  * - By default the relayer EOA is each gateway's `yaru`: `deliverHome` and `deliverForeign` call `onMessage` with the
- *   message a Yaho dispatched, exactly as Yaru passes it on (D-C: Yaru is not the bot's job, so its Hashi check is left
+ *   message a Yaho dispatched, exactly as Yaru passes it on (Yaru is not the bot's job, so its Hashi check is left
  *   out). With `yaru: "mock"` (one Anvil only, as in 03) each gateway's `yaru` is a YaruMock over one Hashi, and the
  *   relayer EOA delivers through `YaruMock.executeMessages`, which checks the message against the adapters.
  */

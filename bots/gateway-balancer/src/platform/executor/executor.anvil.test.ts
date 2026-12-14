@@ -612,7 +612,7 @@ describe("PlatformExecutor on a chain removed from the topology", () => {
     expect((await h.executor.recover()).unknown).toEqual([signed.key, broadcast.key]);
   });
 
-  it("never re-inspects or rebroadcasts an unknown record once its chain is configured again (L29)", async () => {
+  it("never re-inspects or rebroadcasts an unknown record once its chain is configured again", async () => {
     const eoa = privateKeyToAccount(generatePrivateKey());
     await anvil.rpc("anvil_setBalance", [eoa.address, "0xde0b6b3a7640000"]);
     const journal = new FakeJournal();
@@ -753,7 +753,7 @@ describe("PlatformExecutor on a chain removed from the topology", () => {
     }
     // Final records are not settled again.
     expect(await h.executor.recover()).toEqual({ resolved: 0, rebroadcast: 0, unknown: [] });
-    // A non-final record still needs its chain (L22): resolve() answers unknown and persists nothing.
+    // A non-final record still needs its chain: resolve() answers unknown and persists nothing.
     const signed = await seed(h.journal, "signed", 3);
     expect(await h.executor.resolve(signed.key)).toMatchObject({
       status: "unknown",
@@ -763,7 +763,7 @@ describe("PlatformExecutor on a chain removed from the topology", () => {
     expect(h.notifier.sent).toEqual([]);
   });
 
-  it("fails a new submit on an unconfigured chain with its own error; resolve() answers it (L65)", async () => {
+  it("fails a new submit on an unconfigured chain with its own error; resolve() answers it", async () => {
     const h = harness();
     const k = key();
     const request: TxRequest = { chainId: REMOVED, to: RECIPIENT, value: 1n };
@@ -782,7 +782,7 @@ describe("PlatformExecutor on a chain removed from the topology", () => {
 });
 
 describe("PlatformExecutor and closed operations", () => {
-  it("never rebroadcasts a record whose operation is no longer open (L29)", async () => {
+  it("never rebroadcasts a record whose operation is no longer open", async () => {
     const eoa = privateKeyToAccount(generatePrivateKey());
     await anvil.rpc("anvil_setBalance", [eoa.address, "0xde0b6b3a7640000"]);
     const h = harness({ account: eoa, options: { waitMs: 300 } });
@@ -1190,7 +1190,7 @@ describe("PlatformExecutor on a record interrupted before signing", () => {
 });
 const EMPTY_REVERTER: Address = "0x00000000000000000000000000000000000000ed";
 
-describe("PlatformExecutor bounded submit (L53, L57)", () => {
+describe("PlatformExecutor bounded submit", () => {
   it("fails a submit whose pre-signing RPC outlasts waitMs with the aborted: form; nothing is signed", async () => {
     const node = scripted(3_000);
     node.stall = (method) => method === "eth_estimateGas";
@@ -1294,7 +1294,7 @@ describe("PlatformExecutor bounded submit (L53, L57)", () => {
   });
 });
 
-describe("PlatformExecutor revert replay (L57, L62, L63)", () => {
+describe("PlatformExecutor revert replay", () => {
   const reverting = (): TxRequest => ({ chainId: CHAIN_ID, to: REVERTER, value: 0n, data: "0x12", gas: 60_000n });
 
   beforeAll(async () => {
@@ -1412,7 +1412,7 @@ async function fundedEoa(): Promise<PrivateKeyAccount> {
   return eoa;
 }
 
-describe("PlatformExecutor transient failures before signing (L65)", () => {
+describe("PlatformExecutor transient failures before signing", () => {
   const http500 = (body: string) => () =>
     new HttpRequestError({ url: anvil.url, status: 500, body: { method: "eth_estimateGas" }, details: body });
   const refused = () => new Error(`connect ECONNREFUSED ${anvil.url}`);
@@ -1454,7 +1454,7 @@ describe("PlatformExecutor transient failures before signing (L65)", () => {
   });
 });
 
-describe("PlatformExecutor first broadcast after signing (L65, L70)", () => {
+describe("PlatformExecutor first broadcast after signing", () => {
   it("bounds a stalled first eth_sendRawTransaction by the remaining waitMs; record stays signed", async () => {
     const eoa = await fundedEoa();
     const node = scripted(3_000);
@@ -1488,7 +1488,7 @@ describe("PlatformExecutor first broadcast after signing (L65, L70)", () => {
   });
 });
 
-describe("PlatformExecutor ownership fence before a rebroadcast (L70)", () => {
+describe("PlatformExecutor ownership fence before a rebroadcast", () => {
   async function unknownToNode(journal: SqliteJournal, eoa: PrivateKeyAccount): Promise<{ key: string; hash: Hex }> {
     const raw = await eoa.signTransaction({
       chainId: CHAIN_ID,
@@ -1541,7 +1541,7 @@ describe("PlatformExecutor ownership fence before a rebroadcast (L70)", () => {
   }
 });
 
-describe("PlatformExecutor replay bound per call (L66)", () => {
+describe("PlatformExecutor replay bound per call", () => {
   const reverting = (): TxRequest => ({ chainId: CHAIN_ID, to: REVERTER, value: 0n, data: "0x12", gas: 60_000n });
   const attemptsOf = async (journal: FakeJournal, k: string) =>
     ((await journal.observations(`replay:${k}`)).find((o) => o.key === `replay:${k}`)?.value as { attempts: number })

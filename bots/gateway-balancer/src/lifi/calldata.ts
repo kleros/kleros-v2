@@ -11,7 +11,7 @@ import {
 import type { Address, ChainId, Hex } from "../domain";
 
 /**
- * Decodes the LI.FI Diamond calldata the bot is about to sign (decisions [L1], [L16]). The selectors are the ones
+ * Decodes the LI.FI Diamond calldata the bot is about to sign. The selectors are the ones
  * found in the recorded quotes under `fixtures/` (see `README.md`); any other selector, and any payload that does
  * not decode against its entry point, is a rejection. Violations start with `calldata:` and name the field.
  *
@@ -37,7 +37,7 @@ export const LIFI_CALLDATA_ABI = parseAbi([
 ]);
 
 /**
- * The entry points a `SwapData.callData` may call (decisions [L34]), from the recorded quotes: LI.FI's fee forwarder
+ * The entry points a `SwapData.callData` may call, from the recorded quotes: LI.FI's fee forwarder
  * (`callTo` the fee collector of Base and Arc) and the OKX DEX router's `dagSwapTo` (Base). Any other selector, a
  * payload that does not decode or that carries bytes beyond its ABI encoding (an appended commission) is rejected.
  */
@@ -63,7 +63,7 @@ const OKX_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 type Family = "bridge" | "swap";
 
 /**
- * The LI.FI tool key each bridge facet belongs to (decisions [L44]): a LayerSwap entry point is accepted only on a
+ * The LI.FI tool key each bridge facet belongs to: a LayerSwap entry point is accepted only on a
  * quote whose `tool` is `layerswap`, a GasZip one only with `gasZipBridge` (the keys of the recorded quotes).
  */
 const FACET_TOOLS: Readonly<Record<string, string>> = {
@@ -124,7 +124,7 @@ export interface CalldataExpectation {
   diamond: Address;
   /** `feeRecipients` of the source chain: who LI.FI's fee forwarder may pay, besides the signer and the Diamond. */
   feeRecipients: readonly Address[];
-  /** `lifi.maxFeeBps`: the most a fee forward may pay, as a share of its item's input (decisions [L41]). */
+  /** `lifi.maxFeeBps`: the most a fee forward may pay, as a share of its item's input. */
   maxFeeBps: number;
 }
 
@@ -223,7 +223,7 @@ function checkSwaps(
 }
 
 /**
- * One `SwapData` item's own `callData` (decisions [L34]): the entry point must be one the recorded quotes use, decode
+ * One `SwapData` item's own `callData`: the entry point must be one the recorded quotes use, decode
  * exactly (no trailing bytes), and agree with the item and the quote. A fee forward pays only the configured fee
  * recipients (or the signer or the Diamond) and exactly the fee the quote reports for that step; a DEX swap pays its
  * output to the Diamond or the signer, spends exactly the item's input and keeps at least the step's minimum output.
@@ -269,7 +269,7 @@ function checkSwapCall(
         );
       }
     });
-    // The forwarded total must be exactly the quote's own fee step (decisions [L41]); unknown is a rejection.
+    // The forwarded total must be exactly the quote's own fee step; unknown is a rejection.
     const quoted = step?.toAmount != null ? step.fromAmount - step.toAmount : null;
     if (quoted === null) {
       violations.push(`calldata: ${at} forwards ${total} in fees, the quote reports no fee step to compare`);

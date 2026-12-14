@@ -7,7 +7,7 @@ import type { Journal } from "./journal";
 import type { Logger } from "./logger";
 import type { Notifier } from "./notifier";
 
-/** What the platform lane provides to every loop. */
+/** What the platform provides to every loop. */
 export interface CorePorts {
   config: AppConfig;
   logger: Logger;

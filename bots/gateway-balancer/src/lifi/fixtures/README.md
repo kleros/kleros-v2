@@ -18,12 +18,12 @@ address `0x1000000000000000000000000000000000000001` as sender and recipient. Te
 | `status-failed.derived.json` | **Derived, not recorded**: `status-done-eth.json` with `status: FAILED` and no `receiving` (no public failed transfer was available to record) | `FAILED` |
 | `tools.json` | `GET /tools`, **trimmed** to each tool's `key` and `name` (the full answer is 600 KB) | 200 |
 
-Arc mainnet (5042) does have a route (gasZip) at recording time; the Arc testnet request reproduces the
-specification's section 11 answer. The topology in `config/example.json` still carries the testnet id 5042002.
+Arc mainnet (5042) does have a route (gasZip) at recording time; the Arc testnet request reproduces LI.FI's
+no-route answer (404, code 1002). The topology in `config/example.json` still carries the testnet id 5042002.
 
 ## Derived fixtures (launch-gate item)
 
-LI.FI's public API offered no failed, partial or refunded transfer to record (decisions [L2]). Every fixture whose
+LI.FI's public API offered no failed, partial or refunded transfer to record. Every fixture whose
 name ends in `.derived.json` was written by hand from a recorded one and is **not** a LI.FI answer:
 
 | File | Derived from | Why |
@@ -33,8 +33,8 @@ name ends in `.derived.json` was written by hand from a recorded one and is **no
 `DONE` with substatus `PARTIAL` or `REFUNDED` has no fixture at all: `client.ts` maps `REFUNDED` to `failed` and a
 `PARTIAL` delivery to `done` with the delivered (intermediate) asset, which `transfers.test.ts` exercises through the
 fake route provider only. Recording real
-`FAILED`, `PARTIAL` and `REFUNDED` answers (and replacing the derived file) is a launch-gate item of specification
-test 15, operator work after the run.
+`FAILED`, `PARTIAL` and `REFUNDED` answers (and replacing the derived file) is a launch-gate item,
+operator work.
 
 ## Calldata
 

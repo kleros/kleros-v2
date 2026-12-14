@@ -208,7 +208,7 @@ describe("NativeTransferReporterFunding", () => {
     expect(feeTokenDispatch("0x64647846a51400")).toBe("absent");
   });
 
-  it("follow-up 007: native fees only when the read reverts and the code has no feeToken() selector", async () => {
+  it("native fees only when the read reverts and the code has no feeToken() selector", async () => {
     // Revert plus absent selector: native, the preflight passes.
     const reverting = setup();
     reverting.chain.setCode(reverting.route.reporter, `0x6080604052${METADATA}`);
@@ -220,7 +220,7 @@ describe("NativeTransferReporterFunding", () => {
       "HTTP request failed.",
       "The request took too long to respond.",
       "FakeChainClient(8453): no read scripted for feeToken",
-      // The word without the platform's marker is not a revert (decisions [L42]).
+      // The word without the platform's marker is not a revert.
       'The contract function "feeToken" reverted.',
       "execution reverted",
     ]) {
@@ -252,7 +252,7 @@ describe("NativeTransferReporterFunding", () => {
     expect(refused.reasons[0]).toMatch(/pays its fees in the ERC20 feeToken 0x0+fe/);
   });
 
-  it("follow-up 007: an estimateGas transport failure defers; only a revert refuses the transfer", async () => {
+  it("an estimateGas transport failure defers; only a revert refuses the transfer", async () => {
     const { funding, route, chain } = setup();
     chain.setCode(route.reporter);
     revertFeeToken(chain);
@@ -284,7 +284,7 @@ describe("NativeTransferReporterFunding", () => {
     }
   });
 
-  it("follow-up 008: tells a revert from a transport error by the revertData= suffix marker only", () => {
+  it("tells a revert from a transport error by the revertData= suffix marker only", () => {
     expect(isRevert(new Error(FEE_TOKEN_REVERT))).toBe(true);
     expect(isRevert(new Error("call failed revertData=0x1234"))).toBe(true);
     expect(isRevert(new Error("Execution reverted. revertData=0x"))).toBe(true);

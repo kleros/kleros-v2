@@ -18,7 +18,7 @@ import {
 } from "./testSupport";
 
 /**
- * The production pair, `createRouteProvider` + `createTransfers`, over the recorded quotes (decisions [L55]): the
+ * The production pair, `createRouteProvider` + `createTransfers`, over the recorded quotes: the
  * operator revoking a target, spender, tool or limit after a quote blocks its approval and its send.
  */
 
@@ -76,7 +76,7 @@ const approvals = (ports: FakePorts) => ports.executor.submissions.filter((s) =>
 const sends = (ports: FakePorts) =>
   ports.executor.submissions.filter((s) => s.request.to.toLowerCase() === FAKE_LIFI_DIAMOND.toLowerCase());
 
-describe("production pair: createRouteProvider + createTransfers (decisions [L55])", () => {
+describe("production pair: createRouteProvider + createTransfers", () => {
   const approving = approvingLifiConfig();
   const revocations: [string, Partial<LifiConfig>][] = [
     ["target", { allowedTargets: approving.allowedTargets.filter((t) => t.chainId !== 8453) }],
@@ -117,7 +117,7 @@ describe("production pair: createRouteProvider + createTransfers (decisions [L55
   });
 });
 
-describe("LifiTransfers refuses a route provider without recheck (decisions [L59])", () => {
+describe("LifiTransfers refuses a route provider without recheck", () => {
   it("throws at construction, through createTransfers too", () => {
     const ports = makeFakePorts(mainnetConfig());
     const priceOracle = new FakePriceOracle();

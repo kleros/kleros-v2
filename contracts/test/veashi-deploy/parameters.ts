@@ -7,8 +7,8 @@ import { COST_MARGIN, COST_ROUNDING_WEI, MAINNET_DEFAULTS, USDC_PER_ETH } from "
 import { REPO_ROOT } from "./fixture";
 
 /**
- * The mainnet bridging costs and court fee against the deployed reporters' quotes recorded on 2026-10-13
- * (decisions [G3], [O6], [O8], [L10]). The rule is recomputed here with its own arithmetic, never the parameters'.
+ * The mainnet bridging costs and court fee against the deployed reporters' quotes recorded on 2026-10-13.
+ * The rule is recomputed here with its own arithmetic, never the parameters'.
  */
 
 const LIVE_QUOTES = path.join(
@@ -34,7 +34,7 @@ function costPerMessage(quote: number): bigint {
 const KEYS = { [Bridges.CCIP]: "ccip", [Bridges.LZ]: "lz", [Bridges.AXELAR]: "axelar" } as const;
 
 describe("Veashi mainnet parameters against the recorded live quotes", () => {
-  it("keeps the margin at 3/2 and the rounding at 0.00001 ETH ([G3])", () => {
+  it("keeps the margin at 3/2 and the rounding at 0.00001 ETH", () => {
     expect(COST_MARGIN).to.deep.equal({ numerator: 3n, denominator: 2n });
     expect(COST_ROUNDING_WEI).to.equal(ethers.parseEther("0.00001"));
   });
@@ -49,7 +49,7 @@ describe("Veashi mainnet parameters against the recorded live quotes", () => {
     }
   });
 
-  it("pins the bridging costs of the decisions: CCIP 0.00017, LayerZero 0.00034, Axelar 0.00006 ETH", () => {
+  it("pins the bridging costs: CCIP 0.00017, LayerZero 0.00034, Axelar 0.00006 ETH", () => {
     expect(MAINNET_DEFAULTS.oracles.map((o) => [o.id, KEYS[o.bridge], o.bridgingCost])).to.deep.equal([
       [0, "ccip", ethers.parseEther("0.00017")],
       [1, "lz", ethers.parseEther("0.00034")],

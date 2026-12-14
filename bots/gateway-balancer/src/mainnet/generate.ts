@@ -1,8 +1,8 @@
 /**
- * Generates the bot's mainnet configuration (decisions [O14]): gateway addresses from the operator's deploy output
+ * Generates the bot's mainnet configuration: gateway addresses from the operator's deploy output
  * (`contracts/deployments/{base,arbitrum}`) or explicit flags, every reporter address from the `@kleros/veashi-sdk`
  * getters, the operator values from `./parameters`, and the dispute lane enabled from the HomeGateway's deployment
- * block (SPEC R13: the deploy output's `receipt.blockNumber`). The result is validated with the bot's full loader and
+ * block (the deploy output's `receipt.blockNumber`). The result is validated with the bot's full loader and
  * schema plus the mainnet checks below before anything is written. Reads no chain and no secret.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -205,7 +205,7 @@ export function buildMainnetConfig(gateways: GatewayAddresses): Record<string, u
     feeds: CHAINLINK_FEEDS[chain.id],
   });
 
-  // The dispute lane (SPEC R12) is the refill's refund index too: off, a two-step pair sweeps nothing once its first
+  // The dispute lane is the refill's refund index too: off, a two-step pair sweeps nothing once its first
   // dispute exists. On a one-step (0.8.0) pair it only raises its unsupported-version critical.
   const dispute =
     gateways.homeStartBlock === undefined
@@ -334,11 +334,11 @@ function checkRates(config: AppConfig, problems: string[]): void {
   }
 }
 
-/** The largest `targetMessages` of a Base (dispute-leg) route, funded from Base without LI.FI (decisions [O12]). */
+/** The largest `targetMessages` of a Base (dispute-leg) route, funded from Base without LI.FI. */
 export const BASE_ROUTE_MAX_TARGET_MESSAGES = 10;
 
 /**
- * Sizes that make the test's transfers worth doing (decisions [O6], [O12]): the HomeGateway's low water and refill
+ * Sizes that make the test's transfers worth doing: the HomeGateway's low water and refill
  * gap at least the ETH economic minimum (a refill under it would be deferred), every Arbitrum reporter route's minimum
  * top-up (a LI.FI transfer from Base) at least the ETH economic minimum, and every Base route at most
  * `BASE_ROUTE_MAX_TARGET_MESSAGES` messages (pre-audit reporters: their balance is exposed).

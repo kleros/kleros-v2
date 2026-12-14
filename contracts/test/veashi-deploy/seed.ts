@@ -27,7 +27,7 @@ import {
 } from "./fixture";
 
 /**
- * The juror-fee seeding script (decisions [O5], [O13], [O14], [L4], [L12]) on the in-process hardhat network, against
+ * The juror-fee seeding script on the in-process hardhat network, against
  * the Veashi contracts the deploy scripts install over the stand-in. Nothing here reaches a live chain.
  */
 
@@ -100,7 +100,7 @@ async function expectNothingRelayed(standIn: StandIn, fromBlock: number, reporte
   expect(after).to.deep.equal(reporterBalances);
 }
 
-/** [L4]: TestERC20's runtime code at the Base USDC address, and `amount` in the signer's `_balances` slot (slot 0). */
+/** TestERC20's runtime code at the Base USDC address, and `amount` in the signer's `_balances` slot (slot 0). */
 async function installUsdc(amount: bigint): Promise<void> {
   const [signer] = await ethers.getSigners();
   await installTokenCode(SEED_USDC.address); // already there from installStandIn; kept so the helper stands alone
@@ -183,7 +183,7 @@ describe("Veashi juror-fee seeding script", function () {
     const after = await sendState();
     expect(after.usdc.jurorFees - before.usdc.jurorFees).to.equal(amount - charge); // 8.575 USDC, above 5
     expect(after.usdc.bridgingFees - before.usdc.bridgingFees).to.equal(charge);
-    expect(after.native).to.deep.equal(before.native); // [O14]: the native bridging pool is unchanged
+    expect(after.native).to.deep.equal(before.native); // the native bridging pool is unchanged
     expect(result).to.include({ asset: "USDC", amount, feeToken: SEED_USDC.address, jurorCredit: amount - charge });
 
     const usdc = await ethers.getContractAt("TestERC20", SEED_USDC.address);
@@ -287,7 +287,7 @@ describe("Veashi juror-fee seeding script", function () {
     expect(await sendState()).to.deep.equal(before);
   });
 
-  it("refuses exactly arbitrationCost(extraData) and one wei less before any send ([L12])", async () => {
+  it("refuses exactly arbitrationCost(extraData) and one wei less before any send", async () => {
     const cost = await (await foreignGateway())["arbitrationCost(bytes)"](SEED_EXTRA_DATA);
     expect(cost).to.equal(ethers.parseEther("0.00057039"));
     const before = await sendState();

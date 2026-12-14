@@ -326,7 +326,7 @@ describe("LI.FI calldata decoding", () => {
     });
   });
 
-  describe("every SwapData item's own callData (decisions [L34])", () => {
+  describe("every SwapData item's own callData", () => {
     it("derives the swap-call selectors from the recorded quotes", () => {
       expect(Object.entries(ALLOWED_SWAP_SELECTORS).sort()).toEqual([
         ["0x0c307f76", "dagSwapTo"],
@@ -405,7 +405,7 @@ describe("LI.FI calldata decoding", () => {
     });
   });
 
-  describe("fee recipients and the fee bound (decisions [L41])", () => {
+  describe("fee recipients and the fee bound", () => {
     it("lets the fee forwarder pay LI.FI's wallet only when this configuration names it", async () => {
       for (const name of Object.keys(RECORDED)) {
         expect(await evaluate(name)).toEqual([]);
@@ -433,7 +433,7 @@ describe("LI.FI calldata decoding", () => {
     });
   });
 
-  describe("the bridge facet belongs to the quote's tool (decisions [L44])", () => {
+  describe("the bridge facet belongs to the quote's tool", () => {
     it("rejects a LayerSwap call on a quote whose tool is another allowlisted bridge, and the reverse", async () => {
       const layerSwap = await evaluate("baseEth", undefined, { body: (b) => (b.tool = "gasZipBridge") });
       expect(layerSwap).toContain(

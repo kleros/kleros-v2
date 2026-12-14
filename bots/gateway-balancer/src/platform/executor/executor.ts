@@ -41,7 +41,7 @@ export interface ExecutorOptions {
    * pending and is replayed again on later inspections; after this many inconclusive replays (counted once per
    * `submit`/`resolve`/`recover` call and persisted in the journal), or once the record is `replayMaxAgeMs` old
    * (from its `createdAt`) with at least `replayMinAttempts` of them, it is made final `reverted` with a
-   * `replay unavailable` note (decisions [L66]).
+   * `replay unavailable` note.
    */
   replayMaxAttempts: number;
   replayMaxAgeMs: number;
@@ -67,8 +67,8 @@ const NONCE_HOLDING: TxStatus[] = ["signed", "broadcast", "unknown"];
 /** Records whose nonce is held or already used on chain: never signed again. */
 const NONCE_TAKEN: TxStatus[] = [...NONCE_HOLDING, "confirmed", "reverted", "replaced"];
 /**
- * Records the executor still settles from the chain. `unknown` holds its nonce but is terminal for the executor
- * (decisions [L29]): it is never re-inspected or rebroadcast, also after its chain is configured again.
+ * Records the executor still settles from the chain. `unknown` holds its nonce but is terminal for the executor:
+ * it is never re-inspected or rebroadcast, also after its chain is configured again.
  */
 const SETTLEABLE: TxStatus[] = ["prepared", "signed", "broadcast"];
 const FINAL_OUTCOMES: Array<SubmitOutcome["status"]> = ["confirmed", "reverted", "replaced", "failed"];
@@ -80,7 +80,7 @@ type Inspection =
 /**
  * The fixed prefixes of the executor's refusals before signing, defined in the port (`ports/executor.ts`) for the
  * loops: `ABORTED` for shutdown, an expired wait budget, a crash before signing or an RPC failure that is not a
- * revert (decisions [L57], [L65]), `GAS_RESERVE`, `GAS_CAP`. The other failures before signing keep a plain form (see
+ * revert, `GAS_RESERVE`, `GAS_CAP`. The other failures before signing keep a plain form (see
  * the port's `SubmitOutcome` "failed").
  */
 export { ABORTED, GAS_CAP, GAS_RESERVE };
@@ -97,15 +97,14 @@ class AbortedBeforeSigning extends Error {}
 
 /**
  * The replay of an on-chain revert at its block: `revert` with the bytes, `none` when it is conclusive without bytes
- * (an empty-data revert, or the replay did not revert), `inconclusive` when the replay itself failed (decisions
- * [L63]).
+ * (an empty-data revert, or the replay did not revert), `inconclusive` when the replay itself failed.
  */
 type Replay =
   | { kind: "revert"; reason: string }
   | { kind: "none"; reason: string }
   | { kind: "inconclusive"; error: string };
 
-/** The persisted replay bound of one record (a journal observation keyed by its idempotency key, [L62]). */
+/** The persisted replay bound of one record (a journal observation keyed by its idempotency key). */
 interface ReplayAttempts {
   attempts: number;
   firstAt: string;
@@ -126,7 +125,7 @@ function isAbort(error: unknown): boolean {
 
 /**
  * `failed.error` of a submit that did not sign: `aborted: ... revertData=none` for shutdown, budget expiry or any
- * other RPC failure that is not a contract revert (HTTP error, refused connection, timeout; decisions [L65]).
+ * other RPC failure that is not a contract revert (HTTP error, refused connection, timeout).
  */
 function unsignedFailureText(error: unknown): string {
   const transient = isAbort(error) || (error instanceof RpcFailure && !error.revert);
@@ -171,8 +170,7 @@ export class PlatformExecutor implements TxExecutor {
     if (!record) return undefined;
     if (record.status === "unknown") return unknownOutcome(record);
     const chain = this.deps.chains.get(record.chainId);
-    // A final record keeps its journal outcome once its chain is removed; only a non-final one needs the chain
-    // (decisions [L22]).
+    // A final record keeps its journal outcome once its chain is removed; only a non-final one needs the chain.
     if (!chain) return (await this.finalOutcome(record, null)) ?? this.unknownChain(record);
     const rpc = this.bounded(chain, this.deps.options.waitMs);
     return (await this.inspect(record, chain, rpc, chain.confirmations, "runtime", new Set())).outcome;
@@ -181,7 +179,7 @@ export class PlatformExecutor implements TxExecutor {
   async recover(): Promise<RecoveryReport> {
     const report: RecoveryReport = { resolved: 0, rebroadcast: 0, unknown: [] };
     const mine = (r: TransactionRecord) => r.from.toLowerCase() === this.signer.toLowerCase();
-    // Already `unknown`: reported, never re-inspected or rebroadcast ([L29]).
+    // Already `unknown`: reported, never re-inspected or rebroadcast.
     for (const record of (await this.deps.journal.listTransactions({ status: "unknown" })).filter(mine)) {
       report.unknown.push(record.idempotencyKey);
     }
@@ -218,7 +216,7 @@ export class PlatformExecutor implements TxExecutor {
   }
 
   /**
-   * A non-final record on a chain no longer in the topology cannot be resolved (decisions [L22]): a signed one is
+   * A non-final record on a chain no longer in the topology cannot be resolved: a signed one is
    * persisted `unknown`, so reconciliation sends its operation to `attention`; an unsigned one is `failed`. True
    * when the record is now final.
    */
@@ -422,7 +420,7 @@ export class PlatformExecutor implements TxExecutor {
   /**
    * Under the chain lock, before a nonce is assigned: what the operator reserve keeps after this request's value
    * (already debited from its holding by the loop) must cover this transaction's gas at its fee cap, plus its L1 data
-   * fee on an OP-stack chain (an unreadable one fails the submit `aborted:`, decisions [L65]).
+   * fee on an OP-stack chain (an unreadable one fails the submit `aborted:`).
    */
   private async checkGasReserve(
     request: TxRequest,
@@ -532,7 +530,7 @@ export class PlatformExecutor implements TxExecutor {
     const { journal } = this.deps;
     if (record.status === "prepared" || record.hash === null || record.signedRaw === null || record.nonce === null) {
       // Interrupted before signing (a crash inside submit): nothing can be on chain, so the loops see it as an
-      // abort, never as a contract rejection ([L65]).
+      // abort, never as a contract rejection.
       const error = `${ABORTED} interrupted before signing ${revertSuffix(null)}`;
       await journal.updateTransaction(record.idempotencyKey, { status: "failed", error });
       return { kind: "final", outcome: { status: "failed", error } };
@@ -780,7 +778,7 @@ export class PlatformExecutor implements TxExecutor {
   /**
    * Counts one inconclusive replay in the journal (so a restart does not reset the bound), at most once per
    * `submit`/`resolve`/`recover` call (`replayCounted`), and returns the count once the bound is reached (attempts,
-   * or the record's age since `createdAt` on the platform clock with at least `replayMinAttempts`; decisions [L66]);
+   * or the record's age since `createdAt` on the platform clock with at least `replayMinAttempts`);
    * `null` while the record should stay pending.
    */
   private async replayExhausted(

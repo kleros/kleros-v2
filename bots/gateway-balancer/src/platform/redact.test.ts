@@ -8,7 +8,7 @@ const WEBHOOK = "https://hooks.slack.com/services/T0/B0/WebhookSecret0004";
 const API_KEY = "CG-ApiKeyMixedCase0005";
 const HEX_TOKEN = "0xABCDEF0123456789abcdef0123456789";
 
-describe("Redactor (L45)", () => {
+describe("Redactor", () => {
   const redact = new Redactor([KEY, RPC, WEBHOOK, API_KEY, HEX_TOKEN]).text;
 
   it("removes every secret whatever its case", () => {

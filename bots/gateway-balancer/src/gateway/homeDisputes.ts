@@ -14,7 +14,7 @@ type ReceivedDisputeView = {
   messageHash: Hex;
 };
 
-/** The HomeGateway reads, logs and calls of the dispute lane (SPEC S6), over the compiled HomeGateway ABI. */
+/** The HomeGateway reads, logs and calls of the dispute lane, over the compiled HomeGateway ABI. */
 export class HomeDisputeGatewayAdapter implements HomeDisputeGateway {
   readonly chainId: number;
 
@@ -96,7 +96,7 @@ export class HomeDisputeGatewayAdapter implements HomeDisputeGateway {
 
   /**
    * Reads `getReceivedDispute(hash)` and the HomeGateway's own `foreignChainID()` and `foreignGateway()` (what
-   * `createReceivedDispute` hashes with, never the configuration) and runs the R1 checks on the exact calldata.
+   * `createReceivedDispute` hashes with, never the configuration) and runs the message checks on the exact calldata.
    */
   async createTx(hash: Hex, messageData: Hex): Promise<MessageCheck> {
     assertDisputeHash(hash);

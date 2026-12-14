@@ -151,7 +151,7 @@ describe("configuration loading", () => {
     ).toContain("the configuration path");
   });
 
-  it("checks every *Env key of the composed configuration against the secret variables (L33, L38)", () => {
+  it("checks every *Env key of the composed configuration against the secret variables", () => {
     const config = parseConfig(exampleJson());
     const withRates = (providers: unknown[]) => ({ ...config, rates: { ...config.rates, providers } });
     // A price provider's API key variable equal to a topology RPC variable would send the RPC URL as an API key.
@@ -187,7 +187,7 @@ describe("configuration loading", () => {
     );
   });
 
-  it("refuses, through the real loadConfig, a rates apiKeyEnv equal to a topology rpcUrlEnv (L38, L48)", () => {
+  it("refuses, through the real loadConfig, a rates apiKeyEnv equal to a topology rpcUrlEnv", () => {
     const path = writeConfig((c) => {
       (c as { rates: unknown }).rates = { providers: [{ id: "coingecko", apiKeyEnv: "BASE_RPC_URL" }] };
     });
@@ -274,7 +274,7 @@ describe("ports.fetch", () => {
   });
 });
 
-/** A seed stub that throws "not implemented yet" is replaced by an inert one; anything else must not throw. */
+/** A placeholder that throws "not implemented yet" is replaced by an inert one; anything else must not throw. */
 function seedOr<T>(make: () => T, stub: T): T {
   try {
     return make();
@@ -301,7 +301,7 @@ describe("status without secrets", () => {
     ).rejects.toThrow("read-only status");
     await expect(ports.executor.recover()).rejects.toThrow("read-only status");
 
-    // The frozen composition root's sequence over these ports.
+    // The composition root's sequence over these ports.
     const priceOracle = createPriceOracle(ports);
     const gateways = createGatewayAdapters(ports);
     const routeProvider = seedOr<RouteProvider>(() => createRouteProvider(ports, { priceOracle }), {

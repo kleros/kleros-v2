@@ -28,7 +28,7 @@ funds.
 
 LI.FI quotes and bridges mainnet routes. If the testnet chains you pick have no LI.FI coverage (check with `lifi-probe`
 against a testnet configuration), the testnet run exercises the contract side only: refill claims, deposits, reporter
-funding and rate updates. The transfer legs then need a small-budget mainnet run (specification test 15) before an
+funding and rate updates. The transfer legs then need a small-budget mainnet run before an
 unattended mainnet start.
 
 ## 2. Install and check
@@ -36,7 +36,7 @@ unattended mainnet start.
 From the repository root:
 
 ```sh
-bash features/_shared/web-setup.sh install          # or: yarn install
+yarn install
 yarn workspace @kleros/gateway-balancer-bot check-types
 yarn workspace @kleros/gateway-balancer-bot check-style
 PATH=$HOME/.foundry/bin:$PATH yarn workspace @kleros/gateway-balancer-bot test   # needs anvil on PATH
@@ -51,7 +51,7 @@ they are not one file on purpose, because the lane examples record mainnet obser
 mainnet feed addresses) that do not belong in a testnet topology.
 
 1. Copy `config/example.json`. Replace every zero address and placeholder chain id; `example.json` keeps the Arc
-   testnet id the specification cites until the mainnet id is verified.
+   testnet id until the mainnet id is verified.
 2. `platform`: start from `{}` (every default is spelled out in `config/platform.example.json`). Set
    `gas.minimumReserveWei` per chain (section 5) and, when the native token is not ETH, `gas.defaultMinimumReserveWei`.
    Enable Slack under `notifications.providers.slack`. Leave `health.host` on loopback unless the port is published
@@ -90,7 +90,7 @@ GATEWAY_BALANCER_CONFIG=config/config.json yarn workspace @kleros/gateway-balanc
 
 ## 4. Launch gates
 
-Specification section 13, in the order they can be closed. Every gate is operator work; none is closed by a test.
+The launch gates, in the order they can be closed. Every gate is operator work; none is closed by a test.
 
 | #   | Gate                                                                                 | How to check                                                                                                                                                                                                                             |
 | --- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,11 +106,11 @@ Specification section 13, in the order they can be closed. Every gate is operato
 | 10  | Operator gas float and minimum reserve                                               | Section 5 done on every chain; `status` shows `gas:<chainId>` with `low: false`.                                                                                                                                                         |
 | 11  | The mainnet test budget and first transfers approved                                 | Explicit written approval; the first transfers are watched live (section 7).                                                                                                                                                             |
 
-Two more items from the review record, closed by the first real run:
+Two more items, closed by the first real run:
 
-- The real delivery path (specification test 15): a bridge delivery is credited up to the quote's estimate and the
+- The real delivery path: a bridge delivery is credited up to the quote's estimate and the
   balance delta is a warning, never a gate. Watch the first deliveries against the ledger.
-- Fee recipients (decisions [L41]): the recorded quotes paid `0xC06e…264B`; that is an observation. Confirm the
+- Fee recipients: the recorded quotes paid `0xC06e…264B`; that is an observation. Confirm the
   wallet with LI.FI before adding it.
 
 ## 5. The gas float
@@ -289,7 +289,7 @@ Run each step in order and stop at the first failure. Commands run from the repo
 
 ### 10.1 Launch prerequisites
 
-- **A Hashi executor for both directions** (decisions [O13]). The bot does not execute Hashi messages and nothing
+- **A Hashi executor for both directions.** The bot does not execute Hashi messages and nothing
   arrives without an external executor: the vea `relayer-cli` Hashi executor, running for **8453→42161** (disputes,
   Base to Arbitrum) and **42161→8453** (rulings and creation failures, Arbitrum to Base). See 10.7. No executor, no
   launch.
@@ -323,7 +323,7 @@ Run each step in order and stop at the first failure. Commands run from the repo
 
 ### 10.3 Read-only pre-deploy checklist (`cast call`)
 
-Run before deploying anything (decisions [L4]). Only `eth_call`s: nothing is signed. The reporters are those of the SDK
+Run before deploying anything. Only `eth_call`s: nothing is signed. The reporters are those of the SDK
 getters (`yarn workspace @kleros/gateway-balancer-bot exec tsx src/mainnet/cli.ts --check --foreign-gateway
 0x2222222222222222222222222222222222222223 --home-gateway 0x3333333333333333333333333333333333333334` prints them
 without deploy output; the two gateway values there are dummies). SDK 0.1.0 resolves them to:
@@ -368,7 +368,7 @@ cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "peers(uint32)
 #   0x0000000000000000000000009a8b9be75f5811989a47b7b3749eac3d95bbdd80
 cast call --rpc-url $B 0xafc2b3026d2D3eD1Fbfeb045AC69C1EF3fcfb8f7 "gasLimit()(uint128)"                 # 100000
 cast call --rpc-url $A 0x40126673C226c4dc4329332E761993e0d7215cA4 "gasLimit()(uint128)"                 # 100000
-# Axelar: Axelar's name of the counterpart chain, and the fixed fee per message (decisions [O8]).
+# Axelar: Axelar's name of the counterpart chain, and the fixed fee per message.
 cast call --rpc-url $B 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1 "chainNames(uint256)(string)" 42161   # "arbitrum"
 cast call --rpc-url $B 0xB589ADAb067Fae921fAFdc1e8b724Bd798FD71B1 "fee()(uint256)"                       # 20000000000000
 cast call --rpc-url $A 0x36fed3b8eaeB87ab8Bc7dB90FA394fD7a1279CfB "chainNames(uint256)(string)" 8453    # "base"
@@ -390,7 +390,7 @@ Do not accept "any non-zero mapping": derive each expected value from its source
 - Axelar chain names: Axelar's GMP chain identifiers (docs.axelar.dev, mainnet chain names); the recorded names are
   `arbitrum` and `base`. A wrong name dispatches to nowhere; an empty one reverts `ChainIdNotSupported`, which
   reverts the whole dispute creation.
-- **Axelar `fee()`** (decisions [O8]): the fixed 2e13 wei (0.00002 ETH) the reporter pays Axelar's gas service per
+- **Axelar `fee()`**: the fixed 2e13 wei (0.00002 ETH) the reporter pays Axelar's gas service per
   message, on both legs. No `setFee` step: only the reporter's owner (not us) can raise it. It is about 2 % above the
   Base→Arbitrum execution estimate at 150k gas, so a gas spike can leave a message underpaid. The bot's ×1.5 margin
   (`costPerMessage` 0.00003, `bridgingCost` 0.00006 ETH) prices and funds the route; it does **not** raise what the
@@ -408,7 +408,7 @@ Contracts, `contracts/deploy/utils/veashi/parameters.ts` (`MAINNET_DEFAULTS`):
 - `oracles`: CCIP id 0, LayerZero id 1, Axelar id 2, registered in that order on both gateways; `bridgingCost` per
   oracle, the round trip (dispute leg on Base + ruling leg on Arbitrum) charged per dispute, in Base wei. The rule:
   **`bridgingCost` = the sum of both routes' `costPerMessage`**, and each route's `costPerMessage` = its leg's recorded
-  quote × 3/2 (`COST_MARGIN`, decisions [G3]), rounded up to a multiple of 0.00001 ETH:
+  quote × 3/2 (`COST_MARGIN`), rounded up to a multiple of 0.00001 ETH:
 
   | Oracle        | Base→Arbitrum quote → `costPerMessage` | Arbitrum→Base quote → `costPerMessage` | `bridgingCost` |
   | ------------- | -------------------------------------- | -------------------------------------- | -------------- |
@@ -452,14 +452,14 @@ Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configurat
 - `COST_PER_MESSAGE_WEI` per route (the table above) and `ORACLE_BRIDGING_COST_WEI` (CCIP 0.00017, LayerZero 0.00034,
   Axelar 0.00006 ETH), equal to the contracts' `bridgingCost`.
 - `REFERENCE_CASE_COST_ETH` "0.00000039" and `REFILL`: **case counts are in hundreds because the mocked court costs
-  about $0.001 a case and the test moves little** (decisions [O6]; lowered for the cheap test by the operator on
+  about $0.001 a case and the test moves little** (lowered for the cheap test by the operator on
   2026-10-14). `lowWaterCases` 300 (0.000117 ETH) and `targetCases` 600 (0.000234 ETH):
   the bot refills when the HomeGateway's balance is strictly below low water and aims at the target. They decide when
   and how high, not how much is moved: a refill sweeps each collected asset's whole claimable juror-fee balance at or
   above its economic minimum (`economicMinimums` ETH 0.0001, USDC 5) and defers a smaller one, so the juror fees on Base
   (the seed, 10.13) set the transfer size. 0.0001 ETH is the smallest Base ETH → Arbitrum ETH transfer live LI.FI
   quoted (GasZip, about 0.8 % lost) and the bot's policy approved, with `lifi-probe` on 2026-10-14.
-- `REPORTER_DEFAULTS` and `REPORTER_THRESHOLDS` (decisions [L3], [O12]), in messages:
+- `REPORTER_DEFAULTS` and `REPORTER_THRESHOLDS`, in messages:
 
   | Route                   | `costPerMessage` | low water | target | min top-up | Low water / target in ETH |
   | ----------------------- | ---------------- | --------- | ------ | ---------- | ------------------------- |
@@ -483,7 +483,7 @@ Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configurat
 - `COINGECKO` (key from `COINGECKO_API_KEY`) and `MIN_PRICE_SOURCES` 2 (10.11).
 - `MINIMUM_GAS_RESERVE_WEI` and `LIFI_LIMITS` (a small test budget: 0.05 ETH per transfer and 0.1 per day, 100 USDC
   per transfer and 200 per day).
-- `LIFI_ALLOWLISTS` (decisions [O7], [O13]): no longer empty. Exactly what the bot's own policy needs for the steered
+- `LIFI_ALLOWLISTS`: no longer empty. Exactly what the bot's own policy needs for the steered
   LayerSwap and GasZip quotes recorded in `src/mainnet/fixtures/lifi-quotes-2026-10-13.json`, every entry on Base and
   justified by one of them (a test checks each entry and that removing any one makes a passing steered quote fail):
   tools `feeCollection`, `layerswap`, `gasZipBridge`; targets and spenders the LI.FI Diamond
@@ -494,9 +494,9 @@ Bot, `bots/gateway-balancer/src/mainnet/parameters.ts` (the generated configurat
   **Verify the fee wallet with LI.FI and the depository with LayerSwap before launch.** With these tools the bot
   requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none` (the allowlisted tools the calldata guard decodes,
   `none` for no exchange). That combination was recorded live (read-only) on 2026-10-13 returning LayerSwap for Base
-  USDC 5 and 8.6 → Arbitrum ETH and Base ETH 0.0034 → Arbitrum ETH. `okx` was removed (decisions [L15]): with
+  USDC 5 and 8.6 → Arbitrum ETH and Base ETH 0.0034 → Arbitrum ETH. `okx` was removed: with
   `allowExchanges=okx` the Base USDC 5 class routed through an okx swap plus GasZip, a step the guard always rejects
-  (its 1-wei minReturn check, decisions [L1]), so a USDC refill would stall on a quote the bot never signs. `nordstern`
+  (its 1-wei minReturn check), so a USDC refill would stall on a quote the bot never signs. `nordstern`
   and `relaydepository` stay out: the calldata guard cannot decode them.
 
 ### 10.5 Deploy
@@ -596,7 +596,7 @@ cast call --rpc-url $BASE_RPC $F "arbitrationCost(bytes)(uint256)" $(cast call -
 ### 10.7 The Hashi executor (not the bot)
 
 Reporters only *dispatch*; a message is delivered when its adapters on the other chain store its hash, and it takes
-effect only when someone executes it on that chain's Yaru. The bot never does that (decisions [O13]). Run the vea
+effect only when someone executes it on that chain's Yaru. The bot never does that. Run the vea
 `relayer-cli` Hashi executor for both routes; it must watch:
 
 | Route                 | Carries                      | Yaho (source)                                            | Yaru (destination)                                       |
@@ -646,10 +646,10 @@ say why.
 
 ### 10.9 Risks of the pre-audit reporters
 
-The SDK 0.1.0 reporters and adapters are the build without the audit fixes (decisions [O3], accepted): their prefunded
+The SDK 0.1.0 reporters and adapters are the build without the audit fixes (accepted): their prefunded
 balance can be spent by anyone through Yaho (any caller can dispatch through them) and they have no withdraw. Every
 wei sent to a reporter is exposed until it is spent; keep balances at the small targets of 10.4: at most 0.0018 ETH on
-a Base route, about 0.002-0.003 ETH on an Arbitrum route (decisions [O12]: their top-ups must be large enough for
+a Base route, about 0.002-0.003 ETH on an Arbitrum route (their top-ups must be large enough for
 LI.FI). Moving to the audited reporters needs no new gateways: the governor can replace a reporter
 (`setOracleReporter`), add new oracles on both gateways in the same order (`addOracle`), move the default selection to
 them (`setDefaultOracles`) and then disable the old ones (`setOracleEnabled`, refused for an oracle in the default
@@ -685,13 +685,13 @@ to take a bridge out of service change the default selection on the ForeignGatew
 ### 10.11 Prices: two families
 
 The generated configuration requires both enabled families, Chainlink (ETH/USD and USDC/USD on Base and Arbitrum,
-one family) and CoinGecko, for every price (`rates.minSources` 2, decisions [L9]). One provider outage therefore stops
+one family) and CoinGecko, for every price (`rates.minSources` 2). One provider outage therefore stops
 rate updates (`price-unavailable`, then `price-unavailable-critical` after 6 h) instead of publishing a single-source
 price; the contract keeps the last rate meanwhile. The bot adds no band of its own: the ForeignGateway's
 `keeperMaxChangeBps` (5 % per step, one step per `keeperCooldown`) is the only limit on a step. `minSources` 2 is the
 operator's accepted choice until a third family exists.
 
-**Arbitrum ETH/USD and `price-unavailable` (decisions [L7]).** Its `freshnessSeconds` is 3600 but the feed only
+**Arbitrum ETH/USD and `price-unavailable`.** Its `freshnessSeconds` is 3600 but the feed only
 guarantees its 86400 s heartbeat (it updates on price deviation), so in a quiet hour it is stale. A stale Arbitrum
 ETH/USD is dropped: the Chainlink family still counts through Base ETH/USD and nothing pauses. `price-unavailable`
 needs both Chainlink ETH/USD feeds stale, or CoinGecko down (a key or quota problem). When both Chainlink ETH/USD feeds
@@ -729,19 +729,19 @@ In Docker, mount the file over the configuration path:
 `docker compose run --rm -v "$PWD/config/mainnet.json:/app/bots/gateway-balancer/config/config.json:ro" gateway-balancer reconcile`
 (and the same `-v` for `up` through a local compose override).
 
-**LI.FI launch gate, before `start`** (decisions [O7], [L6]). Run `lifi-probe` for the route classes (quote only, never
+**LI.FI launch gate, before `start`.** Run `lifi-probe` for the route classes (quote only, never
 signs) and compare each verdict with the configuration: Base ETH → Arbitrum ETH and Base USDC → Arbitrum ETH must be
 `APPROVED` with tools from `allowedTools` (`layerswap` or `gasZipBridge`, plus `feeCollection`); Base USDC → Base ETH is
 the deferred same-chain path and nothing depends on it: no exchange is allowlisted (`allowExchanges=none`), so expect
 `NO ROUTE`, or a `REJECTED` the bot would never sign (an unlisted exchange such as `okx`, which the guard's 1-wei
-minReturn check rejects anyway, decisions [L1]); section 4's "every class `APPROVED`" does not apply to it here. The
+minReturn check rejects anyway); section 4's "every class `APPROVED`" does not apply to it here. The
 probe's requests are steered (`allowBridges=layerswap,gasZipBridge&allowExchanges=none`) to the allowlisted tools the
 calldata guard decodes, so it only checks that those tools still quote and pass the policy;
 it cannot discover a new tool. A `REJECTED` for any other reason (a new depository, fee wallet or contract) is a stop:
 review it before `start`. Adding a tool means decoding it in the guard (`src/lifi/calldata.ts`) first, then adding it to
 `LIFI_ALLOWLISTS` after review and regenerating; never widen allowlists automatically.
 
-**`status` preflight before the first `requestSwitch`** (decisions [L4]): all six `reporter:*` routes must show an
+**`status` preflight before the first `requestSwitch`**: all six `reporter:*` routes must show an
 accepted preflight: no `reporter:<route>:preflight-unavailable` and no `reporter:<route>:suspended:*`. A persistent
 `preflight-unavailable` on a route means the deployed reporter does not answer the bot's preflight as expected
 (`src/reporter/README.md`); do not launch with it, because the next dispatch through that route may revert the
@@ -761,7 +761,7 @@ ETH.
    `availableFees(USDC)` on the ForeignGateway show the fees split into juror fees (0.00000039 ETH per case) and
    bridging fees (0.00057 ETH, or 1.425 USDC, per case); `status` shows them. A Lightbulb case pays almost only
    bridging fees: juror fees for a refill come from the seed (step 2).
-2. **Seed the juror fees** (decisions [O5], [O13]). One overpaid direct `createDispute` from the deployer credits
+2. **Seed the juror fees.** One overpaid direct `createDispute` from the deployer credits
    everything above the bridging cost of the default oracles to juror fees:
 
    ```sh
@@ -793,9 +793,9 @@ ETH.
    Watch `status`: the refill claims and withdraws the juror fees on Base, sends them through LI.FI to Arbitrum ETH
    (LayerSwap or GasZip for ETH; LayerSwap for USDC, the swapping test), verifies the arrival and deposits on the
    HomeGateway (section 7, step 5). Then restore the configuration (regenerate it with `src/mainnet/cli.ts`) and restart.
-   Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred
-   (decisions [L1]); **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**. With `okx` not
-   allowlisted (decisions [L15]) the bot asks LI.FI for no exchange, so the same-chain class quotes `NO ROUTE` (10.12).
+   Same-chain USDC→ETH conversion on Base is currently rejected by the guard's 1-wei minReturn check and deferred;
+   **the USDC swapping test is the Base USDC→Arbitrum ETH refill through LayerSwap**. With `okx` not
+   allowlisted the bot asks LI.FI for no exchange, so the same-chain class quotes `NO ROUTE` (10.12).
 4. **Dispute leg.** The executor delivers a relayed Lightbulb dispute (`DisputeReceived`; `requestSwitch` relays its
    dispute itself), then the bot creates it (`createReceivedDispute`, `dispute:base-arbitrum:home`): the ruler has a
    new dispute, the HomeGateway's balance dropped by 0.00000039 ETH.
@@ -851,6 +851,6 @@ ETH.
 mainnet bundle, with its `mainnet.json` made from this deploy output (`contracts/deployments/{base,arbitrum}`), as its
 README describes; this runbook does not describe the UI.
 
-After the first ruling leg succeeded, and only then, hand governance over (decisions [O12]; each is irreversible):
+After the first ruling leg succeeded, and only then, hand governance over (each is irreversible):
 `changeGovernor(<new>)` on the ForeignGateway (Base), the HomeGateway and the KlerosCoreRuler (Arbitrum), and
 `changeRuler(<HomeGateway>, <new ruler>)` on the KlerosCoreRuler for the ruling role. The keeper stays the bot's EOA.

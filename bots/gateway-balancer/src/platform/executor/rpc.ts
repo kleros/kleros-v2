@@ -22,7 +22,7 @@ export type FeeData =
 /**
  * A redacted RPC failure: viem's short message, whether the node executed the call and it reverted (`revert`, with
  * the revert bytes found in its error chain, if any), and whether the call was abandoned by the wait budget or the
- * shutdown signal (`aborted`). A timeout, an abort or a transport failure is never a revert (decisions [L57]).
+ * shutdown signal (`aborted`). A timeout, an abort or a transport failure is never a revert.
  */
 export class RpcFailure extends Error {
   constructor(
@@ -166,7 +166,7 @@ export class ViemExecutorRpc implements ExecutorRpc {
   /**
    * The OP-stack GasPriceOracle's `getL1Fee` of `unsignedTx` at `blockNumber`. Every failure (transport, timeout, an
    * oracle revert, no code at the predeploy) is a non-revert `RpcFailure` without revert data: the oracle is not the
-   * request's contract, so a submit fails `aborted:` and the loops retry it without counting a rejection ([L65]).
+   * request's contract, so a submit fails `aborted:` and the loops retry it without counting a rejection.
    */
   getL1Fee(unsignedTx: Hex, blockNumber: bigint): Promise<bigint> {
     return this.client
@@ -192,7 +192,7 @@ export class ViemExecutorRpc implements ExecutorRpc {
 }
 
 /**
- * The same RPC with every call bounded (decisions [L45]): a call rejects with `RpcFailure` as soon as `budgetMs`
+ * The same RPC with every call bounded: a call rejects with `RpcFailure` as soon as `budgetMs`
  * elapses or `shutdown` aborts, so one slow node cannot hold the tick slot past the wait budget. The request itself
  * may still complete in the background; its result is ignored. A spent budget (`budgetMs <= 0`) fails every call at
  * once.

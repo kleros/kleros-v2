@@ -11,7 +11,7 @@ hold-back), `config.ts` (the `refill` and `refund` sections' schemas). The gatew
 (the refund reserve in `src/gateway/refundReserve.ts`); the gateway ABIs are generated from the contract sources into
 `src/contracts/abi.ts` (`src/gateway/abi/` holds only WETH's `withdraw`).
 
-## Refund hold-back (SPEC R9, D-E)
+## Refund hold-back
 
 A dispute the home chain could not create is refunded to its arbitrable by `ForeignGateway.claimRefund`, from the
 same juror fees the refill sweeps: `claimRefund` reverts `InsufficientFees` once they are gone, while `withdrawFees`
@@ -56,7 +56,7 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
   naming the dispute. A released refund may then be swept, and its `claimRefund` reverts until new fees arrive.
 - **Underfunded.** When the held (unreleased) refunds exceed `availableFees(token).jurorFees` at the block, a critical
   names `contracts/scripts/veashi/seedJurorFees.ts`; it is raised again daily while it lasts.
-- **Versions (A9).** Both gateways' `version()` is read on every reading. Both `0.8.0` (the one-step pair, no refund
+- **Versions.** Both gateways' `version()` is read on every reading. Both `0.8.0` (the one-step pair, no refund
   path, even when listed as supported): nothing is owed. Any other version that is not in `dispute.supportedGatewayVersions`, or no version: no sweep
   for the pair, and one warning. `version()` unreadable: the same, its own warning.
 
@@ -80,7 +80,7 @@ in memory as it is learned: a reading that fails midway still shortens the next 
 restart read every indexed dispute again. Like the probe, this assumes no reorg deeper than `confirmations`. The RPC
 must answer block-tagged `eth_call` at the head and `confirmations − 1` blocks back for as long as a reading takes.
 
-## HomeGateway demand (SPEC R9, D-B)
+## HomeGateway demand
 
 When the dispute lane cannot create a dispute because the HomeGateway is short (`InsufficientFunds`), it publishes
 `waitingFunds.demandWei` (the sum of `required` over the waiting disputes) in its `dispute:<pair>` observation. The
@@ -117,7 +117,7 @@ retried on a later tick under `op:<id>:step:deposit-<i>:<attempt>` until it goes
 A `failed` withdrawal (a contract rejection in the simulation, such as a stale balance after another withdrawal, or a
 `gas-reserve` refusal) releases its claim and skips the asset; the next operation re-reads the balances and sweeps it
 again. A withdrawal whose `failed.error` starts with `aborted:` (the executor stopped before signing on shutdown or
-an expired wait budget, decisions [L61]) is not a rejection: it keeps its claim and is retried on the next tick under
+an expired wait budget) is not a rejection: it keeps its claim and is retried on the next tick under
 `op:<id>:step:withdraw-<i>:<attempt+1>`, with no skip, no notification and no suspension. The deposit and the
 `Transfers` steps already retry every unsigned failure that way, so an `aborted:` one costs nothing beyond its key.
 A `replaced`, `reverted` or `unknown` deposit or withdrawal is `attention`, never a retry.

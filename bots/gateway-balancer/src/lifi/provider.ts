@@ -25,14 +25,14 @@ export interface LifiRouteProviderDeps {
   signer: Address;
 }
 
-/** Options the frozen `RouteProvider.quote` cannot carry; `LifiTransfers` passes them when the provider is LI.FI's. */
+/** Options `RouteProvider.quote` cannot carry; `LifiTransfers` passes them when the provider is LI.FI's. */
 export interface QuoteOptions {
-  /** The leg continues a bridge-then-swap of this operation (decisions [L43]): checked against the parent's limit. */
+  /** The leg continues a bridge-then-swap of this operation: checked against the parent's limit. */
   continuationOf?: Continuation;
 }
 
 /**
- * What the policy needs to re-evaluate a persisted quote (decisions [L44]), kept in `RouteQuote.raw.policy`: LI.FI's
+ * What the policy needs to re-evaluate a persisted quote, kept in `RouteQuote.raw.policy`: LI.FI's
  * details and the fees normalized when it was quoted.
  */
 export interface PolicyContext {
@@ -109,8 +109,8 @@ export class LifiRouteProvider implements RecheckingRouteProvider {
   }
 
   /**
-   * The current policy applied again to a persisted, unsigned quote before its approval and its send (decisions
-   * [L44]): an allowlist, limit or budget the operator tightened since the quote blocks it. A quote without LI.FI's
+   * The current policy applied again to a persisted, unsigned quote before its approval and its send:
+   * an allowlist, limit or budget the operator tightened since the quote blocks it. A quote without LI.FI's
    * details (built elsewhere) is rejected. The daily limit is left to the transfer's send-time check, which knows
    * whether the leg's own spend is already counted.
    */

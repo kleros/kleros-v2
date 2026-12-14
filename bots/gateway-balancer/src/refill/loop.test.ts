@@ -323,7 +323,7 @@ describe("refill loop", () => {
   });
 
   it("retries an aborted: withdrawal and deposit under a new attempt key, no skip, notification or suspension", async () => {
-    // Decisions [L61]: shutdown or an expired wait budget before signing is not a contract rejection.
+    // Shutdown or an expired wait budget before signing is not a contract rejection.
     const { ports, loop } = setup({ usdc: false });
     const aborted = { status: "failed" as const, error: "aborted: wait budget expired revertData=none" };
     let withdrawAborts = 2;
@@ -547,7 +547,7 @@ describe("refill loop", () => {
   });
 });
 
-describe("refill loop: suspension clears itself, deferral codes ([L20], S-8, S-9)", () => {
+describe("refill loop: suspension clears itself, deferral codes", () => {
   /** A loop whose single ETH transfer answers whatever `next` holds when `Transfers.run` is called. */
   function scripted(config?: object) {
     const transfers = new FakeTransfers();

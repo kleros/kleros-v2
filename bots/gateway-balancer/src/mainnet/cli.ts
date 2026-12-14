@@ -1,5 +1,5 @@
 /**
- * Writes `config/mainnet.json` for the Veashi gateways on Base and Arbitrum (decisions [O14]). Run from the repository
+ * Writes `config/mainnet.json` for the Veashi gateways on Base and Arbitrum. Run from the repository
  * root after the operator's deploy:
  *
  *   yarn workspace @kleros/gateway-balancer-bot exec tsx src/mainnet/cli.ts

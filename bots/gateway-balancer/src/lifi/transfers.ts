@@ -51,7 +51,7 @@ import { computeBaseline, legMinimumOutput, minimumAcceptableOutput, withinBudge
  * operator gas never pays it. Every ledger write is bracketed by step markers (`*:debiting`, `*:crediting`): a resume
  * that finds a marker goes to `attention`, so a crash leaves money untracked, never counted twice.
  *
- * Verified credit (decisions [L39]): the credit is `min(status.received, quote estimate)`, only once the receiving
+ * Verified credit: the credit is `min(status.received, quote estimate)`, only once the receiving
  * transaction is `success` and the destination chain's confirmations deep. Inbound legs are serialized per planned
  * (destination chain, asset): a leg is not sent while another open transfer to the same pair has been sent and has not
  * completed (unwrap included) or gone to `attention`. For an ERC20 delivery (WETH, a token, an intermediate asset) the
@@ -145,7 +145,7 @@ interface StepState {
   /** Informational: the spender of the last confirmed approval. The decision reads the on-chain allowance. */
   approvedSpender: Address | null;
   /**
-   * The approval's own attempt counter (decisions [L44]): `attempt` numbers the send and unwrap keys and is never
+   * The approval's own attempt counter: `attempt` numbers the send and unwrap keys and is never
    * reset by an approval, so a send that failed under one key never reuses it after a re-approval.
    */
   approveAttempt?: number;
@@ -153,20 +153,20 @@ interface StepState {
   sentAt: string | null;
   lastPollAt: string | null;
   destBalanceBefore: bigint | null;
-  /** Destination balances at send of every asset the credit gate may check (decisions [L39]). */
+  /** Destination balances at send of every asset the credit gate may check. */
   baselines?: Baseline[];
   /** The transfer this one last warned it waits behind for the inbound slot (one warning per blocker). */
   slotWarnedFor?: OperationId | null;
   /** Failed credit verifications of the current delivery: the first one's time and how many. */
   creditCheck?: { since: string; count: number } | null;
   /**
-   * Blocked ticks of the continuation leg: the first one's time and how many (decisions [L64]). A failed quote request
+   * Blocked ticks of the continuation leg: the first one's time and how many. A failed quote request
    * starts the time but adds no tick.
    */
   continuationBlocked?: { since: string; count: number } | null;
   /** Why the continuation was abandoned (step `release`), so a resume there raises the same attention and critical. */
   released?: { why: string; reason: string } | null;
-  /** When LI.FI first reported the current leg DONE; the receipt-read bound runs from here (decisions [L67]). */
+  /** When LI.FI first reported the current leg DONE; the receipt-read bound runs from here. */
   doneSeenAt?: string | null;
   received: bigint | null;
   receivedAsset: Asset | null;
@@ -298,7 +298,7 @@ function feesNote(leg: Pick<Leg, "fromChainId" | "feesOnTop">): string {
   );
 }
 
-/** The native value a leg's send carries beyond its own native input: LI.FI fees paid on top ([L49]). */
+/** The native value a leg's send carries beyond its own native input: LI.FI fees paid on top. */
 function feeOnTop(
   quote: { inputAmount: bigint; steps: readonly { kind: string; tx: { value: bigint } }[] },
   fromAsset: Pick<Asset, "address">
@@ -309,7 +309,7 @@ function feeOnTop(
 }
 
 /**
- * A `failed` record that never produced a signed transaction (the executor fails before signing). The frozen
+ * A `failed` record that never produced a signed transaction (the executor fails before signing). The
  * `FakeExecutor` numbers its failed records, so the test is on the signed bytes and hash, which only signing sets.
  */
 export function neverSigned(record: TransactionRecord | undefined): boolean {
@@ -331,7 +331,7 @@ export class LifiTransfers implements Transfers {
   private readonly routeProvider: RecheckingRouteProvider;
 
   /**
-   * Refuses a route provider without `recheck` (decisions [L55]): a persisted quote must be re-evaluated against the
+   * Refuses a route provider without `recheck`: a persisted quote must be re-evaluated against the
    * current policy before its approval and its send, never silently skipped.
    */
   constructor(private readonly deps: LifiTransfersDeps) {
@@ -419,7 +419,7 @@ export class LifiTransfers implements Transfers {
     let quote: RouteQuote;
     if (result.kind === "rejected") {
       // A requote of a leg whose own `transfer` row is still in the window (a send that failed before signing): the
-      // provider counted that row and the new input, the same money twice (decisions [L35]). When the daily limit is
+      // provider counted that row and the new input, the same money twice. When the daily limit is
       // the only violation, the send-time check, which counts the leg's own row once, decides instead.
       const onlyDaily = result.violations.length > 0 && result.violations.every((v) => v.startsWith("daily-limit:"));
       if (!(onlyDaily && result.quote && this.spendReserved(leg))) {
@@ -523,7 +523,7 @@ export class LifiTransfers implements Transfers {
         reason: `allocations-mismatch: allocations sum to ${total}, not the amount ${intent.amount}`,
       };
     }
-    // The holding check comes before the price check (decisions [L25]): a credit lost in a crash yields
+    // The holding check comes before the price check: a credit lost in a crash yields
     // `insufficient-holding:` (bounded by the loops) even while prices are unavailable.
     for (const allocation of intent.allocations) {
       const [holding] = await this.ledger.holdings({
@@ -615,7 +615,7 @@ export class LifiTransfers implements Transfers {
   }
 
   /**
-   * A later leg continues the operation's bridge-then-swap (decisions [L43]): its policy check uses the first leg's
+   * A later leg continues the operation's bridge-then-swap: its policy check uses the first leg's
    * source asset, limit entry and input, and it adds no daily spend.
    */
   private continuationOf(payload: TransferPayload, state: StepState): Continuation | undefined {
@@ -625,14 +625,14 @@ export class LifiTransfers implements Transfers {
       chainId: first.fromChainId,
       asset: first.fromAsset,
       amount: first.quote?.inputAmount ?? payload.amount,
-      // The continuation input must be what the bridge declared it delivers (decisions [L50]).
+      // The continuation input must be what the bridge declared it delivers.
       bridgeOutput: first.quote?.bridgeOutput?.address ?? null,
     };
   }
 
   /**
-   * The current policy re-applied to the leg's persisted, unsigned quote before its approval and its send (decisions
-   * [L44]); null when it still passes or when the provider has no policy of its own. A rejection sends the leg back
+   * The current policy re-applied to the leg's persisted, unsigned quote before its approval and its send;
+   * null when it still passes or when the provider has no policy of its own. A rejection sends the leg back
    * to `requote`, whose fresh quote goes through the provider's policy again.
    */
   private async recheck(
@@ -651,7 +651,7 @@ export class LifiTransfers implements Transfers {
   /**
    * A continuation leg the policy blocked, for which LI.FI has no route (`no-route`), whose quote request failed
    * (`failed`: a LI.FI error or timeout, or a ledger read error while quoting) or whose fee paid on top the scopes'
-   * native holdings cannot cover (`fee`) (decisions [L64]): its input is the intermediate this operation delivered,
+   * native holdings cannot cover (`fee`): its input is the intermediate this operation delivered,
    * booked `in-transit` on the destination chain, and it holds its inbound slot. Until `continuationBlockedMaxTicks`
    * blocked ticks or `statusTimeoutSeconds` after the first one (every cause shares the counter; a failed request is
    * no evidence of a missing route, so it counts toward the time only), it warns (dedup per operation) and goes back to
@@ -795,7 +795,7 @@ export class LifiTransfers implements Transfers {
   }
 
   /**
-   * Reads the on-chain `allowance` of the quote's spender (decisions [L35]) instead of remembering an earlier
+   * Reads the on-chain `allowance` of the quote's spender instead of remembering an earlier
    * approval: approval is needed when it is under the bounded amount. Throws when the chain cannot be read.
    */
   private async needsApproval(leg: Leg): Promise<boolean> {
@@ -868,7 +868,7 @@ export class LifiTransfers implements Transfers {
       reason: `quote failed: ${messageOf(error)}`,
     }));
     if (quoted.kind === "no-route" || quoted.kind === "failed") {
-      // A continuation's input sits in transit on the destination chain and holds its inbound slot: bounded ([L64]).
+      // A continuation's input sits in transit on the destination chain and holds its inbound slot: bounded.
       if (state.legs.length > 1) return this.continuationBlocked(id, payload, state, leg, quoted.reason, quoted.kind);
       return { status: "in-progress", operationId: id, step: `awaiting-route: ${quoted.reason}` };
     }
@@ -907,8 +907,8 @@ export class LifiTransfers implements Transfers {
       await this.save(id, "approve", state);
     }
     if (!prior || prior.status === "confirmed") {
-      // Nothing signed under this (possibly new) key yet: the current policy must still approve the quote (decisions
-      // [L44]); a re-approval is rechecked too, so a revoked spender or target blocks it (decisions [L67]).
+      // Nothing signed under this (possibly new) key yet: the current policy must still approve the quote;
+      // a re-approval is rechecked too, so a revoked spender or target blocks it.
       const rejected = await this.recheck(id, payload, state, leg);
       if (rejected) return rejected;
     }
@@ -918,7 +918,7 @@ export class LifiTransfers implements Transfers {
     });
     switch (outcome.status) {
       case "confirmed":
-        // The send's own counter is left alone (decisions [L44]).
+        // The send's own counter is left alone.
         state.approvedSpender = step.spender;
         state.txHashes.push(outcome.hash);
         await this.save(id, "send", state);
@@ -976,7 +976,7 @@ export class LifiTransfers implements Transfers {
   private async baselinesAt(payload: TransferPayload, quote: StoredQuote): Promise<Baseline[]> {
     const assets = new Set<string>([assetKey(payload.toAsset.address)]);
     const wrapped = this.wrappedNative(payload.toChainId);
-    // Every native-destination leg, whatever its quote says (decisions [L54]): an unexpected wrapped delivery is then
+    // Every native-destination leg, whatever its quote says: an unexpected wrapped delivery is then
     // verified against its own baseline and unwrapped instead of ending in `attention`.
     if ((payload.toAsset.address === NATIVE || quote.deliversWrapped) && wrapped) assets.add(assetKey(wrapped));
     if (quote.bridgeOutput) assets.add(assetKey(quote.bridgeOutput.address));
@@ -994,7 +994,7 @@ export class LifiTransfers implements Transfers {
   }
 
   /**
-   * The open transfer that holds this one's inbound slot (decisions [L39]): same planned destination chain and asset,
+   * The open transfer that holds this one's inbound slot: same planned destination chain and asset,
    * sent and not yet completed (its unwrap included) or in `attention`. Null when the slot is free.
    */
   private async inboundBlocker(id: OperationId, payload: TransferPayload, state: StepState): Promise<Operation | null> {
@@ -1012,7 +1012,7 @@ export class LifiTransfers implements Transfers {
   }
 
   /**
-   * Every asset a transfer's delivery can leave on its destination chain (decisions [L44]): the planned asset, the
+   * Every asset a transfer's delivery can leave on its destination chain: the planned asset, the
    * wrapped native of a native delivery, each leg's bridge output (an intermediate) and every baseline it recorded.
    */
   private deliveryAssets(payload: TransferPayload, state: StepState | null): Set<string> {
@@ -1058,7 +1058,7 @@ export class LifiTransfers implements Transfers {
     }
     const rejected = await this.recheck(id, payload, state, leg);
     if (rejected) return rejected;
-    // A continuation leg adds no daily spend: its parent leg counted the operation once (decisions [L43]).
+    // A continuation leg adds no daily spend: its parent leg counted the operation once.
     const parentLeg = state.legs.length === 1;
     const overLimit = parentLeg ? await this.dailyLimitViolation(leg, leg.quote) : null;
     if (overLimit) return { status: "in-progress", operationId: id, step: `policy-rejected: ${overLimit}` };
@@ -1159,10 +1159,10 @@ export class LifiTransfers implements Transfers {
   /**
    * A resume at `send:submit`. A transaction recorded under the key is always resolved under it, never requoted.
    * When none was recorded (a crash between the bracket and the submit) nothing is signed yet, so the full current
-   * policy decides again before signing (decisions [L51]): the quote's age (the facet data carries a deadline), the
+   * policy decides again before signing: the quote's age (the facet data carries a deadline), the
    * policy's re-evaluation and the daily limit. A leg it blocks is moved back (`in-transit` to `eoa`) and requoted
-   * under a new attempt key; it keeps its one `transfer` spend row, which the requote reuses (`spendReserved`,
-   * decisions [L58]), so `spentSince` does not grow and no row is ever negative.
+   * under a new attempt key; it keeps its one `transfer` spend row, which the requote reuses (`spendReserved`),
+   * so `spentSince` does not grow and no row is ever negative.
    */
   private async resumeSubmit(
     id: OperationId,
@@ -1334,7 +1334,7 @@ export class LifiTransfers implements Transfers {
         await this.save(id, "bridging", state);
         return { status: "in-progress", operationId: id, step: "bridging" };
       case "unknown": {
-        // Once LI.FI has reported the leg DONE, the bound runs from that report, never from the send (decisions [L67]).
+        // Once LI.FI has reported the leg DONE, the bound runs from that report, never from the send.
         const expired = state.doneSeenAt
           ? now.getTime() - new Date(state.doneSeenAt).getTime() > config.statusTimeoutSeconds * 1000
           : timedOut;
@@ -1360,7 +1360,7 @@ export class LifiTransfers implements Transfers {
   ): Promise<TransferOutcome> {
     const now = this.ports.clock.now();
     state.doneSeenAt ??= now.toISOString();
-    // Every wait after the first DONE is bounded from that report, never from the send (decisions [L67]).
+    // Every wait after the first DONE is bounded from that report, never from the send.
     const sinceDone = now.getTime() - new Date(state.doneSeenAt).getTime();
     const expired = sinceDone > this.deps.config.statusTimeoutSeconds * 1000;
     const waiting = async (detail: string): Promise<TransferOutcome> => {
@@ -1430,7 +1430,7 @@ export class LifiTransfers implements Transfers {
           `received ${status.received} ${asset.symbol}, under the quoted minimum ${leg.quote!.minimumOutput}`
         );
       }
-      // Credit at most what the quote promised (decisions [L23]): an over-reported status never inflates a holding.
+      // Credit at most what the quote promised: an over-reported status never inflates a holding.
       const promised = leg.quote!.estimatedOutput;
       if (status.received > promised) {
         await this.ports.notifier.notify({
@@ -1501,7 +1501,7 @@ export class LifiTransfers implements Transfers {
   }
 
   /**
-   * The ERC20 credit gate (decisions [L39]): the token's balance now against its own baseline recorded at send must
+   * The ERC20 credit gate: the token's balance now against its own baseline recorded at send must
    * have risen by at least `amount`. Null when verified; otherwise nothing is credited, a warning is raised once, and
    * after the configured number of checks or age the transfer goes to `attention`.
    */

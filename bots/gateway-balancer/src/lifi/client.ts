@@ -11,7 +11,7 @@ import type { LifiConfig } from "./config";
 /**
  * LI.FI's exchange key for each DEX call the calldata guard decodes inside `SwapData.callData` (`SWAP_CALL_ABI`):
  * the guard names the tool of its bridge facets (`ALLOWED_SELECTORS`) but not of its swap calls, so this table maps
- * them. An entry counts only while the guard still decodes its call (decisions [L14]).
+ * them. An entry counts only while the guard still decodes its call.
  */
 export const EXCHANGE_SWAP_CALLS: Readonly<Record<string, string>> = { okx: "dagSwapTo" };
 
@@ -33,7 +33,7 @@ export const DECODABLE_EXCHANGES: readonly string[] = Object.entries(EXCHANGE_SW
 const NO_TOOLS = "none";
 
 /**
- * `allowBridges` and `allowExchanges` of every quote request (decisions [L14]): the allowlisted tools the calldata
+ * `allowBridges` and `allowExchanges` of every quote request: the allowlisted tools the calldata
  * guard can decode, in the guard's order, or LI.FI's `none` when there is none. Steering only spares quotes the
  * guard would reject (unsteered LI.FI picks `nordstern`, `relaydepository`); the policy stays the gate. Never a
  * local refusal and never a wider selection: `feeCollection` and undecodable tools are simply not sent.
@@ -192,7 +192,7 @@ export interface SourceSwapStep {
 
 /**
  * The bridge step's delivered token and estimate as a bot asset address (`native` or the token), carried in
- * `RouteQuote.raw` so the transfer can record a balance baseline for it at send (decisions [L39]).
+ * `RouteQuote.raw` so the transfer can record a balance baseline for it at send.
  */
 export interface BridgeOutput {
   address: Address | "native";
@@ -343,7 +343,7 @@ export class LifiClient {
       const error = errorBodySchema.safeParse(body);
       const code = error.success ? error.data.code : undefined;
       const message = error.success ? (error.data.message ?? "") : "";
-      // Only the quote endpoint's "no available quotes" answer is a route gap (decisions [L49]); any other 404 (a
+      // Only the quote endpoint's "no available quotes" answer is a route gap; any other 404 (a
       // wrong endpoint path) or error code is a failure, never a legitimate steady state.
       if (status === 404 && code === 1002) {
         return { kind: "no-route", reason: `LI.FI ${status}${code ? ` code ${code}` : ""}: ${message}`.trim() };
@@ -434,7 +434,7 @@ export class LifiClient {
       name: cost.name ?? "fee",
       amount: BigInt(cost.amount),
       token: cost.token,
-      // A fee without the flag is treated as paid on top (decisions [L49]): it reduces the net output and, when
+      // A fee without the flag is treated as paid on top: it reduces the net output and, when
       // native on the source chain, is expected in the transaction's value; never assumed inside the input.
       included: cost.included === true,
     }));

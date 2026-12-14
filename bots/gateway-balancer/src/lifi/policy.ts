@@ -7,14 +7,14 @@ import { checkCalldata, diamondToken } from "./calldata";
 import { withinBudget } from "./slippage";
 
 /**
- * The transaction policy applied to every LI.FI quote before anything is signed (specification 5.3). Pure:
+ * The transaction policy applied to every LI.FI quote before anything is signed. Pure:
  * returns every violation found, empty when the quote may be executed. Violation strings start with a stable
  * kind (`chain:`, `asset:`, `tool:`, `target:`, `spender:`, `recipient:`, `value:`, `approval:`, `amount:`,
  * `limit:`, `daily-limit:`, `budget:`, `fee:`, `route:`, `calldata:`).
  */
 
 /**
- * The parent leg of a bridge-then-swap continuation (decisions [L43], [L50]): the operation's own first input. A
+ * The parent leg of a bridge-then-swap continuation: the operation's own first input. A
  * continuation spends the intermediate asset this operation delivered (verified by the credit gate). It is exempt
  * from the `lifi.limits` entry only: its input must still be in `allowedAssets` (how the operator names the
  * intermediate tokens it accepts) and must be the parent bridge step's declared output token; the parent's limit
@@ -96,7 +96,7 @@ export function evaluateQuote(config: LifiConfig, input: PolicyInput): string[] 
     if (!isAllowedAsset(asset)) violations.push(`asset: ${assetLabel(asset)} is not allowlisted`);
   }
   if (continuation) {
-    // The continuation spends what the parent bridge declared it delivers, nothing else (decisions [L50]).
+    // The continuation spends what the parent bridge declared it delivers, nothing else.
     if (continuation.bridgeOutput === null) {
       violations.push(`asset: the parent bridge declared no output token for the continuation input`);
     } else if (lower(continuation.bridgeOutput) !== lower(request.fromAsset.address)) {
@@ -199,7 +199,7 @@ export function evaluateQuote(config: LifiConfig, input: PolicyInput): string[] 
     violations.push(`value: native value ${totalValue} differs from the expected ${expectedValue}`);
   }
   if (continuation) {
-    // The parent's entry, against the parent's input; no second daily spend (decisions [L43]).
+    // The parent's entry, against the parent's input; no second daily spend.
     const limit = findLimit(config, continuation.chainId, continuation.asset.address);
     if (!limit) {
       violations.push(

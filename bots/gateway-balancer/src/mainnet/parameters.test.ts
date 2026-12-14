@@ -19,7 +19,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The deployed reporters' per-message quotes and balances, recorded read-only on 2026-10-13 ([G1]). */
+/** The deployed reporters' per-message quotes and balances, recorded read-only on 2026-10-13. */
 interface LiveQuotes {
   legs: Record<
     "8453->42161" | "42161->8453",
@@ -32,7 +32,7 @@ const BRIDGES = ["ccip", "lz", "axelar"] as const;
 const LEGS = { foreignToHome: "8453->42161", homeToForeign: "42161->8453" } as const;
 const ETH_MINIMUM = parseEther(REFILL.economicMinimums.ETH);
 
-/** The [G3] rule, written out here and not imported ([L10]): quote x 3 / 2, rounded up to a multiple of 1e13 wei. */
+/** The margin rule, written out here and not imported: quote x 3 / 2, rounded up to a multiple of 1e13 wei. */
 function withMargin(quote: number): bigint {
   const raised = BigInt(quote) * 3n;
   const step = 2n * 10n ** 13n;
@@ -47,7 +47,7 @@ function generated() {
   return generateMainnetConfig({ deploymentsDir: join(here, "fixtures", "deployments") });
 }
 
-describe("bridging costs from the recorded live quotes ([G3], [L10])", () => {
+describe("bridging costs from the recorded live quotes", () => {
   it("keeps the margin at 3/2 and the rounding at 0.00001 ETH", () => {
     expect(COST_MARGIN).toEqual({ numerator: 3n, denominator: 2n });
     expect(COST_ROUNDING_WEI).toBe(parseEther("0.00001"));
@@ -63,7 +63,7 @@ describe("bridging costs from the recorded live quotes ([G3], [L10])", () => {
     }
   });
 
-  it("pins the route costs and the oracles' bridging costs of the decisions", () => {
+  it("pins the route costs and the oracles' bridging costs", () => {
     const eth = (wei: bigint) => Number(wei) / 1e18;
     expect(
       Object.fromEntries(
@@ -105,7 +105,7 @@ describe("bridging costs from the recorded live quotes ([G3], [L10])", () => {
   });
 });
 
-describe("HomeGateway float in cases ([O6])", () => {
+describe("HomeGateway float in cases", () => {
   it("prices a case at the ruler's 3.9e11 wei and refills from 300 to 600 cases", () => {
     const { config } = generated();
     const settings = pairRefillSettings(config.refill, PAIR_ID);
@@ -135,7 +135,7 @@ describe("HomeGateway float in cases ([O6])", () => {
   });
 });
 
-describe("reporter thresholds ([O12])", () => {
+describe("reporter thresholds", () => {
   it("Arbitrum routes follow the formulas, with a minimum top-up a LI.FI transfer covers", () => {
     const { config } = generated();
     const arbitrum = config.topology.routes.filter((r) => r.chainId === 42161);
@@ -193,7 +193,7 @@ describe("reporter thresholds ([O12])", () => {
     expect(problems).toMatch(/base->arbitrum:lz: targetMessages 11 exceeds 10 on a Base route/);
   });
 
-  it("the recorded Base LayerZero reporter falls below low water at the second relayed dispute ([L11])", () => {
+  it("the recorded Base LayerZero reporter falls below low water at the second relayed dispute", () => {
     const { config } = generated();
     const route = config.topology.routes.find((r) => r.id === "base->arbitrum:lz")!;
     const t = routeThresholds(config.reporter, route, config.topology.chains.find((c) => c.id === 8453)!)!;
@@ -221,7 +221,7 @@ describe("reporter thresholds ([O12])", () => {
 });
 
 describe("prices", () => {
-  it("reads the Chainlink feeds of the decisions, fresh for an hour (ETH/USD) or 25 hours (USDC/USD)", () => {
+  it("reads the Chainlink feeds, fresh for an hour (ETH/USD) or 25 hours (USDC/USD)", () => {
     expect(CHAINLINK_FEEDS).toEqual({
       8453: {
         ETH: { address: "0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70", freshnessSeconds: 3600 },

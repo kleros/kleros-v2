@@ -7,7 +7,7 @@ import { VeashiParameters } from "./parameters";
 import { assertNoProblems, rulerProblems } from "./readback";
 
 /**
- * The HomeGateway's arbitrator (decisions [O4], [O10]): a dedicated KlerosCoreRuler proxy deployed by default (governor
+ * The HomeGateway's arbitrator: a dedicated KlerosCoreRuler proxy deployed by default (governor
  * = deployer, its General court's juror fee = `court.feeForJuror`), or an existing ruler, never redeployed.
  */
 export async function deployOrReuseRuler(

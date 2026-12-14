@@ -1,7 +1,7 @@
 /**
  * Seeds the Veashi ForeignGateway's juror fees with one overpaid dispute, so the gateway balancer bot's refill path
- * (withdraw on Base, LI.FI to Arbitrum, deposit on the HomeGateway) runs during the mainnet test (decisions [O5],
- * [O13]). The overpayment over the bridging cost of the default oracles becomes juror fees (`_createDispute`), which
+ * (withdraw on Base, LI.FI to Arbitrum, deposit on the HomeGateway) runs during the mainnet test.
+ * The overpayment over the bridging cost of the default oracles becomes juror fees (`_createDispute`), which
  * the bot sweeps once they reach its economic minimum. Run from the repository root:
  *
  *   VEASHI_SEED_AMOUNT_ETH=0.004 \

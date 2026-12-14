@@ -30,7 +30,7 @@ export const gasPriceOracleAbi = parseAbi(["function getL1Fee(bytes _data) view 
  */
 export const L1_FEE_HEADROOM = 2n;
 
-/** The nonce is assigned after the reserve check (decisions [L28]); no real nonce is longer. */
+/** The nonce is assigned after the reserve check; no real nonce is longer. */
 const NONCE_PLACEHOLDER = 0xffffffff;
 
 /** The transaction the executor is about to sign: its request, gas limit and fees. */

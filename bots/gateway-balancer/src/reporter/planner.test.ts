@@ -282,7 +282,7 @@ describe("planFunding", () => {
     }
   });
 
-  it("follow-up 008: a sibling whose balance read fails never shrinks the shortfall weights", async () => {
+  it("a sibling whose balance read fails never shrinks the shortfall weights", async () => {
     const h = harness();
     const treasury = h.treasuries.get("eth-home")!;
     treasury.setBalance(ASSETS.ethNative, 0n, 10n ** 16n);
@@ -486,7 +486,7 @@ describe("planFunding", () => {
   });
 });
 
-describe("planFunding, follow-up 010", () => {
+describe("planFunding, need-sized transfers of a leftover holding", () => {
   const usdc6 = (n: string) => parseUnits(n, 6);
 
   it("a large leftover holding with a small need: both branches transfer only the need-sized input", async () => {
@@ -527,7 +527,7 @@ describe("planFunding, follow-up 010", () => {
       ]);
       expect(plan.expectedTotal).toBe(need);
       expect(plan.partial).toBe(false);
-      // The derivation for payloads journaled before run 010 gives the same amount.
+      // The derivation for payloads journaled without transferAmount gives the same amount.
       expect(needSizedInputs(plan.need, plan.holdingUsed, plan.legs)).toEqual([input]);
     }
   });

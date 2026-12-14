@@ -56,7 +56,7 @@ describe("dispute config", () => {
     for (const id of Object.keys(example.pairs)) expect(ids).toContain(id);
   });
 
-  it("is scheduled by platform.schedule.intervalsMs.dispute, or per loop id (R12)", () => {
+  it("is scheduled by platform.schedule.intervalsMs.dispute, or per loop id", () => {
     const interval = intervalResolver({ dispute: 30_000, "dispute:usdc-home:home": 10_000 }, 60_000);
     expect(interval("dispute:usdc-home:foreign")).toBe(30_000);
     expect(interval("dispute:usdc-home:home")).toBe(10_000);

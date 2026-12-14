@@ -4,16 +4,16 @@ import { decodeRevert, describeRevert, errorText, readRevertSuffix, type Decoded
 import { ABORTED, GAS_CAP, GAS_RESERVE, type MessageCheckFailure, type SubmitOutcome } from "../ports";
 
 /**
- * What the dispute lane does after trying one of its three calls (SPEC R1, R4-R8; plan §3.5-3.6): pure functions of
+ * What the dispute lane does after trying one of its three calls: pure functions of
  * the call, what came back, and the state read after it. "Someone else did it" is decided only from that state,
- * never from a revert selector (R6): `RulingAlreadyExecuted` is shared with KlerosCoreRuler and KlerosCoreBase, and
+ * never from a revert selector: `RulingAlreadyExecuted` is shared with KlerosCoreRuler and KlerosCoreBase, and
  * a court or an arbitrable can revert with any selector, an HomeGateway one included.
  *
- * The creation-failure rule (R7) is in `qualifiesForFailure`: only a create whose argument passed the R1 checks on
+ * The creation-failure rule is in `qualifiesForFailure`: only a create whose argument passed the message checks on
  * its exact calldata, on a dispute received and neither created nor failed, at or past its deadline, whose revert is
  * proven by the node's revert bytes and is a court-side reason, lets the bot send `sendCreationFailure`. Nothing else
  * does: no revert bytes, an RPC error, a refusal before signing, a soft-cap skip, a missing or failing message, a
- * funding shortfall (D-B), `UnexpectedMessage`, or a selector the state contradicts.
+ * funding shortfall, `UnexpectedMessage`, or a selector the state contradicts.
  */
 
 /** What came back from trying a call. */
@@ -25,11 +25,11 @@ export type CallOutcome =
    * executed the call and it reverted; a transport, timeout or rate-limit error carries no such suffix.
    */
   | { kind: "simulation-error"; error: unknown }
-  /** The lane did not submit: the estimate times the buffer is above the soft cap (R5). */
+  /** The lane did not submit: the estimate times the buffer is above the soft cap. */
   | { kind: "over-soft-cap"; gas: bigint; cap: bigint }
   /** create: no stored message (the log scan is behind, or `homeStartBlock` is after the delivery). */
   | { kind: "no-message" }
-  /** create: `HomeDisputeGateway.createTx` refused; `refetched` once the log was fetched again by its locator (R1). */
+  /** create: `HomeDisputeGateway.createTx` refused; `refetched` once the log was fetched again by its locator. */
   | { kind: "message-check-failed"; reason: MessageCheckFailure; detail: string; refetched: boolean }
   /** What `TxExecutor.submit` or `resolve` returned. */
   | { kind: "submitted"; outcome: SubmitOutcome };
@@ -51,11 +51,11 @@ export interface ForeignStateView {
 export interface CreateState {
   home: HomeStateView | null;
   /**
-   * The request came from `HomeDisputeGateway.createTx`: the R1 checks passed on this exact calldata. When false, a
-   * passing or over-cap pre-simulation is `message-unverified` (recheck), never `submit`, and no revert qualifies.
+   * The request came from `HomeDisputeGateway.createTx`: the message checks passed on this exact calldata. When false,
+   * a passing or over-cap pre-simulation is `message-unverified` (recheck), never `submit`, and no revert qualifies.
    */
   messageVerified: boolean;
-  /** Chain time is at or past `receivedAt + creationTimeout`: this is the final attempt of R7. */
+  /** Chain time is at or past `receivedAt + creationTimeout`: this is the creation-failure rule's final attempt. */
   pastDeadline: boolean;
 }
 
@@ -82,8 +82,8 @@ export type ClassAction =
   /** Broadcast, not final: `resolve` the same key next tick. */
   | "resume"
   /**
-   * Two reads disagree, there is no state read, or the create request did not come from the R1 checks: read (or build)
-   * again next tick; submit nothing, count nothing.
+   * Two reads disagree, there is no state read, or the create request did not come from the message checks: read
+   * (or build) again next tick; submit nothing, count nothing.
    */
   | "recheck"
   /** Nothing to do until the chain or the log scan moves. */
@@ -92,48 +92,47 @@ export type ClassAction =
   | "retry"
   /** Over the soft cap: not submitted (warn once). */
   | "skip"
-  /** The call reverts: count an attempt and back off (execute gives up after `executeRuling.maxAttempts`, R8). */
+  /** The call reverts: count an attempt and back off (execute gives up after `executeRuling.maxAttempts`). */
   | "backoff"
-  /** `InsufficientFunds`: waiting-funds, publish the demand, try again every tick; never a creation failure (D-B). */
+  /** `InsufficientFunds`: waiting-funds, publish the demand, try again every tick; never a creation failure. */
   | "wait-funds"
-  /** An R1 check failed: fetch the log again by its locator once, then check again. */
+  /** A message check failed: fetch the log again by its locator once, then check again. */
   | "refetch"
-  /** Stop servicing it, with a critical notification: a bot bug (R1, R7). */
+  /** Stop servicing it, with a critical notification: a bot bug. */
   | "park"
-  /** `replaced` or `unknown` (R4): the lane marks the operation attention; it may still close the row by state. */
+  /** `replaced` or `unknown`: the lane marks the operation attention; it may still close the row by state. */
   | "attention";
 
 /** Every class, with what it means. The class is the row's `lastClass`. */
 export const DISPUTE_CLASSES = {
   ready: "the pre-simulation passed",
   pending: "the transaction is broadcast and not final",
-  attention: "the transaction was replaced, or its state is unknown (R4)",
+  attention: "the transaction was replaced, or its state is unknown",
   "state-unread": "the state could not be read after the outcome",
   confirmed: "the bot's transaction confirmed and the state shows its effect",
-  "done-elsewhere": "the state shows the call's effect, which the bot's transaction did not bring (R6)",
-  moot: "the state shows the other call won: create after a creation failure, or a failure after a create (R6)",
+  "done-elsewhere": "the state shows the call's effect, which the bot's transaction did not bring",
+  moot: "the state shows the other call won: create after a creation failure, or a failure after a create",
   "awaiting-state": "the outcome or the message check says otherwise than the state read: it lags",
   "not-delivered": "the HomeGateway has not received the dispute",
   "not-ruled": "the ForeignGateway has not received the ruling or the creation failure",
   "no-message": "no stored DisputeReceived message for the dispute",
-  "message-mismatch": "the stored message fails the R1 checks",
-  "message-unverified": "the create request did not come from the R1 checks on its calldata: never submitted (R1)",
-  "over-soft-cap": "the estimate is above the soft gas cap (R5)",
+  "message-mismatch": "the stored message fails the message checks",
+  "message-unverified": "the create request did not come from the message checks on its calldata: never submitted",
+  "over-soft-cap": "the estimate is above the soft gas cap",
   aborted: "the executor refused before signing: shutdown, wait budget, crash or RPC failure",
   "gas-reserve": "the executor refused before signing: the gas reserve is short",
   "gas-cap": "the executor refused before signing: the gas limit is above maxGas",
   "rpc-error": "the pre-simulation failed without revert data: transport, timeout or rate limit",
   "unproven-failure": "the executor failed with no revert bytes and no refusal prefix: no revert is proven",
-  "insufficient-funds": "the HomeGateway's balance is below the arbitration cost (D-B)",
-  "unexpected-message": "the HomeGateway rejects the message as not the delivered one: a bot bug (R7)",
-  "selector-contradicts-state":
-    "the revert says done, not delivered or not ruled, the state does not: never trusted (R6)",
-  "court-reverted": "the court reverts the creation with a decoded reason (R7 qualifies)",
+  "insufficient-funds": "the HomeGateway's balance is below the arbitration cost",
+  "unexpected-message": "the HomeGateway rejects the message as not the delivered one: a bot bug",
+  "selector-contradicts-state": "the revert says done, not delivered or not ruled, the state does not: never trusted",
+  "court-reverted": "the court reverts the creation with a decoded reason: the revert qualifies for a creation failure",
   "court-reverted-unnamed": "the court reverts the creation with a custom error not in the HomeGateway ABI",
-  "arbitrable-reverted": "executeRuling reverts: the arbitrable, or a shared selector with executed false (R8)",
+  "arbitrable-reverted": "executeRuling reverts: the arbitrable, or a shared selector with executed false",
   "timeout-not-passed": "the creation timeout has not passed on chain time",
   "dispatch-reverted": "the failure's dispatch reverts: Yaho, a reporter or the vouching",
-  "empty-revert": "the call reverts without revert data (R7: never qualifies)",
+  "empty-revert": "the call reverts without revert data: never qualifies for a creation failure",
   "malformed-revert": "the revert data is shorter than a selector or does not decode as its error",
 } as const;
 
@@ -212,7 +211,7 @@ export const CLASSES_BY_CALL: Readonly<Record<DisputeAction, readonly DisputeCla
 
 /**
  * Whether a create reverting with a selector the HomeGateway ABI does not name qualifies for the creation failure.
- * R7 qualifies "any other decoded revert reason (custom error, `Error(string)`, `Panic`)", and the reverts of a real
+ * A decoded court-side revert reason (custom error, `Error(string)`, `Panic`) qualifies, and the reverts of a real
  * court (KlerosCore, a dispute kit) are custom errors of contracts whose ABI the bot does not carry: their selector
  * is proven by the node's revert bytes, only the name is unknown. Set false to make them retry only.
  */
@@ -222,15 +221,15 @@ export interface Classification {
   call: DisputeAction;
   class: DisputeClass;
   action: ClassAction;
-  /** The state read shows the call's effect, or the other call's: the row may close, even under attention (R4). */
+  /** The state read shows the call's effect, or the other call's: the row may close, even under attention. */
   done: boolean;
-  /** create only: this outcome lets the bot send the creation failure (R7); the guards still apply. */
+  /** create only: this outcome lets the bot send the creation failure; the guards still apply. */
   qualifiesForFailure: boolean;
   /** failure only: what the outcome proves about `receivedAt + creationTimeout` on chain time; null: nothing. */
   deadline: "passed" | "not-passed" | null;
   /** The decoded revert of a proven revert that carried bytes. */
   revert: DecodedRevert | null;
-  /** `InsufficientFunds(_required, _available)`: the HomeGateway's demand (R9, D-B). */
+  /** `InsufficientFunds(_required, _available)`: the HomeGateway's demand. */
   funds: { required: bigint; available: bigint } | null;
   /** A short text for logs and the row's `lastError` (which the journal redacts). */
   detail: string;
@@ -340,7 +339,7 @@ export function classify<C extends DisputeAction>(
   });
   const reached = view !== null && (view.done || view.moot);
 
-  // 1. A broadcast transaction is settled first, whatever the state shows (R4).
+  // 1. A broadcast transaction is settled first, whatever the state shows.
   if (outcome.kind === "submitted") {
     const submitted = outcome.outcome;
     if (submitted.status === "pending") {
@@ -358,7 +357,7 @@ export function classify<C extends DisputeAction>(
   // 2. With no state read, nothing is concluded.
   if (view === null) return result("state-unread", "recheck", "the state could not be read after the outcome");
 
-  // 3. Done, or moot, by state only (R6).
+  // 3. Done, or moot, by state only.
   const confirmed = outcome.kind === "submitted" && outcome.outcome.status === "confirmed";
   if (view.done) {
     return confirmed
@@ -378,7 +377,7 @@ export function classify<C extends DisputeAction>(
     return result("not-ruled", "wait", "the ForeignGateway has not received the ruling or the failure");
   }
 
-  // 5. The outcome. A create submits only a request the R1 checks built (R1: "before any create").
+  // 5. The outcome. A create submits only a request the message checks built: they run before any create.
   if (
     call === "create" &&
     (outcome.kind === "simulated" || outcome.kind === "over-soft-cap") &&
@@ -387,7 +386,7 @@ export function classify<C extends DisputeAction>(
     return result(
       "message-unverified",
       "recheck",
-      "the request did not come from the R1 checks on its calldata: build it again with createTx"
+      "the request did not come from the message checks on its calldata: build it again with createTx"
     );
   }
   switch (outcome.kind) {
@@ -433,8 +432,8 @@ export function classify<C extends DisputeAction>(
     // The ForeignGateway's own guard, which no other contract in the tree declares (unlike `RulingAlreadyExecuted`),
     // from a simulation (the lane's, or the executor's before signing) while the state read after it says ruled: the
     // simulation read an older state (a lagging backend). Read again, counting no attempt, so a lag never uses up
-    // `executeRuling.maxAttempts` (R8). It costs simulations only: an arbitrable reverting with this same selector
-    // rechecks every tick without counting and without the R8 warning, so the lane has to bound the rechecks of a row
+    // `executeRuling.maxAttempts`. It costs simulations only: an arbitrable reverting with this same selector rechecks
+    // every tick without counting and without the give-up warning, so the lane has to bound the rechecks of a row
     // (as for create and failure) and warn. A mined revert spent gas and always counts (below), whatever its selector:
     // the simulation before it passed, so `ruled` was already true and the selector is the arbitrable's.
     const simulatedOnly =
@@ -444,7 +443,7 @@ export function classify<C extends DisputeAction>(
         revert,
       });
     }
-    // Any other revert, `RulingAlreadyExecuted` included: the state says executed is false (R8, plan §3.6).
+    // Any other revert, `RulingAlreadyExecuted` included: the state says executed is false.
     return result("arbitrable-reverted", "backoff", `reverts ${reason}`, { revert });
   }
 
@@ -474,11 +473,11 @@ export function classify<C extends DisputeAction>(
     return result("insufficient-funds", "wait-funds", `reverts ${reason}`, { revert, funds: { required, available } });
   }
   if (named(revert, "UnexpectedMessage")) {
-    // A bot bug either way: the lane only builds a create from the R1 checks (createTx), so an unchecked request
+    // A bot bug either way: the lane only builds a create from the message checks (createTx), so an unchecked request
     // reaching here is a bug too. The detail says which one; neither ever qualifies.
     const which = createState.messageVerified
       ? "for a checked message: a bot bug"
-      : "for a request the R1 checks did not build: a bot bug, never a creation failure";
+      : "for a request the message checks did not build: a bot bug, never a creation failure";
     return result("unexpected-message", "park", `reverts ${reason} ${which}`, { revert });
   }
   if (named(revert, "DisputeAlreadyCreated", "CreationFailureAlreadySent")) {

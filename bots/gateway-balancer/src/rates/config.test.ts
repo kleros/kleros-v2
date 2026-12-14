@@ -122,7 +122,7 @@ describe("ratesConfigSchema", () => {
     }
   );
 
-  describe("homeNative targets over the documented Base / Arbitrum / Arc topology ([L2])", () => {
+  describe("homeNative targets over the documented Base / Arbitrum / Arc topology", () => {
     const { topology } = JSON.parse(readFileSync(new URL("../../config/example.json", import.meta.url), "utf8")) as {
       topology: never;
     };

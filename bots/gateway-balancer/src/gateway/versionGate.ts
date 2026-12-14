@@ -40,7 +40,7 @@ export async function readGatewayVersion(chain: ChainClient, address: Address, a
 }
 
 /**
- * The R2 gate of one pair: both gateways must report a version in `supported` (`dispute.supportedGatewayVersions`).
+ * The version gate of a pair: both gateways must report a version in `supported` (`dispute.supportedGatewayVersions`).
  * A read that fails is `unreadable`, never `unsupported`: an RPC outage must not disable the lane and raise the
  * mismatch alert. The home gateway is read first, then the foreign one.
  */

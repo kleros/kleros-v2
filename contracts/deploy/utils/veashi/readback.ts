@@ -5,7 +5,7 @@ import { lightbulbExtraData } from "./network";
 import type { VeashiParameters } from "./parameters";
 
 /**
- * Read-back of the deployed Veashi gateways (decisions [O7]): what each gateway stores, compared with the parameter
+ * Read-back of the deployed Veashi gateways: what each gateway stores, compared with the parameter
  * set and with the other gateway. The two oracle lists must mirror each other, same IDs in the same order: the home
  * oracle i's inbound adapter is the foreign oracle i's outbound adapter and the other way round. Nothing enforces it
  * on-chain, and a mismatch makes `onMessage` revert on the other chain. The HomeGateway's `minThreshold` must not

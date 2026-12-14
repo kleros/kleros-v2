@@ -80,7 +80,7 @@ function redactorFor(config: AppConfig, env: NodeJS.ProcessEnv, secrets: Secrets
 }
 
 /**
- * Platform lane: config and secrets, logger, journal (node:sqlite), chain clients, executor, reconciliation,
+ * The platform: config and secrets, logger, journal (node:sqlite), chain clients, executor, reconciliation,
  * notifier, health. `status` builds the same `CorePorts` shape with inert placeholders and a read-only journal, so
  * it needs neither the key nor any RPC variable.
  */

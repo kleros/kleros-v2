@@ -29,7 +29,7 @@ function isLoopback(host: string): boolean {
 }
 
 /**
- * Owned by the platform lane: scheduling, confirmations, retry/backoff, gas reserves, notifications, journal
+ * Owned by the platform: scheduling, confirmations, retry/backoff, gas reserves, notifications, journal
  * path, health. Every field has a default, so `"platform": {}` is a valid section.
  */
 export const platformConfigSchema = z

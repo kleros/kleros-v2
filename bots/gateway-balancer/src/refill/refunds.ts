@@ -11,7 +11,7 @@ import type {
 import { arbitrationClaimKey } from "./planner";
 
 /**
- * The refill's hold-back of owed refunds (SPEC R9, D-E, A9). Each tick it reads the refund reserve for every collected
+ * The refill's hold-back of owed refunds. Each tick it reads the refund reserve for every collected
  * asset at the block `balances()` stamped, then:
  *
  * - **ages** each owed refund: `owedSince` on its dispute row is the bot clock time the refill first saw it owed (set
@@ -22,7 +22,7 @@ import { arbitrationClaimKey } from "./planner";
  * - says whether the sweep may go on: any reading that is not `owed` or `one-step` (the index behind, an unsupported or
  *   unreadable version, a read error) **blocks** it for the whole pair this tick. Only the refill's planning and its
  *   claim step act on that; open operations keep their withdrawal, transfer and deposit steps. A block that lasts is
- *   warned of once (A9 at once; the index lag or a read error after an hour).
+ *   warned of once (an unsupported or unreadable version at once; the index lag or a read error after an hour).
  *
  * The notifications that fire once keep their state in the `refund:<pair>` and `refund:<pair>:<symbol>` observations,
  * so a restart repeats none of them.
@@ -72,8 +72,8 @@ interface PairMemory {
   status: string;
   reason: string | null;
   /**
-   * The block code last warned about (A9, a lasting index lag, a lasting read error): one warning each until the
-   * reading is ok again.
+   * The block code last warned about (an unsupported or unreadable version, a lasting index lag, a lasting read
+   * error): one warning each until the reading is ok again.
    */
   warned: RefundBlockCode | null;
   behindSince: string | null;
@@ -224,7 +224,7 @@ export class RefundHoldBack {
             `(smallest unit; ${SET_TEXT[refund.set]}), owed since ${owedSince!.toISOString()}. ` +
             `After ${this.holdDays} days it is ` +
             "no longer held back: the refill may sweep these juror fees, and a later claimRefund may then revert " +
-            "InsufficientFees until new fees arrive (D-E).",
+            "InsufficientFees until new fees arrive.",
           dedupKey: `refund:${this.pairId}:${refund.foreignId}:released:${refund.hash}`,
           chainId: asset.chainId,
           action: "None, unless the refund must stay payable: then have the arbitrable claim it before the next sweep.",
@@ -295,7 +295,7 @@ export class RefundHoldBack {
   }
 
   /**
-   * One warning per block code until the reading is ok again: at once for an unsupported or unreadable version (A9);
+   * One warning per block code until the reading is ok again: at once for an unsupported or unreadable version;
    * for the index behind, at once when the pair's dispute lane (whose probe is the index) is off, else once it has been
    * behind for `REFUND_INDEX_WARN_AFTER_MS`; for a read error (the planning tick also fails, for the scheduler's
    * backoff) once every reading has thrown for `REFUND_ERROR_WARN_AFTER_MS`. A read error does not end a lag of the

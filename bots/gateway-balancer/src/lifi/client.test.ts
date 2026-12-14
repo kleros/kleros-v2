@@ -193,7 +193,7 @@ describe("LI.FI client: quotes", () => {
     if (result.kind === "no-route") expect(result.reason).toMatch(/code 1002: No available quotes/);
   });
 
-  it("treats only the quote endpoint's 404 with code 1002 as no-route (decisions [L49])", async () => {
+  it("treats only the quote endpoint's 404 with code 1002 as no-route", async () => {
     const noQuotes = { message: "No available quotes for the requested transfer", code: 1002 };
     expect((await answering(noQuotes, 404).quote(request({}))).kind).toBe("no-route");
     // A 404 without the code (a wrong endpoint path) and code 1002 under another status are failures.
@@ -202,7 +202,7 @@ describe("LI.FI client: quotes", () => {
     await expect(answering(noQuotes, 400).quote(request({}))).rejects.toThrow(/HTTP 400 code 1002/);
   });
 
-  it("treats a fee without the included flag as paid on top, never deducted (decisions [L49])", async () => {
+  it("treats a fee without the included flag as paid on top, never deducted", async () => {
     const body = JSON.parse(fixtureText("quote-base-eth-to-arbitrum-eth.json"));
     for (const fee of body.estimate.feeCosts) delete fee.included;
     const result = await answering(body).quote(request({}));
@@ -234,7 +234,7 @@ describe("LI.FI client: quotes", () => {
 });
 
 /**
- * The tool steering every quote request carries (decisions [L14]): both parameters, never omitted, never empty,
+ * The tool steering every quote request carries: both parameters, never omitted, never empty,
  * each a comma-separated list of tool keys or LI.FI's literal `none`. A request that omits either parameter or sends
  * an empty one fails here, as does a missing request (a local refusal sends nothing).
  */
@@ -261,7 +261,7 @@ async function steeredRequests(allowedTools: string[], requests: RouteRequest[])
   return fetch.urls.map(steering);
 }
 
-/** Every tool the guard decodes, plus LI.FI's fee step; the shipped mainnet allowlist leaves out okx ([L15]). */
+/** Every tool the guard decodes, plus LI.FI's fee step; the shipped mainnet allowlist leaves out okx. */
 const DECODABLE_TOOLS = ["feeCollection", "layerswap", "gasZipBridge", "okx"];
 const baseUsdcToArbEth = request({ fromAsset: ASSETS.baseUsdc, amount: 5_000_000n });
 const baseEthToArbEth = request({ amount: 2n * 10n ** 15n });
@@ -383,7 +383,7 @@ async function judgeRecorded(name: string, config: LifiConfig) {
   return { result, violations, url: fetch.urls[0]! };
 }
 
-describe("LI.FI client: tool steering (decisions [L14])", () => {
+describe("LI.FI client: tool steering", () => {
   it("derives the steerable tools from the guard's own tables", () => {
     // Bridges: the tool each bridge facet of the guard belongs to.
     const facetTools = Object.values(ALLOWED_SELECTORS).flatMap((e) =>
@@ -426,7 +426,7 @@ describe("LI.FI client: tool steering (decisions [L14])", () => {
     for (const url of sent) expect(url).toEqual({ allowBridges: "layerswap,gasZipBridge", allowExchanges: "okx" });
   });
 
-  it("sends Base USDC -> Arbitrum ETH with allowExchanges=none when okx is not allowlisted (as on mainnet, [L15])", async () => {
+  it("sends Base USDC -> Arbitrum ETH with allowExchanges=none when okx is not allowlisted (as on mainnet)", async () => {
     // Recorded live on 2026-10-13: this exact selection returns HTTP 200 with tool layerswap.
     const tools = DECODABLE_TOOLS.filter((t) => t !== "okx");
     expect(await steeredRequests(tools, [baseUsdcToArbEth])).toEqual([
@@ -526,7 +526,7 @@ describe("LI.FI client: recorded steered quotes through the policy", () => {
   });
 
   it.each([0.005, 0.01])(
-    "pins the okx 25-USDC quote at requestSlippage %s: exactly one violation, the minReturn check ([L1])",
+    "pins the okx 25-USDC quote at requestSlippage %s: exactly one violation, the minReturn check",
     async (requestSlippage) => {
       const { result, violations, url } = await judgeRecorded(
         "steered-base-usdc-25-to-base-eth",

@@ -75,8 +75,9 @@ const MESSAGE: DisputeMessageRecord = {
 };
 
 /**
- * The journal and ledger semantics every implementation must satisfy. The seed runs it against `FakeJournal`;
- * the platform lane runs it against the SQLite journal (`describeJournalContract("SqliteJournal", (now) => ...)`).
+ * The journal and ledger semantics every implementation must satisfy. `fakeJournal.test.ts` runs it against
+ * `FakeJournal`; the platform runs it against the SQLite journal
+ * (`describeJournalContract("SqliteJournal", (now) => ...)`).
  * `make` must give the journal `now` as its clock: it reads the real time unless a test sets it.
  */
 export function describeJournalContract(name: string, make: (now: () => Date) => Journal | Promise<Journal>): void {

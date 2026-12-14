@@ -1,7 +1,7 @@
 /**
- * Operator-reviewable values of the generated mainnet configuration (decisions [G6], [L3], [L9]). Review every value
+ * Operator-reviewable values of the generated mainnet configuration. Review every value
  * here before generating `config/mainnet.json` (RUNBOOK, "Mainnet launch"). Addresses of Yaho, Yaru, reporters and
- * adapters are NOT here: they come from the `@kleros/veashi-sdk` getters ([G3]); the gateway addresses come from the
+ * adapters are NOT here: they come from the `@kleros/veashi-sdk` getters; the gateway addresses come from the
  * operator's deploy output.
  */
 
@@ -56,7 +56,7 @@ export const USDC_BASE = {
 } as const;
 
 /**
- * The three Veashi bridges, in the order of the gateways' oracle IDs (CCIP 0, LayerZero 1, Axelar 2, decisions [O11]).
+ * The three Veashi bridges, in the order of the gateways' oracle IDs (CCIP 0, LayerZero 1, Axelar 2).
  * `key` is the SDK's `Bridges` value; `label` names the route.
  */
 export const ORACLE_BRIDGES = [
@@ -68,10 +68,10 @@ export const ORACLE_BRIDGES = [
 export type BridgeKey = (typeof ORACLE_BRIDGES)[number]["key"];
 
 /**
- * The safety margin over the recorded live quotes (decisions [G3]): ×3/2, then rounded up to a multiple of
+ * The safety margin over the recorded live quotes: ×3/2, then rounded up to a multiple of
  * `COST_ROUNDING_WEI` (0.00001 ETH). Defined once in this workspace (and once in `contracts/deploy/utils/veashi/
  * parameters.ts`); the literals below were derived with it from `fixtures/live-quotes-2026-10-13.json`, and the tests
- * recompute them from that fixture with their own arithmetic ([L10]): a changed margin, rounding or literal fails.
+ * recompute them from that fixture with their own arithmetic: a changed margin, rounding or literal fails.
  */
 export const COST_MARGIN = { numerator: 3n, denominator: 2n } as const;
 export const COST_ROUNDING_WEI = 10_000_000_000_000n;
@@ -101,14 +101,14 @@ export const ORACLE_BRIDGING_COST_WEI: Record<BridgeKey, bigint> = {
 };
 
 /**
- * Reporter thresholds (decisions [L3], [O12]), in messages. The section defaults are never the reporter defaults
+ * Reporter thresholds, in messages. The section defaults are never the reporter defaults
  * (20/100): every route gets explicit values.
  *
  * - Base routes (dispute leg) are funded on Base from Base ETH bridging fees, no LI.FI transfer: they keep the small
- *   [L3] values, `targetMessages` at most 10.
+ *   `REPORTER_DEFAULTS` values, `targetMessages` at most 10.
  * - Arbitrum routes (ruling leg) are funded through LI.FI from Base, so a top-up must be a transfer LI.FI routes:
  *   `minTopUpMessages = ceil(0.0012 ETH / costPerMessage)`, `lowWaterMessages = ceil(minTopUpMessages / 3)`,
- *   `targetMessages = lowWaterMessages + minTopUpMessages` (decisions [O12]). Each route then exposes 0.002-0.003 ETH
+ *   `targetMessages = lowWaterMessages + minTopUpMessages`. Each route then exposes 0.002-0.003 ETH
  *   to anyone dispatching through it (pre-audit reporters, RUNBOOK 10.9).
  *
  * A refill near low water costs about `(targetMessages - lowWaterMessages) x costPerMessage`; a drained reporter
@@ -141,12 +141,12 @@ export const REPORTER_THRESHOLDS: Record<
  * ETH paid by the HomeGateway to the arbitrator for one Lightbulb case: the KlerosCoreRuler's
  * `arbitrationCost(extraData)` = `feeForJuror x minJurors` of the contracts' mainnet parameters
  * (`contracts/deploy/utils/veashi/parameters.ts`: 1.3e11 wei x 3 jurors = 3.9e11 wei, about $0.001 at 2500 USD/ETH).
- * A contracts test compares the two ([L7], [O6]).
+ * A contracts test compares the two.
  */
 export const REFERENCE_CASE_COST_ETH = "0.00000039";
 
 /**
- * HomeGateway float in cases (decisions [O6]), lowered for the cheap mainnet test (operator, 2026-10-14): the bot
+ * HomeGateway float in cases, lowered for the cheap mainnet test (operator, 2026-10-14): the bot
  * refills when the HomeGateway's native balance is strictly below low water (300 cases, 0.000117 ETH) and aims at the
  * target (600 cases, 0.000234 ETH); the 300-case gap (0.000117 ETH) stays above the 0.0001 ETH economic minimum, the
  * smallest Base ETH -> Arbitrum ETH transfer live LI.FI quoted (GasZip) and the bot's policy approved on 2026-10-14. These decide when and how high, not the transfer size: a refill
@@ -175,18 +175,18 @@ export const LIFI_LIMITS = [
 ] as const;
 
 /**
- * LI.FI allowlists (decisions [O7], [O13], [L14]; `okx` dropped by the operator, [L15]): exactly what the bot's own
+ * LI.FI allowlists (`okx` dropped by the operator): exactly what the bot's own
  * policy needs to pass the steered LayerSwap and GasZip quotes recorded in
  * `fixtures/lifi-quotes-2026-10-13.json` (`steered-*`), every entry on Base (the only source chain) and justified by
  * one of them (`allowlists.test.ts`: a tool name, `transactionRequest.to`, an approval address or an address decoded
  * from the calldata). Nothing is widened automatically: a new tool is decoded in the guard (`src/lifi/calldata.ts`)
  * first, then added here after review (RUNBOOK 10.12, `lifi-probe`).
  *
- * With these tools the lifi client requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none` ([L14]: the
+ * With these tools the lifi client requests `allowBridges=layerswap,gasZipBridge&allowExchanges=none` (the
  * allowlisted tools the guard decodes, `none` for no exchange). That combination was recorded live (read-only) on
  * 2026-10-13 returning LayerSwap for Base USDC 5 and 8.6 -> Arbitrum ETH and Base ETH 0.0034 -> Arbitrum ETH. `okx`
  * was removed because with it (`allowExchanges=okx`) the Base USDC 5 class routed through an okx swap plus GasZip, a
- * step the guard always rejects (its 1-wei minReturn check, [L1]), so a USDC refill would have stalled on a quote the
+ * step the guard always rejects (its 1-wei minReturn check), so a USDC refill would have stalled on a quote the
  * bot never signs; same-chain USDC -> ETH on Base stays deferred.
  *
  * - Tools: `feeCollection` (LI.FI's fee step in every quote), `layerswap` (Base ETH 0.002 and Base USDC 5 to Arbitrum
@@ -194,7 +194,7 @@ export const LIFI_LIMITS = [
  * - Targets and spenders: the LI.FI Diamond, every steered quote's `transactionRequest.to` and approval address.
  * - Swap contracts (`SwapData.callTo`/`approveTo`): LI.FI's fee collector, the fee step of every quote.
  * - Fee recipients: LI.FI's fee wallet, the payee of the fee forwarder in every steered quote's calldata. An
- *   observation from the fixture: verify it with LI.FI before launch (`src/lifi/README.md`, decisions [L41]).
+ *   observation from the fixture: verify it with LI.FI before launch (`src/lifi/README.md`).
  * - LayerSwap depositories: the depository the steered LayerSwap quotes (ETH and USDC input alike) pay. Verify it
  *   with LayerSwap before launch.
  */
@@ -213,14 +213,14 @@ export const LIFI_ALLOWLISTS = {
 } as const;
 
 /**
- * Chainlink USD feeds (decisions [L9]). Source: Chainlink data feeds, https://docs.chain.link/data-feeds/price-feeds/
+ * Chainlink USD feeds. Source: Chainlink data feeds, https://docs.chain.link/data-feeds/price-feeds/
  * addresses (Arbitrum One and Base mainnet), as recorded in `src/rates/example-config.json`. All answer with 8
  * decimals. Heartbeats recorded from the same pages: ETH/USD 86400 s on Arbitrum and 1200 s on Base, USDC/USD 86400 s
  * on both. `freshnessSeconds`:
  *
  * - ETH/USD 3600 s on both chains. On Base that is the 1200 s heartbeat with a margin. On Arbitrum the feed updates
  *   when the price moves past its deviation threshold, usually within the hour, but only its 86400 s heartbeat is
- *   guaranteed: a quiet hour leaves it stale (decisions [L7]). The aggregator then drops it and the Chainlink family
+ *   guaranteed: a quiet hour leaves it stale. The aggregator then drops it and the Chainlink family
  *   still counts through Base ETH/USD; `price-unavailable` needs both Chainlink ETH/USD feeds stale, or CoinGecko
  *   down (RUNBOOK 10.11).
  * - USDC/USD 90000 s on both chains: the 86400 s heartbeat plus a margin.
@@ -247,7 +247,7 @@ export const COINGECKO = {
 } as const;
 
 /**
- * Two families, Chainlink and CoinGecko, both required for a price (decisions [L9]): one provider outage stops rate
+ * Two families, Chainlink and CoinGecko, both required for a price: one provider outage stops rate
  * updates (`price-unavailable`) instead of publishing a single-source price.
  */
 export const MIN_PRICE_SOURCES = 2;

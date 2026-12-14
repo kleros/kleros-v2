@@ -55,7 +55,7 @@ export function parseConfig(raw: unknown): AppConfig {
 }
 
 /**
- * Each secret has its own variable (decisions [L33], [L38]): every key of the composed configuration whose name ends
+ * Each secret has its own variable: every key of the composed configuration whose name ends
  * in `Env` names an environment variable, and none may name the private key's variable, the configuration path
  * variable, a topology `rpcUrlEnv` or the Slack webhook variable unless it is that key itself. Otherwise one secret
  * would be sent where another is expected (a key posted as a webhook URL, an RPC URL sent as a price API key).

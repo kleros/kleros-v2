@@ -65,9 +65,9 @@ the route is refused. A reporter returning the zero address passes.
 
 A failed `feeToken()` read is never taken as native fees by itself. It passes only when the read **reverts** and the
 reporter's runtime bytecode cannot dispatch `feeToken()` at all: no `PUSH4` of its selector and no `DELEGATECALL`,
-outside the Solidity metadata trailer. That is the LayerZero and Axelar case. The frozen `ChainClient` port carries
+outside the Solidity metadata trailer. That is the LayerZero and Axelar case. The `ChainClient` port carries
 only the platform's error message, so a revert is recognised by the platform's fixed suffix marker alone
-(`revertData=0x<hex>` or `revertData=none`, decisions [L42]), never by the word "reverted". Any other failure
+(`revertData=0x<hex>` or `revertData=none`), never by the word "reverted". Any other failure
 (transport, timeout, empty return data, an unknown error) is not a revert.
 
 The preflight is **unavailable** when:

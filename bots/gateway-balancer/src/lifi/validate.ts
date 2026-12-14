@@ -3,7 +3,7 @@ import { NATIVE } from "../domain";
 import type { LifiConfig } from "./config";
 
 /**
- * Cross-checks of the `lifi` section against the topology that its zod schema cannot see (decisions [L36]). Each
+ * Cross-checks of the `lifi` section against the topology that its zod schema cannot see. Each
  * `limits[]` entry names a topology chain and an asset whose decimals it repeats: the chain's `nativeDecimals` for
  * `native`, the collected asset's decimals for a token (the wrapped native has the native unit's decimals). A wrong
  * `decimals` would scale the per-transfer and daily limits by a power of ten. Returns every problem; empty is valid.

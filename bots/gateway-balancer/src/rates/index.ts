@@ -52,7 +52,7 @@ function resolveTarget(
 ): GatewayRateTarget {
   const path = `rates.pairs.${pair.id}.targets`;
   if (targetConfig === "homeNative") {
-    // [L2]: when both chains have the same native currency, homeNativeRate is fixed at 1e18 (RATE_PRECISION). A loop
+    // When both chains have the same native currency, homeNativeRate is fixed at 1e18 (RATE_PRECISION). A loop
     // would price that currency in the quote (ETH/USD on Base) and ratchet the rate away from 1e18 every cooldown.
     const nativeOf = (chainId: number) => chains.find((chain) => chain.id === chainId)?.nativeSymbol.toUpperCase();
     const foreign = nativeOf(pair.foreignChainId);

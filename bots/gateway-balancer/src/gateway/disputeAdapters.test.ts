@@ -311,7 +311,7 @@ describeDisputeGatewayContract("the adapters over FakeChainClient", () => {
   };
 });
 
-describe("the version gate (R2)", () => {
+describe("the version gate", () => {
   const versionOf = (value: string | null | Error) => ({
     version: async () => {
       if (value instanceof Error) throw value;

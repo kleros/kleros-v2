@@ -5,7 +5,7 @@ import type { Address, Hex, OperationId, TxRequest } from "../domain";
 // `revertData=none`. They are not the only failures: a `failed` error without one of them is not therefore a contract
 // revert (see `SubmitOutcome` "failed").
 
-/** Shutdown, an expired wait budget, a crash before signing or an RPC failure that is not a revert ([L57], [L65]). */
+/** Shutdown, an expired wait budget, a crash before signing or an RPC failure that is not a revert. */
 export const ABORTED = "aborted:";
 /** The operator gas reserve cannot pay for the transaction's gas (README "Gas reserve"). */
 export const GAS_RESERVE = "gas-reserve:";

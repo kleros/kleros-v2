@@ -35,7 +35,7 @@ export const refillConfigSchema = z
     /** How the HomeGateway is funded: a plain native transfer to its `receive()`, the only method. */
     depositMethod: depositMethodSchema.default("nativeTransfer"),
     /**
-     * An ambiguous `Transfers` deferral (`insufficient-holding:` or an unrecognised reason, decisions [L20]) is
+     * An ambiguous `Transfers` deferral (`insufficient-holding:` or an unrecognised reason) is
      * retried at most this many consecutive times before the operation goes to `attention`.
      */
     maxAmbiguousDeferrals: z.number().int().positive().default(10),
@@ -47,7 +47,7 @@ export const refillConfigSchema = z
 export type RefillConfig = z.infer<typeof refillConfigSchema>;
 
 /**
- * The `refund` section (SPEC R9, D-E), read by the refill lane: a refund the ForeignGateway owes (sets (i)-(iii)) is
+ * The `refund` section, read by the refill lane: a refund the ForeignGateway owes (sets (i)-(iii)) is
  * held back from the sweep for `holdDays` days after the bot first saw it owed (`owedSince` on the dispute row), then
  * released to it. `"refund": {}` (or no section) parses to the defaults.
  */

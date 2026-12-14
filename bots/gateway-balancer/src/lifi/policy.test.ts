@@ -285,7 +285,7 @@ describe("route provider over the recorded quotes", () => {
     expect(arc.kind).toBe("quote");
   });
 
-  describe("continuation legs of a bridge-then-swap (decisions [L43], [L50])", () => {
+  describe("continuation legs of a bridge-then-swap", () => {
     // The intermediate (Base USDC here, delivered by this operation's bridge from Arc) is allowlisted, as the operator
     // names the intermediates it accepts, but has no limit entry of its own; the recorded Base USDC -> Base ETH swap
     // stands for the continuation.
@@ -327,7 +327,7 @@ describe("route provider over the recorded quotes", () => {
         expect(routeProvider.recheck(swap, result.quote, { continuationOf: parent })).toEqual([]);
     });
 
-    it("rejects a continuation whose input is not in allowedAssets (decisions [L50])", async () => {
+    it("rejects a continuation whose input is not in allowedAssets", async () => {
       const { routeProvider } = provider(SIGNER, undefined, {
         ...lifi,
         allowedAssets: approving.allowedAssets.filter((a) => a.address !== BASE_USDC),
@@ -369,7 +369,7 @@ describe("route provider over the recorded quotes", () => {
     });
   });
 
-  describe("re-evaluation of a persisted quote (decisions [L44])", () => {
+  describe("re-evaluation of a persisted quote", () => {
     async function persisted() {
       const { routeProvider } = provider();
       const result = await routeProvider.quote(baseUsdc(100_000_000n));
@@ -497,7 +497,7 @@ describe("route provider over the recorded quotes", () => {
   });
 });
 
-describe("lifi configuration against the topology (decisions [L36])", () => {
+describe("lifi configuration against the topology", () => {
   it("accepts limits whose decimals match the topology assets", () => {
     const config = mainnetConfig();
     expect(validateLifiConfig(config.lifi, config.topology)).toEqual([]);

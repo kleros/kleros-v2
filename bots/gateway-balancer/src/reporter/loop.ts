@@ -70,7 +70,7 @@ export interface LegState {
   /** Route-native output credited by `Transfers` to `bridging:<route>` on the reporter's chain. */
   received: bigint;
   transferFailed: boolean;
-  /** Consecutive ambiguous `Transfers` deferrals of this leg (absent in operations journaled before run 005). */
+  /** Consecutive ambiguous `Transfers` deferrals of this leg (absent in operations journaled before it existed). */
   deferrals?: number;
   /** When the first of them happened (ISO time); the age limit runs from it. */
   deferredSince?: string | null;
@@ -90,7 +90,7 @@ export interface FundingState {
 }
 
 export interface RefundState {
-  /** `not-submitted`: the route was suspended at a resume before the funding submit (decisions [L30]). */
+  /** `not-submitted`: the route was suspended at a resume before the funding submit. */
   outcome: "failed" | "reverted" | "not-submitted";
   detail: string;
   hash: Hex | null;
@@ -111,7 +111,7 @@ interface FundingGate {
 const NOTIFY_PREFIX = "reporter";
 
 /**
- * The closed set of `Transfers` deferral codes (decisions [L20]); a reason is `<code>: free text`. `no-route:`,
+ * The closed set of `Transfers` deferral codes; a reason is `<code>: free text`. `no-route:`,
  * `policy-rejected:` and `price-unavailable:` are transient (nothing started, retried every tick, never `attention`
  * by count alone); `allocations-mismatch:` is a programming error (`attention` at once); `insufficient-holding:` and
  * any unrecognised reason are ambiguous (a credit this operation expects is missing) and bounded.
@@ -127,7 +127,7 @@ export function classifyDeferral(reason: string): DeferralKind {
   return "ambiguous";
 }
 
-/** A submit `failed` before signing because of shutdown or an expired wait budget (decisions [L57], [L61]). */
+/** A submit `failed` before signing because of shutdown or an expired wait budget. */
 export function isAborted(error: string): boolean {
   return error.startsWith("aborted:");
 }
@@ -185,7 +185,7 @@ export class ReporterFundingLoop implements Loop {
 
   private async run(tick: TickContext): Promise<TickResult> {
     const { journal } = this.deps.ports;
-    // Suspension and preflight first (decisions [L30]): an open operation never reaches its funding submit for a
+    // Suspension and preflight first: an open operation never reaches its funding submit for a
     // reporter that turned ERC20-fee, lost its code or cannot be evaluated while its sources were in flight.
     let reason: string | null;
     let unavailable: string | null = null;
@@ -716,7 +716,7 @@ export class ReporterFundingLoop implements Loop {
       lastError: `funding ${refund.detail}`,
     });
     if (refund.outcome === "failed" && isAborted(refund.detail.slice("failed: ".length))) {
-      // Shutdown or an expired wait budget before signing (decisions [L61]): not a rejection. The next tick retries
+      // Shutdown or an expired wait budget before signing: not a rejection. The next tick retries
       // from the holding under a new operation's key, with no notification, no suspension and no deferral.
       this.deps.ports.logger.info("reporter funding aborted before signing; retried next tick", {
         loop: this.id,

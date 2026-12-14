@@ -9,7 +9,7 @@ const SECRET_ENV_NAME = /(KEY|SECRET|TOKEN|PASSWORD|WEBHOOK|RPC_URL|_URL)$/i;
  * Removes secrets from free text: every configured secret value (the private key, every RPC URL, webhook URLs, any
  * environment value whose name looks secret) and, as a second net, any URL at all, since RPC and webhook URLs may
  * embed credentials. Matching ignores case (a library may print a key checksummed, upper-cased or lower-cased), and a
- * hex secret is also found in its bare form without `0x` (decisions [L45]).
+ * hex secret is also found in its bare form without `0x`.
  */
 export class Redactor {
   private readonly pattern: RegExp | null;

@@ -3,7 +3,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { toFunctionSelector } from "viem";
 import { describe, expect, it } from "vitest";
 
-/** Structural guarantees over the whole bot's source (decisions [L48]); test files are not shipped code. */
+/** Structural guarantees over the whole bot's source; test files are not shipped code. */
 const SRC = resolve(__dirname, "..");
 
 function sourceFiles(dir = SRC): string[] {
@@ -35,7 +35,7 @@ const SIGNING_FUNCTIONS = [
 ];
 const SIGNING_API = new RegExp(`\\b(${SIGNING_FUNCTIONS.join("|")})\\s*\\(`, "g");
 
-/** Pause and governance entry points the bot never calls (CLAUDE.md, spec 2.2). Explicit names, no patterns. */
+/** Pause and governance entry points the bot never calls. Explicit names, no patterns. */
 const FORBIDDEN_FUNCTIONS = [
   "pause()",
   "unpause()",
@@ -51,7 +51,7 @@ const FORBIDDEN_FUNCTIONS = [
   "upgradeToAndCall(address,bytes)",
   "changeGuardian(address)",
   "executeGovernorProposal(address,uint256,bytes)",
-  // The two-step gateways' governor-only setters (SPEC R12). Not the HomeGateway's `withdraw(address,uint256)`: names
+  // The two-step gateways' governor-only setters. Not the HomeGateway's `withdraw(address,uint256)`: names
   // are matched, and the refill unwraps WETH with `withdraw(uint256)`. Nor the keeper-callable rate setters.
   "changeArbitrator(address)",
   "changeForeignGateway(address)",
@@ -107,7 +107,7 @@ function forbiddenInText(text: string): string[] {
   return found;
 }
 
-describe("source structure (L48)", () => {
+describe("source structure", () => {
   it("uses a signing API only in src/platform/executor, and only derives the address in src/platform/index.ts", () => {
     const files = sourceFiles();
     expect(files.length).toBeGreaterThan(10);

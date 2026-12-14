@@ -134,7 +134,7 @@ function encodeDisputeMessageCall(message: DisputeMessage): Hex {
   return encodeFunctionData({ abi: homeGatewayAbi, functionName: "createReceivedDispute", args: [message] });
 }
 
-describe("checkCreateMessage (R1)", () => {
+describe("checkCreateMessage", () => {
   it("builds the create from the stored bytes when both checks pass on its calldata", () => {
     const data = encodeDisputeMessage(MESSAGE);
     const check = checkCreateMessage(input(data));

@@ -81,7 +81,7 @@ function setup(options: { sameChain?: boolean; supported?: string[]; confirmatio
   return { foreign, home, foreignChain, homeChain, feeReads, journal, reserve, dispute, indexed };
 }
 
-describe("refund reserve (R9): the owed sets at one block", () => {
+describe("refund reserve: the owed sets at one block", () => {
   it("counts (i) executed, unclaimed; (ii) failure received, unexecuted; (iii) failure sent, unreceived", async () => {
     const env = setup();
     const executed = env.dispute(100n);
@@ -210,7 +210,7 @@ describe("refund reserve (R9): the owed sets at one block", () => {
   });
 });
 
-describe("refund reserve (R9): the probe-caught-up gate", () => {
+describe("refund reserve: the probe-caught-up gate", () => {
   it("is index-behind when disputeIDtoHash(cursor) is not zero at the block, reading nothing more", async () => {
     const env = setup();
     env.dispute(100n);
@@ -233,7 +233,7 @@ describe("refund reserve (R9): the probe-caught-up gate", () => {
   });
 });
 
-describe("refund reserve (A9): the version gate", () => {
+describe("refund reserve: the version gate", () => {
   it("is 0 (one-step) only when both gateways are 0.8.0, with no read past version()", async () => {
     const env = setup();
     env.dispute(100n);
@@ -294,7 +294,7 @@ describe("refund reserve (A9): the version gate", () => {
 const foreignReads = (env: ReturnType<typeof setup>) =>
   env.foreign.reads.filter((read) => read.method !== "version").map((read) => [read.method, read.blockNumber]);
 
-describe("refund reserve (R9): what the probe's depth confirms is not read again", () => {
+describe("refund reserve: what the probe's depth confirms is not read again", () => {
   it("reads a dispute that never owes again, or one of another fee token, once; one that may owe, always", async () => {
     const env = setup();
     const ruled = env.dispute(100n); // a ruling, executed: never owes

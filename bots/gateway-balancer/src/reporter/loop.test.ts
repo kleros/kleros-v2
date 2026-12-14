@@ -533,12 +533,12 @@ describe("createReporterLoops", () => {
   });
 });
 
-// ------------------------------------------------------------------------------------------------ follow-up 005
+// ------------------------------------------------------------------------- deferrals, suspensions and credits back
 
 /**
  * `Transfers` with the real `LifiTransfers.start` semantics for a missing source holding: before it starts a
  * transfer it checks every allocation's `eoa` holding on the source chain and defers with the
- * `insufficient-holding:` code ([L20]) instead of throwing, as the fake's ledger debit would. Otherwise it delegates.
+ * `insufficient-holding:` code instead of throwing, as the fake's ledger debit would. Otherwise it delegates.
  */
 class HoldingCheckedTransfers implements Transfers {
   constructor(
@@ -589,7 +589,7 @@ async function homeRouteWithLostCredit(h: Harness, transfers: Transfers): Promis
   return { op: op! };
 }
 
-describe("reporter funding loop, follow-up 005", () => {
+describe("reporter funding loop, multi-asset legs, suspensions and transfer deferrals", () => {
   it("home-chain route of a multi-asset pair: one operation with a same-unit leg and a cross-asset leg", async () => {
     const h = harness();
     soloEthPair(h, ROUTES.ethHome);
@@ -804,7 +804,7 @@ describe("reporter funding loop, follow-up 005", () => {
   });
 });
 
-describe("reporter funding loop, follow-up 006", () => {
+describe("reporter funding loop, an unavailable preflight, deferral resets and credits back", () => {
   it("a failed feeToken() read defers with a warning: no suspension, no funding, funds once readable", async () => {
     const h = harness();
     soloEthPair(h, ROUTES.ethForeign);
@@ -984,7 +984,7 @@ describe("reporter funding loop, follow-up 006", () => {
       expect(h.ports.notifier.bySeverity("critical")[0]!.operationId).toBe(op!.id);
     });
 
-    it("follow-up 008: credits back a failed funding only when it was never signed", async () => {
+    it("credits back a failed funding only when it was never signed", async () => {
       // Never signed (the executor's record is `failed` with no hash and no signed raw transaction): credited back.
       const unsigned = failedFunding();
       await unsigned.loop(ROUTES.ethForeign).tick(unsigned.tickCtx());
@@ -1016,7 +1016,7 @@ describe("reporter funding loop, follow-up 006", () => {
   });
 });
 
-describe("reporter funding loop, follow-up 007", () => {
+describe("reporter funding loop, the funding gate of an open operation", () => {
   const ERC20_FEE = {
     ok: false,
     reasons: ["reporter pays its fees in the ERC20 feeToken 0xfe; only reporters paying native fees are supported"],
@@ -1168,7 +1168,7 @@ describe("reporter funding loop, follow-up 007", () => {
   });
 });
 
-describe("reporter funding loop, follow-up 009", () => {
+describe("reporter funding loop, aborted submits", () => {
   const ABORTED = "aborted: shutdown revertData=none";
 
   it("an aborted funding retries under a new key: no notification, no suspension, no spent budget", async () => {
@@ -1242,7 +1242,7 @@ describe("reporter funding loop, follow-up 009", () => {
   });
 });
 
-describe("reporter funding loop, follow-up 010", () => {
+describe("reporter funding loop, need-sized transfers of a leftover holding", () => {
   const usdc6 = (n: string) => parseUnits(n, 6);
   const need = 81n * COST.eth; // 0.0162 ETH = 40.5 USDC at the scripted rate
 
@@ -1313,7 +1313,7 @@ describe("reporter funding loop, follow-up 010", () => {
       await leftover(h, scenario.asset, scenario.amount, scenario.limit);
       const plan = await planFunding(h.plannerDeps("eth-home"), h.route(ROUTES.ethHome));
       if (plan.kind !== "fund") throw new Error(`expected a fund plan, got ${plan.kind}`);
-      // The format journaled before run 010: no transferAmount, and an expectedOutput of the whole holding.
+      // The earlier payload format: no transferAmount, and an expectedOutput of the whole holding.
       const legs = plan.legs.map(({ transferAmount: _, ...leg }) => ({
         ...leg,
         expectedOutput:
@@ -1338,7 +1338,7 @@ describe("reporter funding loop, follow-up 010", () => {
       expect(JSON.stringify(payload, (_, v) => (typeof v === "bigint" ? `${v}` : v))).not.toContain("transferAmount");
       const op = await h.ports.journal.createOperation({
         kind: "reporter-funding",
-        description: "journaled before run 010",
+        description: "journaled in the earlier payload format",
         scopes: [bridging(ROUTES.ethHome)],
         pairId: "eth-home",
         routeId: ROUTES.ethHome,

@@ -5,7 +5,7 @@ import { chargesL1DataFee } from "./l1DataFee";
 /**
  * Whether each chain charges an L1 data fee (OP-stack), decided by hand. `OP_STACK_CHAIN_IDS` is a literal set, so a
  * chain added to the shipped topology must be classified here first: an OP-stack chain missing from the set would get
- * no L1 data fee in the gas reserve (review finding F5).
+ * no L1 data fee in the gas reserve.
  */
 const CLASSIFIED: Record<number, boolean> = {
   42161: false, // Arbitrum One: the L1 cost is folded into the gas limit

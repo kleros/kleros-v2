@@ -16,7 +16,7 @@ import type { Address, ChainId, Hex, TxRequest } from "../domain";
 import type { DisputeMessage, HomeReceivedDispute, MessageCheck } from "../ports";
 
 /**
- * The dispute message of the two-step gateways, kept exact (SPEC R1). The HomeGateway stores the `keccak256` of the
+ * The dispute message of the two-step gateways, kept exact. The HomeGateway stores the `keccak256` of the
  * delivered `abi.encode(IForeignGateway.DisputeMessage)` and `createReceivedDispute` accepts only a message that
  * re-encodes to those bytes, its `templateUri` included, which the dispute hash does not cover. So the bot builds the
  * create from the delivered bytes themselves and checks the argument decoded back from that calldata: the hash of
@@ -159,7 +159,7 @@ export interface CreateCheckInput {
 }
 
 /**
- * The R1 checks, pure, on the exact calldata. The calldata is the selector and the stored bytes; the argument is
+ * The message checks, pure, on the exact calldata. The calldata is the selector and the stored bytes; the argument is
  * decoded back from that calldata, then
  * - `keccak256(abi.encode(argument))` must equal `messageHash`, and
  * - the dispute hash recomputed from the argument must equal `hash`.

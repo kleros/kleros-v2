@@ -12,7 +12,7 @@ import type {
 } from "../ports";
 import { checkGatewayVersions } from "./versionGate";
 
-/** The one-step gateways' `version()`: they have no `pendingRefunds` and no refund path, so nothing is owed (A9). */
+/** The one-step gateways' `version()`: they have no `pendingRefunds` and no refund path, so nothing is owed. */
 export const ONE_STEP_GATEWAY_VERSION = "0.8.0";
 
 const ZERO_HASH = /^0x0{64}$/;
@@ -65,7 +65,7 @@ export interface RefundReserveDeps {
 }
 
 /**
- * The refund reserve over the two-step gateways (SPEC R9, A9), from chain reads only:
+ * The refund reserve over the two-step gateways, from chain reads only:
  *
  * 1. Both gateways' `version()` (at the head, as the dispute lane's gate reads it). Both `0.8.0`: `one-step`, nothing
  *    owed, with no other read. Any other version that is not supported, or none: `unsupported`. A read that fails:

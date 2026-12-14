@@ -43,10 +43,10 @@ import { createDisputeLoops } from "./index";
 import { bufferedGas } from "./loop";
 
 /**
- * The dispute lane end to end on one Anvil (SPEC S7), deployed as contracts/deploy/03-veashi-mock.ts deploys it: a
+ * The dispute lane end to end on one Anvil, deployed as contracts/deploy/03-veashi-mock.ts deploys it: a
  * YahoMock and a YaruMock per leg over one Hashi, a ReporterMock and an AdapterMock per oracle per leg (dispatcher: the
  * gateway), both gateways behind UUPS proxies, KlerosCoreRuler in manual mode as the court and a GatewayLightbulb as
- * the arbitrable. The test plays the Yaru relayer (D-C): it parses `MessageDispatched` and calls
+ * the arbitrable. The test plays the Yaru relayer: it parses `MessageDispatched` and calls
  * `YaruMock.executeMessages`. The bot runs as in production: the factory, the real adapters over `ViemChainClient`,
  * the real executor signing with the bot's key, a SQLite journal and a redactor holding a secret and the RPC URL.
  */
@@ -384,7 +384,7 @@ describe("the dispute lane on Anvil", () => {
     expect(notifier.sent).toEqual([]);
   });
 
-  it("waits for funds on InsufficientFunds, publishes the demand, and creates once funded (D-B)", async () => {
+  it("waits for funds on InsufficientFunds, publishes the demand, and creates once funded", async () => {
     const balance = await homeBalance();
     await call(stack.home, stack.accounts.governor, stack.contracts.homeGateway, homeGatewayAbi, "withdraw", [
       stack.accounts.governor,
@@ -453,7 +453,7 @@ describe("the dispute lane on Anvil", () => {
     expect((await row(foreignId)).stage).toBe("done");
   });
 
-  it("fails a dispute whose final create the court reverts past its timeout, then refunds (R7, R8)", async () => {
+  it("fails a dispute whose final create the court reverts past its timeout, then refunds", async () => {
     const ruler = testContract("KlerosCoreRuler");
     const setMode = (functionName: string, args: readonly unknown[]) =>
       call(stack.home, stack.accounts.ruler, stack.contracts.ruler, ruler.abi, functionName, [
@@ -556,7 +556,7 @@ describe("the dispute lane on Anvil", () => {
     }
   });
 
-  it("never fails a dispute short of funds past its timeout, and creates it once funded (D-B, D-A)", async () => {
+  it("never fails a dispute short of funds past its timeout, and creates it once funded", async () => {
     const balance = await homeBalance();
     await call(stack.home, stack.accounts.governor, stack.contracts.homeGateway, homeGatewayAbi, "withdraw", [
       stack.accounts.governor,
@@ -586,7 +586,7 @@ describe("the dispute lane on Anvil", () => {
       ["critical", `dispute:${PAIR}:waiting-funds-overdue`],
     ]);
 
-    // Creation stays possible past the deadline (R6): funded, the final attempt passes and the bot creates it.
+    // Creation stays possible past the deadline: funded, the final attempt passes and the bot creates it.
     await send(stack.home, stack.accounts.governor, stack.contracts.homeGateway, "0x", { value: balance });
     clock.offsetMs += HOUR_MS;
     await cycle();
@@ -597,7 +597,7 @@ describe("the dispute lane on Anvil", () => {
     expect(await summary()).toMatchObject({ waitingFunds: { count: 0 }, failureDue: 0 });
   });
 
-  it("raises one critical for an unknown delivery and never services it (R10)", async () => {
+  it("raises one critical for an unknown delivery and never services it", async () => {
     // A message that passed the threshold at home without coming from the ForeignGateway: forged here by pointing the
     // HomeGateway's yaru at the relayer EOA for one call.
     const { messages } = await stack.requestSwitch();
@@ -633,7 +633,7 @@ describe("the dispute lane on Anvil", () => {
     expect(rows.at(-1)).toMatchObject({ stage: "created" });
   });
 
-  it("keeps the ledger audit green and the measured gas under the default caps (R5, R11)", async () => {
+  it("keeps the ledger audit green and the measured gas under the default caps", async () => {
     const sent = notifier.sent.length;
     await auditLedger();
     const [native] = await journal.observations(`ledger:${CHAIN_ID}:native`);

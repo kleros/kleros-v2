@@ -60,7 +60,7 @@ export function maxCostOf(record: TransactionRecord): bigint {
 }
 
 /**
- * The operator gas reserve of one chain (decisions [L26], [L28]): the native balance and the transaction count read
+ * The operator gas reserve of one chain: the native balance and the transaction count read
  * at the same block, minus the native `eoa` holdings of the ledger, minus the maximum cost of this chain's
  * nonce-holding records whose nonce is not yet in that block (a mined record is already in the balance). The
  * executor's pre-signing check and the `gas:<chainId>` monitor both use this.

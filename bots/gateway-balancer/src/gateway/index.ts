@@ -65,7 +65,7 @@ export function createDisputeGateways(ports: Pick<CorePorts, "config" | "chains"
 }
 
 /**
- * The refund reserve (R9) of every pair, over the dispute gateways and the journal's probe cursor. Only the refill
+ * The refund reserve of every pair, over the dispute gateways and the journal's probe cursor. Only the refill
  * reads it: the reporter lane's `balances()` is left as it was. It confirms at the depth of the pair's probe (the
  * dispute lane's `confirmations`, else the foreign chain's). No chain I/O here.
  */

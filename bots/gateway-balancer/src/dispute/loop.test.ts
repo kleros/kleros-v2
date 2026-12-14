@@ -244,8 +244,8 @@ function setup(
     BigInt(pair.foreignChainId),
     pair.foreignGateway
   );
-  // R7 guards b and c hold unless a test says otherwise: both default oracles have a home reporter, oracle 0's is the
-  // pair's home route (ready by the reporter lane's observation), oracle 1's no route serves.
+  // Creation-failure guards b and c hold unless a test says otherwise: both default oracles have a home reporter,
+  // oracle 0's is the pair's home route (ready by the reporter lane's observation), oracle 1's no route serves.
   home.reporters.set(0n, EXAMPLE_ADDRESSES.reporterHomeToUsdc);
   home.reporters.set(1n, UNROUTED_REPORTER);
   const route = options.route === undefined ? READY_ROUTE : options.route;
@@ -378,7 +378,7 @@ describe("dispute lane: discovery", () => {
     expect(await h.ports.journal.getDisputeCursor(PAIR, "home-log")).toBe(1001n);
   });
 
-  it("raises one critical per unknown delivery and never services it (R10)", async () => {
+  it("raises one critical per unknown delivery and never services it", async () => {
     const h = setup();
     const forged = h.foreign.createDispute(); // used for its message only
     h.foreign.disputes.delete(forged.foreignId);
@@ -428,7 +428,7 @@ describe("dispute lane: discovery", () => {
     expect(h.ports.notifier.sent).toHaveLength(2);
   });
 
-  it("never stores a delivery for a dispute the ForeignGateway has not relayed: one critical (R10)", async () => {
+  it("never stores a delivery for a dispute the ForeignGateway has not relayed: one critical", async () => {
     const h = setup();
     const dispute = h.dispute({ relayed: false });
     await h.tickForeign();
@@ -443,7 +443,8 @@ describe("dispute lane: discovery", () => {
     expect(critical[0]!.title).toContain("Unknown dispute");
     expect(critical[0]!.body).toContain("dispute #1, which the ForeignGateway has not relayed");
     expect((await h.summary()).unknownDeliveries).toBe(1);
-    // Relayed afterwards: R10 no longer holds; the delivered message is read again (with one warning) and created.
+    // Relayed afterwards: it is no longer an unknown delivery; the delivered message is read again (with one
+    // warning) and created.
     dispute.data.relayed = true;
     h.ports.clock.advance(3_600_000);
     await h.tickForeign();
@@ -491,7 +492,7 @@ describe("dispute lane: the ruling path", () => {
     expect(await h.summary()).toMatchObject({ disputes: 1, stages: { done: 1 }, inFlight: 0 });
   });
 
-  it("marks a dispute created by someone else done by state, with no submit and no notification (R6)", async () => {
+  it("marks a dispute created by someone else done by state, with no submit and no notification", async () => {
     const h = setup();
     const dispute = h.dispute();
     await h.tickForeign();
@@ -553,7 +554,7 @@ describe("dispute lane: the ruling path", () => {
     expect(h.ports.notifier.sent).toEqual([]);
   });
 
-  it("retries a refusal after the backoff under a new operation and key, counting no attempt (R3, S9 c)", async () => {
+  it("retries a refusal after the backoff under a new operation and key, counting no attempt", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -564,7 +565,7 @@ describe("dispute lane: the ruling path", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "aborted", openOperationId: null });
     expect((await h.row(1n)).attempts.create).toBe(0);
-    // S9 c: one warning, and nothing again before backoff.initialMs (not one failed operation per tick).
+    // One warning, and nothing again before backoff.initialMs (not one failed operation per tick).
     await h.tickHome();
     expect(h.ports.executor.submissions).toHaveLength(1);
     expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.title)).toEqual([
@@ -655,7 +656,7 @@ describe("dispute lane: the ruling path", () => {
     expect((await h.row(1n)).stage).toBe("created");
   });
 
-  it("marks a replaced transaction attention once, stops sending, and closes the row by state (R4)", async () => {
+  it("marks a replaced transaction attention once, stops sending, and closes the row by state", async () => {
     const h = setup();
     const dispute = h.dispute();
     await h.tickForeign();
@@ -680,7 +681,7 @@ describe("dispute lane: the ruling path", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("marks a pending create attention once when resolve returns unknown, and sends nothing more (R4)", async () => {
+  it("marks a pending create attention once when resolve returns unknown, and sends nothing more", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -750,7 +751,7 @@ describe("dispute lane: the ruling path", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("believes someone else's create only once it is confirmed, and sends nothing meanwhile (R6)", async () => {
+  it("believes someone else's create only once it is confirmed, and sends nothing meanwhile", async () => {
     const h = setup({ confirmations: 3 });
     const dispute = h.dispute();
     await h.tickForeign();
@@ -801,7 +802,7 @@ describe("dispute lane: the ruling path", () => {
     await h.tickForeign();
     await h.tickHome();
     expect(h.ports.executor.submissions).toHaveLength(1);
-    // A second dispute, whose stored copy fails the R1 checks and whose log a reorg moved to block 996.
+    // A second dispute, whose stored copy fails the message checks and whose log a reorg moved to block 996.
     const second = h.dispute();
     await h.tickForeign();
     const log = h.home.logs.find((entry) => entry.hash === second.hash)!;
@@ -984,7 +985,7 @@ describe("dispute lane: the ruling path", () => {
     expect((await h.summary()).noMessage).toBe(1);
   });
 
-  it("re-fetches a stored message that fails the R1 checks by its locator, then creates", async () => {
+  it("re-fetches a stored message that fails the message checks by its locator, then creates", async () => {
     const g = setup();
     g.dispute();
     await g.tickForeign();
@@ -998,7 +999,7 @@ describe("dispute lane: the ruling path", () => {
     expect((await g.row(1n)).message!.data).toBe(good.message.data);
   });
 
-  it("parks a dispute whose delivered message still fails the R1 checks, with one critical", async () => {
+  it("parks a dispute whose delivered message still fails the message checks, with one critical", async () => {
     const h = setup();
     const dispute = h.foreign.createDispute();
     const wrong = encodeDisputeMessage({ ...dispute.message, templateUri: "not what was hashed" });
@@ -1019,7 +1020,7 @@ describe("dispute lane: the ruling path", () => {
 });
 
 describe("dispute lane: funds, deadlines and caps", () => {
-  it("waits for funds, publishes the demand, warns once and creates once funded (D-B)", async () => {
+  it("waits for funds, publishes the demand, warns once and creates once funded", async () => {
     const h = setup();
     h.world.homeBalance = 4n * 10n ** 16n;
     h.dispute();
@@ -1088,7 +1089,8 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     expect((await h.row(1n)).stage).toBe("received");
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
-    // Past it on chain time: the final create reverts for the court (R7 qualifies), the guards hold, it is sent.
+    // Past it on chain time: the final create reverts for the court (the revert qualifies for a creation failure),
+    // the guards hold, it is sent.
     h.ports.clock.advance(3_600_000);
     await h.tickHome();
     const [failure] = callsTo(h, "sendCreationFailure");
@@ -1105,7 +1107,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(row).toMatchObject({ stage: "creation-failed", homeCreationFailed: true, openOperationId: null });
     expect(row.gas.failure).toEqual({ gasUsed: FAILURE_GAS, spentWei: FAILURE_GAS * GAS_PRICE });
     expect(h.ports.notifier.sent).toEqual([]);
-    // Nothing more at home; the foreign leg executes it once the failure is delivered there (R8).
+    // Nothing more at home; the foreign leg executes it once the failure is delivered there.
     await h.tickHome();
     expect(h.ports.executor.submissions).toHaveLength(1);
     await h.tickForeign();
@@ -1247,7 +1249,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect((await h.row(1n)).stage).toBe("received");
   });
 
-  it("skips a call above its soft cap, warns once, and sends nothing (R5)", async () => {
+  it("skips a call above its soft cap, warns once, and sends nothing", async () => {
     const h = setup({ gasCaps: { createReceivedDispute: 260_000 } });
     h.dispute();
     await h.tick();
@@ -1257,7 +1259,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(h.ports.executor.submissions).toEqual([]);
     expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
     expect((await h.summary()).overCap).toBe(1);
-    // R5: an over-cap skip never counts as a revert (D-A).
+    // An over-cap skip never counts as a revert.
     expect((await h.row(1n)).attempts.create).toBe(0);
     // Under the cap again (buffer included): sent.
     h.world.createGas = 200_000n;
@@ -1266,7 +1268,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
   });
 
-  it("handles the executor's gas-cap refusal as the soft cap: one warning, the backoff, no attempt (R5)", async () => {
+  it("handles the executor's gas-cap refusal as the soft cap: one warning, the backoff, no attempt", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -1297,7 +1299,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("backs a gas-reserve refusal off, warns once, retries under a new key, counting no attempt (S9 c)", async () => {
+  it("backs a gas-reserve refusal off, warns once, retries under a new key, counting no attempt", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -1342,7 +1344,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
   });
 });
 
-describe("dispute lane: the creation failure (R7, S9)", () => {
+describe("dispute lane: the creation failure", () => {
   const PAST_DEADLINE_MS = 7 * DAY_MS + 3_600_000;
   const RULING_MODE_NOT_SET = toFunctionSelector("RulingModeNotSet()");
   const panic = (code: bigint): Hex => `0x4e487b71${code.toString(16).padStart(64, "0")}`;
@@ -1362,7 +1364,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
   it.each([
     ["Error(string)", errorString("court says no")],
     ["Panic", panic(0x11n)],
-    ["a custom error the HomeGateway ABI does not name (A4)", `${RULING_MODE_NOT_SET}` as Hex],
+    ["a custom error the HomeGateway ABI does not name", `${RULING_MODE_NOT_SET}` as Hex],
     ["DisputeDoesNotExist with receivedAt set (a ruler ruling inside createDispute)", hgError("DisputeDoesNotExist")],
     ["another HomeGateway error", hgError("TransferFailed")],
   ])("sends the failure when the final create reverts with %s", async (_, reason) => {
@@ -1425,7 +1427,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
       (h) => (h.world.createRevert = hgError("CreationFailureAlreadySent")),
       "selector-contradicts-state",
     ],
-  ])("never fails on %s: it retries, with one critical per dispute (R7)", async (_, pairConfig, fault, cls) => {
+  ])("never fails on %s: it retries, with one critical per dispute", async (_, pairConfig, fault, cls) => {
     const h = setup(pairConfig);
     await overdue(h);
     fault(h);
@@ -1453,7 +1455,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     ["DisputeAlreadyCreated", { created: true }, "done-elsewhere", "created"],
     ["CreationFailureAlreadySent", { creationFailed: true }, "moot", "creation-failed"],
   ])(
-    "confirms a final create reverting %s by state past the deadline: done, no failure, no critical (R7)",
+    "confirms a final create reverting %s by state past the deadline: done, no failure, no critical",
     async (_, effect, cls, stage) => {
       const h = setup();
       const dispute = await overdue(h);
@@ -1484,7 +1486,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(failureCriticals(h)).toHaveLength(1);
   });
 
-  it("never fails on UnexpectedMessage or a message that fails the R1 checks: it parks, a bot bug", async () => {
+  it("never fails on UnexpectedMessage or a message that fails the message checks: it parks, a bot bug", async () => {
     const unexpected = setup();
     await overdue(unexpected);
     unexpected.world.createRevert = hgError("UnexpectedMessage");
@@ -1510,7 +1512,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     }
   });
 
-  it("never fails for funding: past the deadline it waits, with the daily critical, then creates (D-B)", async () => {
+  it("never fails for funding: past the deadline it waits, with the daily critical, then creates", async () => {
     const h = setup();
     h.world.homeBalance = 0n;
     h.dispute();
@@ -1527,7 +1529,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
       `dispute:${PAIR}:waiting-funds-overdue`,
       `dispute:${PAIR}:waiting-funds-overdue`,
     ]);
-    // Funded past the deadline: the final attempt passes, so it is created (D-A), never failed.
+    // Funded past the deadline: the final attempt passes, so it is created, never failed.
     h.world.homeBalance = 10n ** 18n;
     await h.tickHome();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
@@ -1550,7 +1552,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", homeCreationFailed: true });
   });
 
-  it("waits for funds when the court would refuse only in createDispute, after the balance check (D-B)", async () => {
+  it("waits for funds when the court would refuse only in createDispute, after the balance check", async () => {
     const h = setup();
     h.world.homeBalance = 0n;
     h.world.createRevert = errorString("court says no");
@@ -1564,7 +1566,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect((await h.summary()).waitingFunds).toMatchObject({ count: 1 });
   });
 
-  it("creates a dispute past its deadline when its final attempt passes, never failing it (D-A)", async () => {
+  it("creates a dispute past its deadline when its final attempt passes, never failing it", async () => {
     const h = setup();
     await overdue(h);
     h.world.createRevert = null;
@@ -1655,7 +1657,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect((await other.row(1n)).parkedReason).toContain("1 of the dispute's 2 oracles");
   });
 
-  it("leaves a guard-b park when a later create attempt passes: the create wins (R6)", async () => {
+  it("leaves a guard-b park when a later create attempt passes: the create wins", async () => {
     const h = setup({ executeRuling: { recheckMs: 6 * 3_600_000 } });
     h.home.reporters.clear();
     await overdue(h);
@@ -1741,7 +1743,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
   });
 
-  it("lets a create that lands while the failure is held win (R6)", async () => {
+  it("lets a create that lands while the failure is held win", async () => {
     const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
     await overdue(h);
     await h.tickHome();
@@ -1755,7 +1757,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect((await h.summary()).failureHeld).toEqual([]);
   });
 
-  it("settles a failure another create beat by state: done, no attention, no create of its own (R6)", async () => {
+  it("settles a failure another create beat by state: done, no attention, no create of its own", async () => {
     const h = setup();
     const dispute = await overdue(h);
     // Another account creates it after the lane decided to fail it, before the executor's own simulation.
@@ -1772,7 +1774,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(h.ports.notifier.sent).toEqual([]);
   });
 
-  it("sends no create while its failure is pending, and no failure while its create is pending (R6)", async () => {
+  it("sends no create while its failure is pending, and no failure while its create is pending", async () => {
     const h = setup();
     await overdue(h);
     let key = "";
@@ -1813,7 +1815,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect((await other.row(1n)).openOperationId).not.toBeNull();
   });
 
-  it("marks a replaced sendCreationFailure attention, sends nothing more, closes the row by state (R4)", async () => {
+  it("marks a replaced sendCreationFailure attention, sends nothing more, closes the row by state", async () => {
     const h = setup();
     const dispute = await overdue(h);
     h.world.outcome = (_, options) => ({
@@ -1841,7 +1843,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     ]);
   });
 
-  it("closes a row on a replaced or unknown outcome by state only once that state is confirmed (S9 a)", async () => {
+  it("closes a row on a replaced or unknown outcome by state only once that state is confirmed", async () => {
     const h = setup({ confirmations: 3 });
     const dispute = h.dispute();
     await h.tickForeign();
@@ -1877,7 +1879,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(h.ports.executor.submissions).toHaveLength(1);
   });
 
-  it("reads malformed deadline revert data as passed only past the deadline by the bot clock (S9 a)", async () => {
+  it("reads malformed deadline revert data as passed only past the deadline by the bot clock", async () => {
     // A node that cuts revert data: CreationTimeoutNotPassed comes back as two bytes that decode as nothing.
     const h = setup({ creationFailure: { marginSeconds: 3_600 } });
     h.world.failureRevert = "malformed";
@@ -1897,7 +1899,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
-  it("backs a refused failure off, warns once per dispute and call, and retries under a new key (S9 c)", async () => {
+  it("backs a refused failure off, warns once per dispute and call, and retries under a new key", async () => {
     const h = setup();
     await overdue(h);
     let refuse = true;
@@ -1934,7 +1936,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(h.ports.notifier.bySeverity("critical")).toEqual([]);
   });
 
-  it("warns once per dispute and guard as a held failure moves between guards (S9 d)", async () => {
+  it("warns once per dispute and guard as a held failure moves between guards", async () => {
     const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
     const dispute = await overdue(h);
     await h.tickHome();
@@ -1964,7 +1966,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
-  it("raises the held critical again only a day later, even across a visit that proves nothing (S9 d)", async () => {
+  it("raises the held critical again only a day later, even across a visit that proves nothing", async () => {
     const h = setup({}, {}, { route: { ...READY_ROUTE, suspended: true, reason: "attention" } });
     await overdue(h);
     await h.tickHome();
@@ -1993,7 +1995,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     ]);
   });
 
-  it("lets the next final attempt decide after its own create reverts on chain past the deadline (R7)", async () => {
+  it("lets the next final attempt decide after its own create reverts on chain past the deadline", async () => {
     const h = setup();
     await overdue(h);
     const attempts = (await h.row(1n)).attempts.create; // the court's reverts before the deadline
@@ -2023,7 +2025,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(h.ports.notifier.sent).toEqual([]);
   });
 
-  it("skips a failure above its soft cap with one warning, counting no attempt (R5)", async () => {
+  it("skips a failure above its soft cap with one warning, counting no attempt", async () => {
     const h = setup({ gasCaps: { sendCreationFailure: 300_000 } });
     await overdue(h);
     await h.tickHome();
@@ -2041,7 +2043,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
   });
 
-  it("holds the failure while the bot's own create is in attention past its deadline (guard a, S9 d)", async () => {
+  it("holds the failure while the bot's own create is in attention past its deadline (guard a)", async () => {
     const h = setup();
     h.dispute();
     await h.tickForeign();
@@ -2078,7 +2080,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(warnings()).toEqual([`dispute:${PAIR}:1:attention:${operation!.id}`, `dispute:${PAIR}:1:failure-guard-a`]);
     expect(criticals()).toEqual([`dispute:${PAIR}:failure-held`]);
     expect(h.ports.notifier.bySeverity("critical")[0]!.body).toContain(`create operation ${operation!.id}`);
-    // Again a day later while it lasts, and nothing is sent meanwhile (R4).
+    // Again a day later while it lasts, and nothing is sent meanwhile.
     h.ports.clock.advance(DAY_MS);
     await h.tickHome();
     expect(criticals()).toEqual([`dispute:${PAIR}:failure-held`, `dispute:${PAIR}:failure-held`]);
@@ -2096,7 +2098,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect((await h.summary()).failureHeld).toEqual([]);
   });
 
-  it("names no guard once guards a-d pass and the failure itself does not go (S9 d)", async () => {
+  it("names no guard once guards a-d pass and the failure itself does not go", async () => {
     const h = setup({}, {}, { route: null });
     await overdue(h);
     await h.tickHome();
@@ -2132,7 +2134,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(held()).toHaveLength(2);
   });
 
-  it("sends no create while a creation failure operation of the dispute is in attention (R6)", async () => {
+  it("sends no create while a creation failure operation of the dispute is in attention", async () => {
     const h = setup();
     const dispute = await overdue(h);
     const stale = await h.ports.journal.createOperation({
@@ -2161,7 +2163,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     ["before the failure shows anywhere", false],
     ["while the failure shows at the head only", true],
   ])(
-    "marks an unknown sendCreationFailure attention %s, and closes the row only once failed at depth (R4)",
+    "marks an unknown sendCreationFailure attention %s, and closes the row only once failed at depth",
     async (_, atHead) => {
       const h = setup({ confirmations: 3 });
       const dispute = await overdue(h);
@@ -2229,7 +2231,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
-  it("sweeps creation failure operations a crash left unlinked: fails one never submitted (R6)", async () => {
+  it("sweeps creation failure operations a crash left unlinked: fails one never submitted", async () => {
     const h = setup();
     const dispute = await overdue(h);
     // The process died between recording the operation and linking it to the row.
@@ -2293,7 +2295,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     expect(h.ports.notifier.sent).toEqual([]);
   });
 
-  it("warns once per call: one call's refusal does not silence another call's first refusal (S9 c)", async () => {
+  it("warns once per call: one call's refusal does not silence another call's first refusal", async () => {
     // Home: the failure is refused, then the court accepts again and the create is refused too.
     const h = setup();
     await overdue(h);
@@ -2335,7 +2337,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
     ]);
   });
 
-  it("warns once per call over its gas cap: a create over its cap does not silence the failure's (R5)", async () => {
+  it("warns once per call over its gas cap: a create over its cap does not silence the failure's", async () => {
     const h = setup({ gasCaps: { createReceivedDispute: 260_000, sendCreationFailure: 300_000 } });
     h.dispute();
     await h.tick();
@@ -2353,7 +2355,7 @@ describe("dispute lane: the creation failure (R7, S9)", () => {
   });
 });
 
-describe("dispute lane: the version gate read again (S9 b)", () => {
+describe("dispute lane: the version gate read again", () => {
   const PAST_DEADLINE_MS = 7 * DAY_MS + 3_600_000;
 
   it("reads both versions again every versionRecheckMs, and turns the lane off on an in-place upgrade", async () => {
@@ -2429,7 +2431,7 @@ describe("dispute lane: executeRuling", () => {
     h.foreign.receive(1n, { ruling: 1n });
   }
 
-  it("gives a reverting arbitrable up after maxAttempts with one warning, then re-checks slowly (R8)", async () => {
+  it("gives a reverting arbitrable up after maxAttempts with one warning, then re-checks slowly", async () => {
     const h = setup({ executeRuling: { maxAttempts: 3, recheckMs: 6 * 3_600_000 } });
     await ruled(h);
     h.world.executeRevert = errorString("lightbulb broken");
@@ -2451,7 +2453,7 @@ describe("dispute lane: executeRuling", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("never retries a given-up execution, even once the arbitrable would accept it (A6, D-D)", async () => {
+  it("never retries a given-up execution, even once the arbitrable would accept it", async () => {
     const recheckMs = 6 * 3_600_000;
     const h = setup({ executeRuling: { maxAttempts: 3, recheckMs } });
     await ruled(h);
@@ -2545,7 +2547,7 @@ describe("dispute lane: executeRuling", () => {
     expect(row.nextCheckAt!.getTime()).toBe(h.ports.clock.now().getTime() + 60_000);
   });
 
-  it("marks a replaced executeRuling attention once, and closes the row once it shows executed (R4)", async () => {
+  it("marks a replaced executeRuling attention once, and closes the row once it shows executed", async () => {
     const h = setup();
     await ruled(h);
     h.world.outcome = (_, options) => ({
@@ -2568,7 +2570,7 @@ describe("dispute lane: executeRuling", () => {
     expect(h.ports.notifier.sent).toHaveLength(1);
   });
 
-  it("believes someone else's executeRuling only once it is confirmed, and sends nothing meanwhile (R6)", async () => {
+  it("believes someone else's executeRuling only once it is confirmed, and sends nothing meanwhile", async () => {
     const h = setup({ confirmations: 3 });
     await ruled(h);
     h.foreign.execute(1n); // in the head block only
@@ -2610,7 +2612,7 @@ describe("dispute lane: executeRuling", () => {
   });
 });
 
-describe("dispute lane: the version gate (R2)", () => {
+describe("dispute lane: the version gate", () => {
   it("turns the pair's lane off on an unsupported version, with one critical across ticks and restarts", async () => {
     const h = setup();
     h.foreign.versionValue = "0.8.0";
@@ -2625,7 +2627,7 @@ describe("dispute lane: the version gate (R2)", () => {
     expect((await h.summary()).versionGate).toMatchObject({ status: "unsupported" });
   });
 
-  it("says in the critical that the refill goes on only for the one-step 0.8.0 pair (A9)", async () => {
+  it("says in the critical that the refill goes on only for the one-step 0.8.0 pair", async () => {
     const critical = async (home: string, foreign: string) => {
       const h = setup();
       h.home.versionValue = home;

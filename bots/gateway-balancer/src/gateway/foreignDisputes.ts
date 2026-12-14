@@ -16,7 +16,7 @@ const ZERO_HASH = /^0x0{64}$/;
 type DisputeDataView = readonly [bigint, boolean, Address, boolean, Address, bigint, bigint];
 type ReceivedRulingView = readonly [bigint, boolean, boolean];
 
-/** The ForeignGateway reads and the `executeRuling` call of the dispute lane (SPEC S6), over the compiled ABI. */
+/** The ForeignGateway reads and the `executeRuling` call of the dispute lane, over the compiled ABI. */
 export class ForeignDisputeGatewayAdapter implements ForeignDisputeGateway {
   readonly chainId: number;
 

@@ -1,6 +1,6 @@
 /**
- * Composition root. Frozen: the wiring order and the factory types in `src/ports/factories.ts` are the
- * contract between lanes. Commands: `start` (run every loop), `status` (print health from the journal),
+ * Composition root. The wiring order and the factory types in `src/ports/factories.ts` are what every lane
+ * builds on. Commands: `start` (run every loop), `status` (print health from the journal),
  * `reconcile` (startup reconciliation only, then exit).
  */
 import { createDisputeLoops } from "./dispute";

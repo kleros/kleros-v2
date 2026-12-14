@@ -214,8 +214,8 @@ export class FakeForeignDisputeGateway implements ForeignDisputeGateway {
 /**
  * In-memory `HomeDisputeGateway`. `deliver` records a dispute as `onMessage` does (hash from `foreignChainId` and
  * `foreignGateway`, the `keccak256` of the encoded message) and logs its `DisputeReceived`; `createTx` runs the same
- * R1 checks as the real adapter. Set `failReads` to make every read throw. Like `HomeDisputeGatewayAdapter`, it refuses
- * a hash that is no bytes32, and it records each read with the block it asked for.
+ * message checks as the real adapter. Set `failReads` to make every read throw. Like `HomeDisputeGatewayAdapter`, it
+ * refuses a hash that is no bytes32, and it records each read with the block it asked for.
  */
 export class FakeHomeDisputeGateway implements HomeDisputeGateway {
   versionValue: string | null = "0.9.0";

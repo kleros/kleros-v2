@@ -20,7 +20,7 @@ const BLOCK_ETHERS = `
 const Module = require("node:module");
 const blocked = (specifier) => specifier === "ethers" || specifier.startsWith("ethers/");
 const notFound = (specifier, code) =>
-  Object.assign(new Error("Cannot find module '" + specifier + "' (made unresolvable by the [L6] test)"), { code });
+  Object.assign(new Error("Cannot find module '" + specifier + "' (made unresolvable by this test)"), { code });
 const resolveFilename = Module._resolveFilename;
 Module._resolveFilename = function (request, ...rest) {
   if (blocked(request)) throw notFound(request, "MODULE_NOT_FOUND");
@@ -56,7 +56,7 @@ const loaded = Object.keys(fromBot.cache).filter((path) => /[\\\\/]node_modules[
 console.log(JSON.stringify({ probes, routes, loaded }));
 `;
 
-describe("@kleros/veashi-sdk without ethers ([L6])", () => {
+describe("@kleros/veashi-sdk without ethers", () => {
   it("ethers is resolvable from the bot without the hook, so the hook is what removes it", () => {
     expect(() => createRequire(join(here, "generate.ts")).resolve("ethers")).not.toThrow();
   });

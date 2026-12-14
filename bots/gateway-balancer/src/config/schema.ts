@@ -8,7 +8,7 @@ import { reporterConfigSchema } from "../reporter/config";
 import type { Address } from "../domain";
 
 /**
- * The non-secret configuration file. The topology (chains, pairs, routes, assets) is shared and frozen;
+ * The non-secret configuration file. The topology (chains, pairs, routes, assets) is shared;
  * each lane owns the schema of its own section (`platform`, `refill`, `refund` (the refill's hold-back of owed
  * refunds), `lifi`, `reporter`, `rates`, `dispute`).
  * Secrets (the EOA key, RPC URLs with keys, webhook URLs) come from the environment, never from this file.

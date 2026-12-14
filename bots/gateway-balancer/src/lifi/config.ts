@@ -49,7 +49,7 @@ export const lifiConfigSchema = z
     maxQuotedFeeBps: z.number().int().min(0).max(10_000).default(300),
     /**
      * The most LI.FI's fee forwarder may pay inside one transaction (`forwardNativeFees`, `forwardERC20Fees`), as a
-     * share of the forwarding item's input (decisions [L41]); 100 is 1 percent.
+     * share of the forwarding item's input; 100 is 1 percent.
      */
     maxFeeBps: z.number().int().min(0).max(10_000).default(100),
     allowedChains: z.array(z.number().int().positive()).default([]),
@@ -73,7 +73,7 @@ export const lifiConfigSchema = z
     layerSwapDepositories: z.array(chainAddress).default([]),
     /**
      * Who LI.FI's fee forwarder (`forwardNativeFees`, `forwardERC20Fees` inside `SwapData.callData`) may pay per
-     * source chain, besides the signer and the Diamond (decisions [L41]): LI.FI's fee wallet once verified with LI.FI.
+     * source chain, besides the signer and the Diamond: LI.FI's fee wallet once verified with LI.FI.
      * Empty (the default and the shipped example): any quote whose fee step pays someone else is rejected.
      */
     feeRecipients: z.array(chainAddress).default([]),
@@ -94,8 +94,8 @@ export const lifiConfigSchema = z
     /** After this long without a final status the transfer is `attention` (never a second bridge). */
     statusTimeoutSeconds: z.number().int().positive().default(7200),
     /**
-     * An ERC20 delivery (WETH, a token) is credited only when the EOA's token balance rose by the amount (decisions
-     * [L39]); a delivery not visible after this many checks (one per poll) goes to `attention`...
+     * An ERC20 delivery (WETH, a token) is credited only when the EOA's token balance rose by the amount; a
+     * delivery not visible after this many checks (one per poll) goes to `attention`...
      */
     creditCheckMaxTicks: z.number().int().positive().default(10),
     /** ...or this long after the first failed check, whichever comes first. */
@@ -103,7 +103,7 @@ export const lifiConfigSchema = z
     /**
      * A continuation leg (its input already sits on the destination chain) the policy keeps blocking is requoted at
      * most this many times, or for `statusTimeoutSeconds` after the first block; then its booking moves from
-     * `in-transit` to the `eoa` holding of that asset and the transfer goes to `attention` (decisions [L64]).
+     * `in-transit` to the `eoa` holding of that asset and the transfer goes to `attention`.
      */
     continuationBlockedMaxTicks: z.number().int().positive().default(20),
     /** Route classes the `lifi-probe` quotes; derived from the topology when empty. */

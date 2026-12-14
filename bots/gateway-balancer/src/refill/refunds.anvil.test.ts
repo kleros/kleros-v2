@@ -31,7 +31,7 @@ import { arbitrationClaimKey, planRefill } from "./planner";
 import { RefundHoldBack } from "./refunds";
 
 /**
- * The refund reserve (SPEC R9) against the real two-step gateways on one Anvil, deployed as
+ * The refund reserve against the real two-step gateways on one Anvil, deployed as
  * contracts/deploy/03-veashi-mock.ts deploys them (YaruMock delivery, `yaru: "mock"`), with GatewayLightbulb as the
  * arbitrable and an unfunded HomeGateway, so nothing is ever created. The dispute lane's foreign loop indexes the
  * disputes (its probe); the test itself plays everyone else: another account sends the creation failure and executes
@@ -149,7 +149,7 @@ const indexByProbe = async () => {
 const sets = (reading: RefundReading) =>
   reading.status === "owed" ? reading.refunds.map((refund) => [refund.foreignId, refund.set]) : reading.status;
 
-describe("the refund reserve on Anvil (R9)", () => {
+describe("the refund reserve on Anvil", () => {
   it("is index-behind until the dispute lane's probe indexes the disputes, then owes nothing", async () => {
     for (const from of [stack.accounts.requester, stack.accounts.other]) {
       const { foreignId, messages } = await stack.requestSwitch(from);

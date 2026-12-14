@@ -7,7 +7,7 @@ export { bufferedGas, DisputeLane, MAX_RECHECKS, submitKey } from "./loop";
 export { factStage, nextStage } from "./stage";
 
 /**
- * Dispute lane (SPEC S7, S9): two loops per pair listed under `dispute.pairs` with `enabled: true`
+ * Dispute lane: two loops per pair listed under `dispute.pairs` with `enabled: true`
  * (`dispute:<pair>:home` and `dispute:<pair>:foreign`), sharing one `DisputeLane`. A pair not listed, or disabled, gets
  * no loop and no chain I/O; nothing here reads a chain (the version gate is read on the first tick).
  */
@@ -33,7 +33,7 @@ export const createDisputeLoops: CreateDisputeLoops = (ports, { gateways }) => {
       config: pairConfig,
       supportedVersions: config.supportedGatewayVersions,
       versionRecheckMs: config.versionRecheckMs,
-      // R7 guard c: the reporter routes that can serve this pair's home reporters (the ruling leg's).
+      // Creation-failure guard c: the reporter routes that can serve this pair's home reporters (the ruling leg's).
       homeRoutes: ports.config.topology.routes.filter(
         (route) => route.pairId === pair.id && route.chainId === pair.homeChainId
       ),

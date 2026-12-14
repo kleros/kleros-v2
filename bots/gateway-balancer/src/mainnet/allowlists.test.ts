@@ -15,10 +15,9 @@ import { generateMainnetConfig } from "./generate";
 import { LIFI_ALLOWLISTS, USDC_BASE } from "./parameters";
 
 /**
- * The generated `lifi` allowlists against the steered LI.FI quotes recorded on 2026-10-13 (decisions [O7], [O13],
- * [L9], [L14]): every entry has evidence in a steered quote and is needed by one, every steered LayerSwap and GasZip
- * quote passes the bot's own policy, the okx one is a permanent rejection, the unsteered ones are rejected. `okx` is
- * not allowlisted (decisions [L15], which supersedes [O13]'s tool list and [L1]'s single-violation pin).
+ * The generated `lifi` allowlists against the steered LI.FI quotes recorded on 2026-10-13: every entry has evidence
+ * in a steered quote and is needed by one, every steered LayerSwap and GasZip quote passes the bot's own policy, the
+ * okx one is a permanent rejection, the unsteered ones are rejected. `okx` is not allowlisted.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -191,7 +190,7 @@ function evidenceOf(body: QuoteBody): Evidence {
 
 const PASSING = STEERED.filter((name) => COMBINED.quotes[name].status === 200);
 
-describe("recorded steered LI.FI quotes ([L9])", () => {
+describe("recorded steered LI.FI quotes", () => {
   it("are the six steered entries, requested with the steering parameters for the bot's EOA", () => {
     expect(STEERED.sort()).toEqual([
       "steered-base-eth-to-arbitrum-eth-0.001",
@@ -229,7 +228,7 @@ describe("recorded steered LI.FI quotes ([L9])", () => {
   });
 });
 
-describe("generated LI.FI allowlists ([O7], [O13], [L15])", () => {
+describe("generated LI.FI allowlists", () => {
   it("are exactly the reviewed lists, all on Base", () => {
     const { lifi } = generated();
     expect(lifi.allowedTools).toEqual(["feeCollection", "layerswap", "gasZipBridge"]);
@@ -316,7 +315,7 @@ describe("generated LI.FI allowlists ([O7], [O13], [L15])", () => {
   });
 });
 
-describe("steered quotes through the bot's own client and policy ([O13], [L1], [L15])", () => {
+describe("steered quotes through the bot's own client and policy", () => {
   it("passes the three steered LayerSwap and GasZip quotes with no violation", async () => {
     const config = generated();
     const passing = PASSING.filter((name) => name !== OKX_PIN).sort();
@@ -335,8 +334,8 @@ describe("steered quotes through the bot's own client and policy ([O13], [L1], [
     expect(tools).toEqual(["gasZipBridge", "layerswap", "layerswap"]);
   });
 
-  // [L15]: okx is not allowlisted, so besides [L1]'s minimum-output check the permanent rejection names the unlisted
-  // tool and its two contracts.
+  // okx is not allowlisted, so besides the minimum-output check the permanent rejection names the unlisted tool and
+  // its two contracts.
   it.each([0.005, 0.01])(
     "rejects the okx 25-USDC quote permanently, with exactly the minimum-output and okx violations, at requestSlippage %s",
     async (requestSlippage) => {
@@ -374,7 +373,7 @@ describe("steered quotes through the bot's own client and policy ([O13], [L1], [
   );
 });
 
-describe("the lifi client's tool steering under the generated allowlists ([L14])", () => {
+describe("the lifi client's tool steering under the generated allowlists", () => {
   /** The guard's bridge facets and the tool each belongs to: the bridges the client may name in `allowBridges`. */
   const DECODED_BRIDGES = new Set(
     Object.values(ALLOWED_SELECTORS).flatMap((entry) => (entry.family === "bridge" && entry.tool ? [entry.tool] : []))

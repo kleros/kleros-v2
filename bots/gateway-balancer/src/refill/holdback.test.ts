@@ -107,7 +107,7 @@ function input(overrides: Partial<PlanInput> = {}): PlanInput {
   };
 }
 
-describe("planner: the refund hold-back and the HomeGateway demand (R9)", () => {
+describe("planner: the refund hold-back and the HomeGateway demand", () => {
   it("sweeps the arbitration balance less the held refunds and the open claims", () => {
     const plan = planRefill(
       input({
@@ -182,7 +182,7 @@ function parseUnits(eth: string): bigint {
   return BigInt(whole!) * ETH + BigInt((fraction + "0".repeat(18)).slice(0, 18));
 }
 
-describe("refill: the sweep leaves the hold-back (R9)", () => {
+describe("refill: the sweep leaves the hold-back", () => {
   it("withdraws the arbitration balance less the owed refunds, read at the balances' block", async () => {
     const env = setup();
     env.reserve.owe(PAIR, "ETH", [refund(1, ETH / 5n), refund(2, ETH / 10n, "failure-sent")]);
@@ -255,7 +255,7 @@ describe("refill: the sweep leaves the hold-back (R9)", () => {
 const toForeignGateway = (ports: FakePorts) =>
   ports.executor.submissions.filter((s) => s.request.to === EXAMPLE_ADDRESSES.foreignGatewayEth);
 
-describe("refill: the withdrawal of a claim made on an earlier tick (R9)", () => {
+describe("refill: the withdrawal of a claim made on an earlier tick", () => {
   it("checks a withdrawal not yet submitted against its tick's hold-back: a refund owed since stays", async () => {
     const env = setup();
     let aborts = 1;
@@ -360,7 +360,7 @@ describe("refill: the withdrawal of a claim made on an earlier tick (R9)", () =>
     }
   });
 
-  it("never sweeps a refund owed since an aborted withdrawal while the reserve reads blocked (D-E)", async () => {
+  it("never sweeps a refund owed since an aborted withdrawal while the reserve reads blocked", async () => {
     // Tick N claims 0.5 ETH with nothing owed; the withdrawal is aborted before signing.
     const env = setup();
     let aborts = 1;
@@ -442,7 +442,7 @@ async function openAtClaim(ports: FakePorts) {
   });
 }
 
-describe("refill: the probe gate and fail-closed points (R9)", () => {
+describe("refill: the probe gate and fail-closed points", () => {
   it("skips the sweep while the refund index is behind, failing nothing", async () => {
     const env = setup({ config: { dispute: { pairs: { [PAIR]: { enabled: true, homeStartBlock: 0 } } } } });
     env.reserve.set(PAIR, "ETH", {
@@ -535,7 +535,7 @@ describe("refill: the probe gate and fail-closed points (R9)", () => {
   });
 });
 
-describe("refill: aging (R9, D-E)", () => {
+describe("refill: aging", () => {
   it("sets owedSince once on first sight, keeps it, and releases the refund at exactly holdDays", async () => {
     const env = setup({ config: { refund: { holdDays: 2 } } });
     await row(env.ports, 1);
@@ -631,7 +631,7 @@ describe("refill: aging (R9, D-E)", () => {
   });
 });
 
-describe("refill: underfunded critical (R9)", () => {
+describe("refill: underfunded critical", () => {
   it("is raised when held refunds exceed the juror fees, names seedJurorFees.ts, once a day", async () => {
     const env = setup({ config: { refund: { holdDays: 1 } } });
     await row(env.ports, 1);
@@ -688,7 +688,7 @@ describe("refill: underfunded critical (R9)", () => {
   });
 });
 
-describe("refill: the version gate of the reserve (A9)", () => {
+describe("refill: the version gate of the reserve", () => {
   it("holds nothing back for the one-step 0.8.0 pair: the sweep takes the whole balance", async () => {
     const env = setup();
     env.reserve.set(PAIR, "ETH", { status: "one-step", detail: "both 0.8.0" });
@@ -775,7 +775,7 @@ describe("refill: the version gate of the reserve (A9)", () => {
   });
 });
 
-describe("refill: a reserve that keeps throwing (R9)", () => {
+describe("refill: a reserve that keeps throwing", () => {
   it("logs each failure, warns once every reading has thrown for an hour, again only after an ok one", async () => {
     const env = setup();
     env.reserve.set(PAIR, "ETH", new Error("rpc down"));
@@ -825,7 +825,7 @@ describe("refill: a reserve that keeps throwing (R9)", () => {
   });
 });
 
-describe("refill: the HomeGateway demand trigger (R9, D-B)", () => {
+describe("refill: the HomeGateway demand trigger", () => {
   const laneOn = { dispute: { pairs: { [PAIR]: { enabled: true, homeStartBlock: 0 } } } };
 
   async function publishDemand(ports: FakePorts, demandWei: bigint) {
@@ -913,7 +913,7 @@ describe("refill: the HomeGateway demand trigger (R9, D-B)", () => {
   });
 });
 
-describe("the reporter lane is untouched (R9)", () => {
+describe("the reporter lane is untouched", () => {
   it("the treasury's balances() reads availableFees only and reports arbitration raw", async () => {
     const ports = makeFakePorts(exampleConfig());
     const chain = ports.chains.get(EXAMPLE_CHAINS.foreignEth)!;
@@ -932,7 +932,7 @@ describe("the reporter lane is untouched (R9)", () => {
   });
 });
 
-describe("the refund section (R9, R12)", () => {
+describe("the refund section", () => {
   it("defaults holdDays to 30, absent or empty, and refuses unknown keys and non-positive or fractional days", () => {
     expect(refundConfigSchema.parse(undefined)).toEqual({ holdDays: 30 });
     expect(refundConfigSchema.parse({})).toEqual({ holdDays: 30 });

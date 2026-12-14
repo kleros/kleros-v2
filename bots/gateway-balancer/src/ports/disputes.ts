@@ -1,8 +1,8 @@
 import type { Address, ChainId, DisputeMessageRecord, Hex, PairId, TxRequest } from "../domain";
 
 /**
- * The dispute lane's view of the two-step gateways (SPEC S6, R1, R2): reads, the delivered message and its checks,
- * and the three permissionless calls the bot services (D-C): `createReceivedDispute`, `executeRuling` and
+ * The dispute lane's view of the two-step gateways: reads, the delivered message and its checks,
+ * and the three permissionless calls the bot services: `createReceivedDispute`, `executeRuling` and
  * `sendCreationFailure`. Every read throws on an RPC error; no adapter swallows one.
  */
 
@@ -39,7 +39,7 @@ export interface DisputeReceivedLog {
   message: DisputeMessageRecord;
 }
 
-/** Why the create request was not built (R1). Each one blocks the create; none may lead to a creation failure. */
+/** Why the create request was not built. Each one blocks the create; none may lead to a creation failure. */
 export type MessageCheckFailure =
   /** The stored bytes are not an `abi.encode(DisputeMessage)`. */
   | "undecodable"
@@ -53,14 +53,14 @@ export type MessageCheckFailure =
   | "dispute-hash";
 
 /**
- * The R1 checks on the exact calldata of a create. The request exists only when both checks passed on the argument
+ * The message checks on the exact calldata of a create. The request exists only when both checks passed on the argument
  * decoded back from that calldata, so a create that reaches the chain was always checked.
  */
 export type MessageCheck =
   | { ok: true; request: TxRequest; message: DisputeMessage }
   | { ok: false; reason: MessageCheckFailure; detail: string };
 
-/** The R2 version gate of one pair. */
+/** The version gate of one pair. */
 export type GatewayVersionGate =
   | { status: "supported"; home: string; foreign: string }
   /**
@@ -92,13 +92,13 @@ export interface HomeDisputeGateway {
    */
   disputeReceivedLogs(fromBlock: bigint, toBlock: bigint): Promise<DisputeReceivedLog[]>;
   /**
-   * The log at a stored locator, fetched again (R1); null when its block no longer holds that log (a reorg) or the
+   * The log at a stored locator, fetched again; null when its block no longer holds that log (a reorg) or the
    * log there is for another dispute hash.
    */
   disputeReceivedLogAt(hash: Hex, locator: Omit<DisputeMessageRecord, "data">): Promise<DisputeReceivedLog | null>;
-  /** R1: `createReceivedDispute` from the stored message bytes, only when the checks pass on that exact calldata. */
+  /** `createReceivedDispute` from the stored message bytes, only when the checks pass on that exact calldata. */
   createTx(hash: Hex, messageData: Hex): Promise<MessageCheck>;
-  /** `sendCreationFailure(hash)`, value 0. Builds only: the deadline and the guards are the lane's (R7). */
+  /** `sendCreationFailure(hash)`, value 0. Builds only: the deadline and the creation-failure guards are the lane's. */
   sendCreationFailureTx(hash: Hex): TxRequest;
 }
 

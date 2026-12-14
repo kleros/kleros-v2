@@ -84,7 +84,7 @@ type Case<C extends DisputeAction = DisputeAction> = {
 };
 
 const cases: Case[] = [
-  // --- createReceivedDispute (plan §3.6 create rows, R7 final attempt) ---
+  // --- createReceivedDispute (create rows, the creation-failure rule's final attempt) ---
   {
     name: "a passing simulation",
     call: "create",
@@ -93,7 +93,7 @@ const cases: Case[] = [
     expected: { class: "ready", action: "submit" },
   },
   {
-    name: "a passing final attempt is still a create, never a failure (D-A)",
+    name: "a passing final attempt is still a create, never a failure",
     call: "create",
     outcome: simulated,
     state: create(RECEIVED, PAST),
@@ -114,21 +114,21 @@ const cases: Case[] = [
     expected: { class: "pending", action: "resume", done: true },
   },
   {
-    name: "replaced (R4)",
+    name: "replaced",
     call: "create",
     outcome: replaced,
     state: create(RECEIVED),
     expected: { class: "attention", action: "attention", done: false },
   },
   {
-    name: "replaced by an unknown transaction, the state created (R4)",
+    name: "replaced by an unknown transaction, the state created",
     call: "create",
     outcome: replacedUnknown,
     state: create(CREATED),
     expected: { class: "attention", action: "attention", done: true },
   },
   {
-    name: "unknown, the state failed (R4)",
+    name: "unknown, the state failed",
     call: "create",
     outcome: unknown,
     state: create(FAILED),
@@ -205,14 +205,14 @@ const cases: Case[] = [
     expected: { class: "no-message", action: "wait" },
   },
   {
-    name: "a message check failed: re-fetch by locator once (R1)",
+    name: "a message check failed: re-fetch by locator once",
     call: "create",
     outcome: messageFailed("message-hash"),
     state: create(RECEIVED, PAST),
     expected: { class: "message-mismatch", action: "refetch" },
   },
   {
-    name: "a message check still failing after the re-fetch: park (R1)",
+    name: "a message check still failing after the re-fetch: park",
     call: "create",
     outcome: messageFailed("dispute-hash", true),
     state: create(RECEIVED, PAST),
@@ -240,28 +240,28 @@ const cases: Case[] = [
     expected: { class: "awaiting-state", action: "recheck" },
   },
   {
-    name: "over the soft cap (R5)",
+    name: "over the soft cap",
     call: "create",
     outcome: overCap,
     state: create(RECEIVED, PAST),
     expected: { class: "over-soft-cap", action: "skip" },
   },
   {
-    name: "a passing simulation of a request the R1 checks did not build: never submitted (R1)",
+    name: "a passing simulation of a request the message checks did not build: never submitted",
     call: "create",
     outcome: simulated,
     state: create(RECEIVED, { ...PAST, messageVerified: false }),
     expected: { class: "message-unverified", action: "recheck" },
   },
   {
-    name: "over the soft cap, a request the R1 checks did not build",
+    name: "over the soft cap, a request the message checks did not build",
     call: "create",
     outcome: overCap,
     state: create(RECEIVED, { messageVerified: false }),
     expected: { class: "message-unverified", action: "recheck" },
   },
   {
-    name: "a request the R1 checks did not build, the state created: the state wins",
+    name: "a request the message checks did not build, the state created: the state wins",
     call: "create",
     outcome: simulated,
     state: create(CREATED, { messageVerified: false }),
@@ -317,7 +317,7 @@ const cases: Case[] = [
     expected: { class: "unproven-failure", action: "retry" },
   },
   {
-    name: "InsufficientFunds: wait for funds (D-B)",
+    name: "InsufficientFunds: wait for funds",
     call: "create",
     outcome: simRevert(hg("InsufficientFunds", [3n * 10n ** 15n, 10n ** 15n])),
     state: create(RECEIVED, PAST),
@@ -335,28 +335,28 @@ const cases: Case[] = [
     expected: { class: "insufficient-funds", action: "wait-funds", funds: { required: 5n, available: 0n } },
   },
   {
-    name: "UnexpectedMessage for a checked message: park (R7)",
+    name: "UnexpectedMessage for a checked message: park",
     call: "create",
     outcome: simRevert(hg("UnexpectedMessage")),
     state: create(RECEIVED, PAST),
     expected: { class: "unexpected-message", action: "park" },
   },
   {
-    name: "UnexpectedMessage for a request the R1 checks did not build: park, never qualifies (R7)",
+    name: "UnexpectedMessage for a request the message checks did not build: park, never qualifies",
     call: "create",
     outcome: simRevert(hg("UnexpectedMessage")),
     state: create(RECEIVED, { ...PAST, messageVerified: false }),
     expected: { class: "unexpected-message", action: "park" },
   },
   {
-    name: "DisputeAlreadyCreated, the state not created: read again (R6)",
+    name: "DisputeAlreadyCreated, the state not created: read again",
     call: "create",
     outcome: simRevert(hg("DisputeAlreadyCreated")),
     state: create(RECEIVED, PAST),
     expected: { class: "selector-contradicts-state", action: "recheck", done: false },
   },
   {
-    name: "CreationFailureAlreadySent, the state not failed: read again (R6)",
+    name: "CreationFailureAlreadySent, the state not failed: read again",
     call: "create",
     outcome: failedRevert(hg("CreationFailureAlreadySent")),
     state: create(RECEIVED, PAST),
@@ -440,7 +440,7 @@ const cases: Case[] = [
     expected: { class: "malformed-revert", action: "backoff", qualifiesForFailure: false },
   },
 
-  // --- executeRuling (plan §3.6 execute rows, R8) ---
+  // --- executeRuling (execute rows) ---
   {
     name: "execute: a passing simulation",
     call: "execute",
@@ -484,7 +484,7 @@ const cases: Case[] = [
     expected: { class: "done-elsewhere", action: "done", done: true },
   },
   {
-    name: "execute: RulingAlreadyExecuted, executed false: the arbitrable's (shared selector, R6)",
+    name: "execute: RulingAlreadyExecuted, executed false: the arbitrable's (shared selector)",
     call: "execute",
     outcome: simRevert(fg("RulingAlreadyExecuted")),
     state: { foreign: RULED },
@@ -505,7 +505,7 @@ const cases: Case[] = [
     expected: { class: "not-ruled", action: "wait" },
   },
   {
-    name: "execute: RulingNotReceived, the state ruled: the simulation lagged, read again counting nothing (R6, R8)",
+    name: "execute: RulingNotReceived, the state ruled: the simulation lagged, read again counting nothing",
     call: "execute",
     outcome: simRevert(fg("RulingNotReceived")),
     state: { foreign: RULED },
@@ -519,7 +519,7 @@ const cases: Case[] = [
     expected: { class: "selector-contradicts-state", action: "recheck" },
   },
   {
-    name: "execute: a mined RulingNotReceived, the state ruled: it spent gas, so it counts (R8)",
+    name: "execute: a mined RulingNotReceived, the state ruled: it spent gas, so it counts",
     call: "execute",
     outcome: reverted(`execution reverted revertData=${fg("RulingNotReceived")}`),
     state: { foreign: RULED },
@@ -582,7 +582,7 @@ const cases: Case[] = [
     expected: { class: "arbitrable-reverted", action: "backoff" },
   },
 
-  // --- sendCreationFailure (plan §3.6 failure rows) ---
+  // --- sendCreationFailure (failure rows) ---
   {
     name: "failure: a passing simulation proves the deadline passed",
     call: "failure",
@@ -769,7 +769,7 @@ const cases: Case[] = [
 
 const run = (c: Case) => classify(c.call, c.outcome, c.state as never);
 
-describe("classify: plan §3.6 row by row", () => {
+describe("classify: the class table row by row", () => {
   it.each(cases.map((c) => [`${c.call}: ${c.name}`, c] as const))("%s", (_, c) => {
     const got = run(c);
     expect(got).toMatchObject({ call: c.call, ...c.expected });
@@ -817,12 +817,12 @@ describe("classify: plan §3.6 row by row", () => {
     );
   });
 
-  it("says in the UnexpectedMessage detail whether the R1 checks built the request", () => {
+  it("says in the UnexpectedMessage detail whether the message checks built the request", () => {
     const detail = (messageVerified: boolean) =>
       classify("create", simRevert(hg("UnexpectedMessage")), create(RECEIVED, { ...PAST, messageVerified })).detail;
     expect(detail(true)).toBe("createReceivedDispute: reverts UnexpectedMessage() for a checked message: a bot bug");
     expect(detail(false)).toBe(
-      "createReceivedDispute: reverts UnexpectedMessage() for a request the R1 checks did not build: a bot bug, " +
+      "createReceivedDispute: reverts UnexpectedMessage() for a request the message checks did not build: a bot bug, " +
         "never a creation failure"
     );
   });
@@ -845,7 +845,7 @@ describe("classify: plan §3.6 row by row", () => {
     }
   });
 
-  it("never submits a create whose request the R1 checks did not build", () => {
+  it("never submits a create whose request the message checks did not build", () => {
     const outcomes: CallOutcome[] = [
       simulated,
       overCap,
@@ -864,7 +864,7 @@ describe("classify: plan §3.6 row by row", () => {
     }
   });
 
-  it("counts every mined execute revert, whatever its selector (R8: it spent gas)", () => {
+  it("counts every mined execute revert, whatever its selector (it spent gas)", () => {
     const selectors: Array<Hex | "none"> = [
       fg("RulingNotReceived"),
       fg("RulingAlreadyExecuted"),
@@ -893,7 +893,7 @@ describe("classify: plan §3.6 row by row", () => {
   });
 });
 
-describe("classify: R7, past the deadline with a verified message", () => {
+describe("classify: the creation-failure rule, past the deadline with a verified message", () => {
   const qualifying: Array<[string, CallOutcome]> = [
     ["DisputeDoesNotExist with receivedAt != 0 (a ruler in automatic mode)", simRevert(hg("DisputeDoesNotExist"))],
     ["a custom error the HomeGateway ABI names (another contract's selector)", simRevert(hg("YaruOnly"))],
@@ -928,11 +928,11 @@ describe("classify: R7, past the deadline with a verified message", () => {
     ...(["undecodable", "not-canonical", "not-received", "message-hash", "dispute-hash"] as const).flatMap(
       (reason) =>
         [
-          [`an R1 ${reason} failure`, messageFailed(reason)],
-          [`an R1 ${reason} failure after the re-fetch`, messageFailed(reason, true)],
+          [`a message check failure (${reason})`, messageFailed(reason)],
+          [`a message check failure (${reason}) after the re-fetch`, messageFailed(reason, true)],
         ] as Array<[string, CallOutcome]>
     ),
-    ["InsufficientFunds (D-B)", simRevert(hg("InsufficientFunds", [3n, 1n]))],
+    ["InsufficientFunds", simRevert(hg("InsufficientFunds", [3n, 1n]))],
     ["UnexpectedMessage", simRevert(hg("UnexpectedMessage"))],
     ["DisputeAlreadyCreated with the state not created", simRevert(hg("DisputeAlreadyCreated"))],
     ["CreationFailureAlreadySent with the state not failed", simRevert(hg("CreationFailureAlreadySent"))],
@@ -955,7 +955,7 @@ describe("classify: R7, past the deadline with a verified message", () => {
     expect(got.qualifiesForFailure).toBe(true);
     expect(got.action).toBe("backoff");
     expect(got.done).toBe(false);
-    // Not before the deadline, and never for a calldata that did not pass the R1 checks.
+    // Not before the deadline, and never for a calldata that did not pass the message checks.
     expect(classify("create", outcome, create(RECEIVED)).qualifiesForFailure).toBe(false);
     expect(classify("create", outcome, create(RECEIVED, { ...PAST, messageVerified: false })).qualifiesForFailure).toBe(
       false
@@ -985,7 +985,7 @@ describe("classify: R7, past the deadline with a verified message", () => {
   });
 });
 
-describe("classify: someone else did it, from the state only (R6)", () => {
+describe("classify: someone else did it, from the state only", () => {
   const anyOutcomes: CallOutcome[] = [
     simulated,
     overCap,

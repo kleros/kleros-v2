@@ -289,7 +289,7 @@ describe("SqliteJournal persistence and ownership", () => {
     const walLocker = new DatabaseSync(walPath);
     walLocker.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; DELETE FROM observations;");
     try {
-      // The read-only open waits its busy_timeout on the lock (L49), then reports it.
+      // The read-only open waits its busy_timeout on the lock, then reports it.
       const started = Date.now();
       expect(() => SqliteJournal.openReadOnly(walPath, { redactor, readOnlyBusyTimeoutMs: 400 })).toThrow(
         /locked|busy/i
@@ -323,7 +323,7 @@ describe("SqliteJournal persistence and ownership", () => {
     await reader.close();
   });
 
-  it("prunes dedup rows older than the window, so they do not grow without bound (L47)", async () => {
+  it("prunes dedup rows older than the window, so they do not grow without bound", async () => {
     const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     const path = freshPath();
     const journal = openWriter(path);
@@ -488,7 +488,7 @@ describe("SqliteJournal disputes", () => {
     const hostile = new Redactor([RPC_URL, toHex("https://")]);
     expect(messageData).toContain(toHex("https://").slice(2));
     expect(hostile.text(messageData)).not.toBe(messageData);
-    // The decoded struct would not survive it either: the reason the bytes are stored, not the struct (R1).
+    // The decoded struct would not survive it either: the reason the bytes are stored, not the struct.
     expect(hostile.json({ templateUri: TEMPLATE_URI })).toEqual({ templateUri: "[redacted-url]" });
 
     const path = freshPath();

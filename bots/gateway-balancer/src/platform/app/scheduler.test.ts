@@ -171,7 +171,7 @@ describe("Scheduler", () => {
         { instanceId: randomUUID(), pid: process.pid, startedAt: clock.now(), staleAfterMs: 60_000 },
         { redactor: new Redactor([]), now: () => clock.now() }
       );
-    // The loop-owned rule (decisions.md): record `suspended:<id>` while the reason holds, clear it when it no longer
+    // The loop-owned rule: record `suspended:<id>` while the reason holds, clear it when it no longer
     // does. The scheduler only ticks a suspended loop less often; nothing else writes the observation.
     const world = { limitViolated: true };
     const ticks: number[] = [];

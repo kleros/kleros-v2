@@ -97,7 +97,7 @@ describe("lifi-probe", () => {
     expect(code).toBe(1);
   });
 
-  it("rejects every recorded route under the shipped example: its feeRecipients is empty ([L41])", async () => {
+  it("rejects every recorded route under the shipped example: its feeRecipients is empty", async () => {
     const example = JSON.parse(fixtureText("../example-config.json"));
     expect(example.feeRecipients).toEqual([]);
     const { code, verdicts, lines } = await probe(mainnetConfig(lifiConfigSchema.parse(example)));

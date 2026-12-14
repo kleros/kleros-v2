@@ -3,7 +3,7 @@ import type { PriceOracle } from "../ports";
 import type { QuotedFee } from "./client";
 
 /**
- * The operation-level loss budget (specification 5.2). The baseline is the operation's input converted into
+ * The operation-level loss budget. The baseline is the operation's input converted into
  * the output asset at the oracle's USD prices; the minimum acceptable output is the baseline minus `maxLossBps`.
  * A quote passes when its minimum output plus its quoted fees (normalized into the output asset), plus the fees
  * of earlier legs of the same operation, reaches that minimum. Resumes and requotes reuse the persisted baseline.

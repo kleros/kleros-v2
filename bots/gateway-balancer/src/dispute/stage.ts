@@ -1,7 +1,7 @@
 import type { DisputeAction, DisputeRecord, DisputeStage } from "../domain";
 
 /**
- * Where a dispute stands (plan §3.5), as one pure function of the row's chain facts, plus the three conclusions the
+ * Where a dispute stands, as one pure function of the row's chain facts, plus the three conclusions the
  * lane draws from its own simulations, which no fact holds: `waiting-funds` (the create reverts `InsufficientFunds`),
  * `failure-due` (the creation timeout passed on chain time) and `parked` (the lane stopped servicing the call).
  */

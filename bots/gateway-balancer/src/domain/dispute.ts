@@ -1,25 +1,25 @@
 import type { Address, Hex, OperationId, PairId } from "./types";
 
 /**
- * The journal's per-dispute servicing state (SPEC R1, step S5): one row per foreign dispute ID of a pair, which the
+ * The journal's per-dispute servicing state: one row per foreign dispute ID of a pair, which the
  * foreign-ID probe indexes (`ForeignGateway.disputeIDtoHash`, IDs from 1 with no gaps). The dispute lane owns every
  * transition; the journal only stores the row and keeps the few rules below.
  */
 
-/** The three gateway calls the bot services (D-C): `createReceivedDispute`, `executeRuling`, `sendCreationFailure`. */
+/** The three gateway calls the bot services: `createReceivedDispute`, `executeRuling`, `sendCreationFailure`. */
 export type DisputeAction = "create" | "execute" | "failure";
 
 export const DISPUTE_ACTIONS: readonly DisputeAction[] = ["create", "execute", "failure"];
 
 /**
- * Where a dispute stands for the lane (plan §3.5). Stored as plain text, so adding a stage here needs no migration.
- * - `not-relayed`: the foreign dispute is not relayed to the home chain yet (F0).
- * - `awaiting-delivery`: relayed, not received by the HomeGateway yet; the external relayer's job (H0).
- * - `received`: received, neither created nor failed: the create is due (H1).
- * - `waiting-funds`: the create reverts `InsufficientFunds`; never failed for funding (D-B).
- * - `failure-due`: received, not created, past `receivedAt + creationTimeout` (R7).
- * - `created`: created on the arbitrator, waiting for its ruling (H2).
- * - `creation-failed`: the creation failure was sent home and is in flight to the foreign chain (H3).
+ * Where a dispute stands for the lane. Stored as plain text, so adding a stage here needs no migration.
+ * - `not-relayed`: the foreign dispute is not relayed to the home chain yet.
+ * - `awaiting-delivery`: relayed, not received by the HomeGateway yet; the external relayer's job.
+ * - `received`: received, neither created nor failed: the create is due.
+ * - `waiting-funds`: the create reverts `InsufficientFunds`; never failed for funding.
+ * - `failure-due`: received, not created, past `receivedAt + creationTimeout`.
+ * - `created`: created on the arbitrator, waiting for its ruling.
+ * - `creation-failed`: the creation failure was sent home and is in flight to the foreign chain.
  * - `ruled`: the foreign chain has the ruling or the failure and it is not executed: `executeRuling` is due.
  * - `refund-owed`: executed after a creation failure; the refund is not claimed yet (`pendingRefunds(id) != 0`).
  * - `done`: nothing left to service.
@@ -43,7 +43,7 @@ export type DisputeStage = (typeof DISPUTE_STAGES)[number];
 
 /**
  * The delivered message: `abi.encode(DisputeMessage)` exactly as the HomeGateway's `DisputeReceived` log carried it,
- * and where that log is, so it can be fetched again (R1). The bytes are stored as given and never pass through the
+ * and where that log is, so it can be fetched again. The bytes are stored as given and never pass through the
  * redactor: a redacted `https://` `templateUri` would hash differently and the create would revert `UnexpectedMessage`.
  */
 export interface DisputeMessageRecord {
@@ -53,7 +53,7 @@ export interface DisputeMessageRecord {
   logIndex: number;
 }
 
-/** The gas one action's receipts cost: the sum of `gasUsed`, and of `gasUsed × effectiveGasPrice` in wei (R11). */
+/** The gas one action's receipts cost: the sum of `gasUsed`, and of `gasUsed × effectiveGasPrice` in wei. */
 export interface DisputeGas {
   gasUsed: bigint;
   spentWei: bigint;
@@ -89,11 +89,11 @@ export interface DisputeRecord extends NewDisputeRecord {
   /** `ForeignGateway.pendingRefunds(foreignId) != 0`. */
   refundPending: boolean;
   /**
-   * The bot clock time it first saw this dispute's refund owed (R9, D-E). Set once: no update changes it. Only
+   * The bot clock time it first saw this dispute's refund owed. Set once: no update changes it. Only
    * `resetDispute`, when the foreign ID now holds another dispute, starts the row over without it.
    */
   owedSince: Date | null;
-  /** Failed attempts per action, for backoff and give-up (R8); refusals before signing need not count. */
+  /** Failed attempts per action, for backoff and give-up; refusals before signing need not count. */
   attempts: Record<DisputeAction, number>;
   /** The lane leaves the row alone until then; null means at once. */
   nextCheckAt: Date | null;
@@ -101,7 +101,7 @@ export interface DisputeRecord extends NewDisputeRecord {
   lastClass: string | null;
   /** Redacted. */
   lastError: string | null;
-  /** The operation of the action in flight, if any (R6: never a create and a failure at once). */
+  /** The operation of the action in flight, if any (never a create and a failure at once). */
   openOperationId: OperationId | null;
   /** Redacted. Set with stage `parked`. */
   parkedReason: string | null;
@@ -123,7 +123,7 @@ export interface DisputeUpdate {
   executed?: boolean;
   refundPending?: boolean;
   /**
-   * Set once: ignored when the row already has one, so no update restarts a refund's age (D-E). Only `resetDispute`,
+   * Set once: ignored when the row already has one, so no update restarts a refund's age. Only `resetDispute`,
    * when the foreign ID now holds another dispute, starts the row over, `owedSince` included.
    */
   owedSince?: Date;

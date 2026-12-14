@@ -33,7 +33,7 @@ import {
 import { checkGatewayVersions } from "./versionGate";
 
 /**
- * The dispute adapters, the R1 message checks and the classifier against the compiled two-step gateways (SPEC S6),
+ * The dispute adapters, the message checks and the classifier against the compiled two-step gateways,
  * with the contracts of the tests-only export. Two Anvils with their own chain IDs (8453 foreign, 42161 home), so a
  * hash built with the wrong chain or gateway cannot pass. The test plays Yaru on both legs; KlerosCoreRuler is the
  * court. The bot side reads through `ViemChainClient` with the real redactor holding a secret, so every revert the
@@ -179,7 +179,7 @@ describe("two-step dispute adapters on Anvil", () => {
     expect(await home.disputeReceivedLogAt(`0x${"1".repeat(64)}`, locator)).toBeNull();
   });
 
-  it("builds the create from the delivered bytes and refuses a redacted or altered copy (R1)", async () => {
+  it("builds the create from the delivered bytes and refuses a redacted or altered copy", async () => {
     const check = await home.createTx(hash, log.message.data);
     if (!check.ok) throw new Error(check.detail);
     request = check.request;
@@ -233,7 +233,7 @@ describe("two-step dispute adapters on Anvil", () => {
     ).toMatchObject({ ok: false, reason: "dispute-hash" });
   });
 
-  it("reads an unfunded HomeGateway's InsufficientFunds, via the redactor, as waiting for funds (D-B)", async () => {
+  it("reads an unfunded HomeGateway's InsufficientFunds, via the redactor, as waiting for funds", async () => {
     const outcome = await simulate(homeChain, request);
     const text = errorOf(outcome);
     expect(text).toMatch(new RegExp(`revertData=${selector("InsufficientFunds(uint256,uint256)")}[0-9a-f]{128}$`));
@@ -274,7 +274,7 @@ describe("two-step dispute adapters on Anvil", () => {
     ).toBe(true);
   });
 
-  it("reads DisputeDoesNotExist from a ruler in automatic mode as a court revert that qualifies (R7)", async () => {
+  it("reads DisputeDoesNotExist from a ruler in automatic mode as a court revert that qualifies", async () => {
     const ruler = testContract("KlerosCoreRuler");
     await call(
       stack.home,
@@ -346,7 +346,7 @@ describe("two-step dispute adapters on Anvil", () => {
       action: "wait",
     });
     // The ForeignGateway's own guard with a state read that already says ruled: the simulation lagged, so it is read
-    // again and counts no attempt (R8).
+    // again and counts no attempt.
     expect(classify("execute", early, { foreign: { ruled: true, executed: false } })).toMatchObject({
       class: "selector-contradicts-state",
       action: "recheck",
@@ -413,7 +413,7 @@ describe("two-step dispute adapters on Anvil", () => {
       deadline: "passed",
     });
 
-    // The final create attempt still passes here (funded, ruler manual): D-A creates rather than fails.
+    // The final create attempt still passes here (funded, ruler manual): the bot creates rather than fails.
     const createCheck = await home.createTx(secondHash, secondLog!.message.data);
     if (!createCheck.ok) throw new Error(createCheck.detail);
     const finalAttempt = await simulate(homeChain, createCheck.request);
@@ -449,7 +449,7 @@ describe("two-step dispute adapters on Anvil", () => {
     expect(executed!.refundPending).toBe(true);
   });
 
-  it("gates on version() of both gateways (R2)", async () => {
+  it("gates on version() of both gateways", async () => {
     expect(await checkGatewayVersions(home, foreign, ["0.9.0"])).toEqual({
       status: "supported",
       home: "0.9.0",
@@ -488,7 +488,7 @@ describe("two-step dispute adapters on Anvil", () => {
     });
   });
 
-  it("reads an unknown delivery as a hash the ForeignGateway never relayed (R10)", async () => {
+  it("reads an unknown delivery as a hash the ForeignGateway never relayed", async () => {
     // A message that passed the oracle threshold at home without coming from the ForeignGateway: Yaru delivers it.
     const forged = { ...message, foreignDisputeID: 99n, externalDisputeID: 99n };
     const from = await homeChain.getBlockNumber();

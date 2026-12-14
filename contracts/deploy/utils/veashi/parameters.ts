@@ -2,10 +2,10 @@ import { getAddress, isAddress, ZeroAddress } from "ethers";
 import { Bridges, getAdapter, getReporter, getYaho, getYaru } from "@kleros/veashi-sdk";
 
 /**
- * Every value of the Veashi gateway deployment the operator may change, in one place (decisions [O10]-[O12], [G6]).
+ * Every value of the Veashi gateway deployment the operator may change, in one place.
  * Review `MAINNET_DEFAULTS` before deploying (bots/gateway-balancer/RUNBOOK.md, "Mainnet launch"). Yaho, Yaru,
- * reporter and adapter addresses are never written here: on mainnet they come from the `@kleros/veashi-sdk` getters
- * ([G3]); on the in-process hardhat network from the stand-in contracts the test fixture deploys.
+ * reporter and adapter addresses are never written here: on mainnet they come from the `@kleros/veashi-sdk` getters;
+ * on the in-process hardhat network from the stand-in contracts the test fixture deploys.
  */
 
 /** Holds the bot's address, the ForeignGateway keeper (`withdrawFees` always pays it). */
@@ -23,7 +23,7 @@ export interface OracleParameter {
   bridgingCost: bigint;
 }
 
-/** The mock arbitrator (decisions [O4], [O10]): a dedicated KlerosCoreRuler proxy, or an existing ruler reused. */
+/** The mock arbitrator: a dedicated KlerosCoreRuler proxy, or an existing ruler reused. */
 export type RulerChoice =
   | {
       kind: "deploy";
@@ -77,21 +77,21 @@ export interface VeashiDefaults {
 export const USDC_PER_ETH = 2500n;
 
 /**
- * The safety margin over the recorded live quotes (decisions [G3]): ×3/2, then rounded up to a multiple of
+ * The safety margin over the recorded live quotes: ×3/2, then rounded up to a multiple of
  * `COST_ROUNDING_WEI` (0.00001 ETH). Defined once in this workspace (and once in the bot's
  * `src/mainnet/parameters.ts`). The `bridgingCost` literals below were derived with it from the deployed reporters'
  * quotes recorded in `bots/gateway-balancer/src/mainnet/fixtures/live-quotes-2026-10-13.json`; the deploy-script tests
- * recompute them from that fixture with their own arithmetic ([L10]).
+ * recompute them from that fixture with their own arithmetic.
  */
 export const COST_MARGIN = { numerator: 3n, denominator: 2n } as const;
 export const COST_ROUNDING_WEI = 10_000_000_000_000n;
 
 export const MAINNET_DEFAULTS: VeashiDefaults = {
-  // CCIP 0, LayerZero 1, Axelar 2 on both gateways, in this order ([O11]). Every selected reporter dispatches and every
+  // CCIP 0, LayerZero 1, Axelar 2 on both gateways, in this order. Every selected reporter dispatches and every
   // selected bridging cost is charged; the threshold tolerates delivery failures, not a dispatch revert.
   // `bridgingCost` = the sum of the oracle's two routes' cost per message, each its leg's quote x COST_MARGIN rounded up
   // (Base->Arbitrum + Arbitrum->Base): CCIP 0.0001 + 0.00007, LayerZero 0.00018 + 0.00016, Axelar 0.00003 + 0.00003
-  // (the Axelar reporters' fixed fee() of 2e13 wei per leg, [O8]). 0.00057 ETH per dispute with the default oracles.
+  // (the Axelar reporters' fixed fee() of 2e13 wei per leg). 0.00057 ETH per dispute with the default oracles.
   oracles: [
     { id: 0, bridge: Bridges.CCIP, bridgingCost: 170_000_000_000_000n }, // 0.00017 ETH
     { id: 1, bridge: Bridges.LZ, bridgingCost: 340_000_000_000_000n }, // 0.00034 ETH
@@ -104,7 +104,7 @@ export const MAINNET_DEFAULTS: VeashiDefaults = {
   // creationTimeout: omitted, the HomeGateway keeps its `initialize` value (DEFAULT_CREATION_TIMEOUT, 7 days).
   // General court (1), 3 jurors, 1.3e11 wei per juror: a Lightbulb case costs the HomeGateway 3.9e11 wei
   // (0.00000039 ETH, about $0.001 at USDC_PER_ETH), the bot's `referenceCaseCostEth` (checked by
-  // contracts/test/veashi-deploy against config/mainnet.example.json, [L7], [O6]). The deployed ruler gets the same fee.
+  // contracts/test/veashi-deploy against config/mainnet.example.json). The deployed ruler gets the same fee.
   court: { id: 1n, minJurors: 3n, feeForJuror: 130_000_000_000n },
   homeNativeRate: 10n ** 18n,
   // Native USDC on Base (Circle). 6 rate decimals: rateInEth = 1e12 * 1e6 / USDC_PER_ETH.
@@ -201,7 +201,7 @@ export function resolveKeeper(env: NodeJS.ProcessEnv, standIn?: string): string 
 
 const UINT64_MAX = 2n ** 64n - 1n;
 
-/** Every problem of a parameter set; empty means valid. Run before any transaction ([O11]). */
+/** Every problem of a parameter set; empty means valid. Run before any transaction. */
 export function parameterProblems(p: VeashiParameters): string[] {
   const problems: string[] = [];
   const ids = p.oracles.map((o) => o.id);

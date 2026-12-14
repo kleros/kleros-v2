@@ -605,7 +605,7 @@ describe("RateLoop rejections", () => {
   });
 });
 
-describe("RateLoop after a cooldown or max-change rejection ([L1])", () => {
+describe("RateLoop after a cooldown or max-change rejection", () => {
   const REJECTED = "rate:usdc-home:homeNative:rejected";
 
   it("with the bot's clock ahead of the chain's, retries a cooldown rejection each tick until it lands", async () => {

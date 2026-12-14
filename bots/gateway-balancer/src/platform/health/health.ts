@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { scopeKey, type JsonValue } from "../../domain";
 import type { Journal, Logger, TxStatus } from "../../ports";
 
-/** Observation prefixes every lane records (decisions.md); health groups by them. */
+/** Observation prefixes every lane records; health groups by them. */
 export const OBSERVATION_GROUPS = [
   "capacity",
   "withdrawable",
@@ -18,7 +18,7 @@ export const OBSERVATION_GROUPS = [
   /** The dispute lane: `dispute:<pair>` (stages, waiting for funds, parked) and `dispute:<pair>:home` (its memory). */
   "dispute",
   /**
-   * The refill's refund hold-back (R9): `refund:<pair>` (whether the sweep is held, and why) and
+   * The refill's refund hold-back: `refund:<pair>` (whether the sweep is held, and why) and
    * `refund:<pair>:<symbol>` (owed, released and held refunds, the juror fees, underfunded).
    */
   "refund",

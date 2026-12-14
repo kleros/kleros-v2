@@ -113,7 +113,7 @@ describe("ViemChainClient", () => {
     }
   });
 
-  it("marks an empty-data revert revertData=none and a transport error with no marker (L42)", async () => {
+  it("marks an empty-data revert revertData=none and a transport error with no marker", async () => {
     const signer = ANVIL_ACCOUNTS[0]!.address;
     const failure = (run: () => Promise<unknown>) =>
       run().then(
@@ -146,7 +146,7 @@ describe("ViemChainClient", () => {
     }
   });
 
-  it("marks no HTTP error, timeout or non-revert node error with hex data as a revert (L52, L60)", async () => {
+  it("marks no HTTP error, timeout or non-revert node error with hex data as a revert", async () => {
     const signer = ANVIL_ACCOUNTS[0]!.address;
     const cases: Array<[string, (method: string) => { status: number; body: string; json?: boolean } | null]> = [
       ["HTTP 500", () => ({ status: 500, body: "Internal Server Error" })],
@@ -206,7 +206,7 @@ describe("ViemChainClient", () => {
     }
   });
 
-  it("marks no 5xx as a revert even when its body says execution reverted (L70)", async () => {
+  it("marks no 5xx as a revert even when its body says execution reverted", async () => {
     const signer = ANVIL_ACCOUNTS[0]!.address;
     const reverted = { code: 3, message: "execution reverted", data: REVERT_SELECTOR };
     const cases: Array<[string, () => { status: number; body: string; json?: boolean }]> = [

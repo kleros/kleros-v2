@@ -39,7 +39,7 @@ describeDisputeGatewayContract("the fakes", () => {
 });
 
 describe("the fake dispute gateways", () => {
-  it("hash a relayed dispute alike on both sides, so the fake create passes the R1 checks", async () => {
+  it("hash a relayed dispute alike on both sides, so the fake create passes the message checks", async () => {
     const { foreign, home } = pair();
     const dispute = foreign.createDispute({ templateUri: "https://example.org/t.json" });
     expect(dispute.foreignId).toBe(1n);

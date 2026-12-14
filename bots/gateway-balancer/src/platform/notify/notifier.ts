@@ -84,7 +84,7 @@ export class PlatformNotifier implements Notifier {
       if (!atLeast(notification.severity, this.deps.minSeverity)) {
         return await log(false, [], `filtered: below ${this.deps.minSeverity}`);
       }
-      // The dedup row is written only when a provider will attempt delivery ([L35]): a notification nobody could
+      // The dedup row is written only when a provider will attempt delivery: a notification nobody could
       // receive must not suppress the next occurrence once a provider is enabled.
       const providers = this.deps.providers.filter((p) => p.enabled && atLeast(notification.severity, p.minSeverity));
       if (providers.length === 0) return await log(false, [], "no provider enabled for this severity");

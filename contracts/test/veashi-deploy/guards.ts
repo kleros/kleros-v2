@@ -70,7 +70,7 @@ describe("Veashi deploy scripts: guards", function () {
   this.timeout(120_000);
   isolate();
 
-  describe("keeper on a live network ([O12])", () => {
+  describe("keeper on a live network", () => {
     const cases: Array<[string, string | undefined, RegExp]> = [
       ["missing", undefined, /VEASHI_KEEPER_ADDRESS is not set/],
       ["malformed", "0x1234", /VEASHI_KEEPER_ADDRESS is not a valid address/],
@@ -172,7 +172,7 @@ describe("Veashi deploy scripts: guards", function () {
       expect(parameterProblems(p)).to.deep.equal([]);
     });
 
-    it("keep the defaults the decisions name: CCIP 0, LayerZero 1, Axelar 2, selection [0,1,2], threshold 2", () => {
+    it("keep the defaults: CCIP 0, LayerZero 1, Axelar 2, selection [0,1,2], threshold 2", () => {
       expect(MAINNET_DEFAULTS.oracles.map((o) => o.id)).to.deep.equal([0, 1, 2]);
       expect(MAINNET_DEFAULTS.defaultOracleIds).to.deep.equal([0, 1, 2]);
       expect(MAINNET_DEFAULTS.defaultThreshold).to.equal(2);
@@ -195,7 +195,7 @@ describe("Veashi deploy scripts: guards", function () {
     });
   });
 
-  describe("parameter validation ([O11])", () => {
+  describe("parameter validation", () => {
     const invalid: Array<[string, Partial<typeof MAINNET_DEFAULTS>, RegExp]> = [
       [
         "a duplicate oracle ID",

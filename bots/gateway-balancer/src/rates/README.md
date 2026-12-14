@@ -44,7 +44,7 @@ Targets come only from `rates.pairs.<pairId>.targets`, never from the topology: 
 loops. `"homeNative"` is `homeNativeRate`. `{ "token": "USDC" }` names a symbol of the pair's `collectedAssets`
 (`currencyRates(token)`); an unknown symbol, a native asset or a target listed twice is a configuration error naming
 `rates.pairs.<pairId>.targets`, raised when the loops are created (the topology is not visible to the section's
-schema). So is `"homeNative"` on a pair whose foreign and home chains have the same `nativeSymbol` (decisions [L2]):
+schema). So is `"homeNative"` on a pair whose foreign and home chains have the same `nativeSymbol`:
 `homeNativeRate` is then fixed at 1e18, and a loop would price the native currency in the quote (ETH/USD on Base,
 whose `rateCurrency` is `USD`) and ratchet the rate up every cooldown. Arc (USDC-native): `homeNative`. Base
 (ETH-native, like Arbitrum): the USDC token only; its `homeNativeRate` stays 1e18 and has no loop.
@@ -95,7 +95,7 @@ the family values. The spread check still applies to every fresh observation, so
 `disagreement` rather than averaged in. Consequence for the example: two Chainlink entries plus CoinGecko are two
 families, short of the default `minSources` 3. Launch needs a third independent family (Pyth is the deferred
 provider seam for it). Lowering `minSources` to 2 is possible but is the operator's explicit decision: with two
-families a disagreement refuses the price rather than outvoting the bad source (specification 6.1).
+families a disagreement refuses the price rather than outvoting the bad source.
 
 ## Units
 
@@ -134,8 +134,8 @@ targets of one pair never share state.
 - `confirmed`: the operation completes; the next cycle steps again if the value is still more than `settleBps` away.
 - `pending`: it waits; later ticks call `resolve`, never resubmit.
 - A tick submits at most once: a rejected value is never resubmitted in the tick that saw the rejection.
-- `cooldown` or `max-change` rejection (`failed` simulation or `reverted`): never held, no `deferUntil` (decisions
-  [L1]). The next tick re-reads the guardrails, the value and `lastKeeperUpdate`, applies the bot-clock pre-filter and
+- `cooldown` or `max-change` rejection (`failed` simulation or `reverted`): never held, no `deferUntil`.
+  The next tick re-reads the guardrails, the value and `lastKeeperUpdate`, applies the bot-clock pre-filter and
   computes the step again, under a new attempt key of the same operation. With unchanged reads that is the same value
   again: a lagging chain clock accepts it once its time passes `lastKeeperUpdate + cooldown`, and every tick until then
   is one more rejection towards the critical. The executor simulates before signing, so a rejection caught there costs
@@ -152,8 +152,8 @@ targets of one pair never share state.
   `cooldown`/`max-change` warning or `rejected` critical until a submit lands. `decimals`, `invalid-rate`,
   `unauthorized` and `unknown` notify on every rejection, as before (the notifier deduplicates by key within its
   window).
-- `failed` with an `error` starting with `aborted:` (shutdown or an expired wait budget before signing, decisions
-  [L57]/[L61]) is not a rejection: nothing was signed, so the next tick retries from fresh reads under a new attempt key
+- `failed` with an `error` starting with `aborted:` (shutdown or an expired wait budget before signing)
+  is not a rejection: nothing was signed, so the next tick retries from fresh reads under a new attempt key
   with no wait, whatever rejection came before, no rejection counted and no notification.
 - `replaced` or `unknown`: the operation goes to `attention`; the loop then suspends (`suspended:rate:<pairId>:<target>`)
   and proposes nothing for that target until the operator resolves the operation.

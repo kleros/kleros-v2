@@ -280,7 +280,7 @@ describe("transfers step machine", () => {
     const { ports, routes, transfers } = setup();
     const home = ports.chains.get(EXAMPLE_CHAINS.home)!;
     const native = await parentWithHolding(ports, AMOUNT);
-    // A native delivery may arrive as WETH, so WETH on the home chain shares its slot (decisions [L44]): the second
+    // A native delivery may arrive as WETH, so WETH on the home chain shares its slot: the second
     // leg swaps to the foreign chain's own ETH instead.
     const token = { ...(await parentWithHolding(ports, AMOUNT)), toChainId: foreignEth.chainId, toAsset: foreignEth };
     // The second finds the first's allowance on chain and skips its approval; the first send spends it, so the
@@ -468,7 +468,7 @@ describe("transfers step machine", () => {
     expect(bridgeSubmissions(ports)).toHaveLength(1);
   });
 
-  it("defers with exactly the five reason codes of decisions [L20]", async () => {
+  it("defers with exactly the five reason codes", async () => {
     const { ports, routes, oracle, transfers } = setup();
     const intent = await parentWithHolding(ports);
     const reasons: string[] = [];
@@ -708,7 +708,7 @@ describe("transfers step machine", () => {
     expect(await holding(ports, usdc.chainId, usdc.address, "eoa")).toBe(0n);
   });
 
-  it("checks the holding before the price, so a lost credit is insufficient-holding: (decisions [L25])", async () => {
+  it("checks the holding before the price, so a lost credit is insufficient-holding:", async () => {
     const { ports, oracle, transfers } = setup();
     // The credit after a crash is one unit short of the intent.
     const short = await parentWithHolding(ports, AMOUNT - 1n);
@@ -825,7 +825,7 @@ describe("transfers step machine", () => {
   });
 });
 
-describe("verified credit (decisions [L39])", () => {
+describe("verified credit", () => {
   const homeUsdc: Asset = {
     chainId: EXAMPLE_CHAINS.home,
     address: "0x00000000000000000000000000000000000000c9",
@@ -1011,7 +1011,7 @@ describe("verified credit (decisions [L39])", () => {
   });
 });
 
-describe("requote of a never-signed failed leg (decisions [L35])", () => {
+describe("requote of a never-signed failed leg", () => {
   const limits = [{ chainId: usdc.chainId, asset: usdc.address, decimals: 6, perTransfer: "3000", daily: "4000" }];
   const dailyRejection = (request: RouteRequest) => ({
     kind: "rejected" as const,
@@ -1049,7 +1049,7 @@ describe("requote of a never-signed failed leg (decisions [L35])", () => {
   });
 });
 
-describe("run 008: re-evaluation, counters, continuation legs, delivery assets (decisions [L43], [L44], [L49])", () => {
+describe("re-evaluation, counters, continuation legs, delivery assets", () => {
   const homeUsdc: Asset = {
     chainId: EXAMPLE_CHAINS.home,
     address: "0x00000000000000000000000000000000000000c9",
@@ -1058,7 +1058,7 @@ describe("run 008: re-evaluation, counters, continuation legs, delivery assets (
   };
   const weth = homeWeth.address as Address;
 
-  /** The default re-evaluation `setup` installs (decisions [L59]): its verdict and calls. */
+  /** The default re-evaluation `setup` installs: its verdict and calls. */
   function recheckOf(routes: FakeRouteProvider) {
     const fake = withRecheck(routes);
     return { verdict: fake.verdict, calls: fake.rechecks };
@@ -1207,7 +1207,7 @@ describe("run 008: re-evaluation, counters, continuation legs, delivery assets (
   });
 });
 
-describe("run 009: resumes, moved-back legs, WETH baselines, aborted submits ([L51], [L54], [L58], [L61])", () => {
+describe("resumes, moved-back legs, WETH baselines, aborted submits", () => {
   const weth = homeWeth.address as Address;
   const sendKeys = (ports: FakePorts) => bridgeSubmissions(ports).map((s) => s.options.idempotencyKey);
 
@@ -1252,7 +1252,7 @@ describe("run 009: resumes, moved-back legs, WETH baselines, aborted submits ([L
     const [child] = await ports.journal.listOperations({ kind: "transfer" });
     expect(child!.step).toBe("requote");
     expect((child!.stepPayload as { attempt: number }).attempt).toBe(1);
-    // The leg keeps its one spend row (decisions [L58]): nothing written, nothing negative.
+    // The leg keeps its one spend row: nothing written, nothing negative.
     expect(record).not.toHaveBeenCalled();
     expect(await ports.journal.ledger.spentSince({ since: new Date(0), category: "transfer" })).toBe(2n * AMOUNT);
   });
@@ -1446,7 +1446,7 @@ describe("transfers crash and resume", () => {
   });
 });
 
-describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64], [L67])", () => {
+describe("every blocked path, re-approval recheck, receipt reads", () => {
   const homeUsdc: Asset = {
     chainId: EXAMPLE_CHAINS.home,
     address: "0x00000000000000000000000000000000000000c9",
@@ -1472,7 +1472,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
     return { ...env, intent };
   }
 
-  /** The continuation quote the current policy rejects ([L50]: the intermediate is not in `allowedAssets`). */
+  /** The continuation quote the current policy rejects (the intermediate is not in `allowedAssets`). */
   function rejectContinuation(routes: FakeRouteProvider) {
     routes.quotes.unshift({
       match: (r) => r.fromChainId === homeChain,
@@ -1506,7 +1506,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
     return child!;
   }
 
-  it("(a) first leg: blocked after its bracket it is moved back to eoa and never bounded to attention", async () => {
+  it("first leg: blocked after its bracket it is moved back to eoa and never bounded to attention", async () => {
     const { ports, routes, transfers: t } = setup({ lifi: { continuationBlockedMaxTicks: 2 } });
     const intent = await parentWithHolding(ports);
     await t.run(intent); // quote
@@ -1529,7 +1529,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
     expect(bridgeSubmissions(ports)).toHaveLength(0);
   });
 
-  it("(b) continuation: a blocked one warns per tick, then goes to eoa and attention, one critical", async () => {
+  it("continuation: a blocked one warns per tick, then goes to eoa and attention, one critical", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 3 });
     rejectContinuation(routes);
     for (let tick = 1; tick <= 2; tick++) {
@@ -1548,7 +1548,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
     expect(bridgeSubmissions(ports)).toHaveLength(1);
   });
 
-  it("(c) resume: a continuation blocked at a send:submit resume with nothing sent is bounded alike", async () => {
+  it("resume: a continuation blocked at a send:submit resume with nothing sent is bounded alike", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 2 });
     const submit = ports.executor.submit.bind(ports.executor);
     let crashes = 1;
@@ -1575,7 +1575,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
     expect(bridgeSubmissions(ports)).toHaveLength(1);
   });
 
-  it("(d) requote: a continuation whose requotes keep being rejected goes to attention at the age limit", async () => {
+  it("requote: a continuation whose requotes keep being rejected goes to attention at the age limit", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 100 });
     rejectContinuation(routes);
     expect(await t.run(intent)).toMatchObject({ step: expect.stringMatching(/^policy-rejected:/) });
@@ -1659,7 +1659,7 @@ describe("run 010: every blocked path, re-approval recheck, receipt reads ([L64]
   });
 });
 
-describe("run 011: late DONE waits, fees paid on top, continuations without a route ([L26], [L64], [L67])", () => {
+describe("late DONE waits, fees paid on top, continuations without a route", () => {
   const FEE = 10n ** 15n;
   const homeChain = EXAMPLE_CHAINS.home;
   const homeUsdc: Asset = {
@@ -1756,7 +1756,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     return { ...env, intent };
   }
 
-  // Row 1: every wait after the first DONE is bounded from doneSeenAt, never from the send ([L67]).
+  // Every wait after the first DONE is bounded from doneSeenAt, never from the send.
 
   it("keeps a late DONE without a receiving hash in progress, bounded from doneSeenAt, and credits it", async () => {
     const { ports, routes, transfers: t } = setup();
@@ -1831,7 +1831,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     expect(await t.run(intent)).toMatchObject({ status: "completed", received: ETH });
   });
 
-  // Row 2: a native fee paid on top is debited from the operation's holdings, never from operator gas ([L26]).
+  // A native fee paid on top is debited from the operation's holdings, never from operator gas.
 
   it("debits a native fee paid on top from the scope's native holding with the input; gas pays nothing", async () => {
     const { ports, routes, transfers: t } = setup();
@@ -1845,7 +1845,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     expect(await holding(ports, foreignEth.chainId, "native", "eoa")).toBe(0n);
     expect(await holding(ports, foreignEth.chainId, "native", "in-transit")).toBe(ETH);
     expect((await payloadOf(ports)).legs[0]!.feesOnTop).toEqual([{ scope: scopeKey(scope), amount: FEE }]);
-    // The fee is not part of the daily limit ([L58]).
+    // The fee is not part of the daily limit.
     expect(await ports.journal.ledger.spentSince({ since: new Date(0), category: "transfer" })).toBe(ETH);
     routes.statuses.set(sendHashOf(ports), done(ETH));
     confirmReceipt(ports);
@@ -2028,7 +2028,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     expect(bridgeSubmissions(ports)).toHaveLength(0);
   });
 
-  // Re-review F1: an attention reached after the send was signed names the fees its bracket debited.
+  // An attention reached after the send was signed names the fees its bracket debited.
 
   it("names the debited fee paid on top when the signed send reverts", async () => {
     const { ports, routes, transfers: t } = setup();
@@ -2076,9 +2076,9 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     if (outcome.status === "attention") expect(outcome.reason).not.toMatch(/fees paid on top/);
   });
 
-  // Row 3: a continuation leg without a route is bounded like a policy-blocked one ([L64]).
+  // A continuation leg without a route is bounded like a policy-blocked one.
 
-  it("(e) no route: a continuation warns per tick, then goes to eoa and attention, freeing its slot", async () => {
+  it("no route: a continuation warns per tick, then goes to eoa and attention, freeing its slot", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 3 });
     routes.quotes.unshift({
       match: (r) => r.fromChainId === homeChain,
@@ -2111,7 +2111,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     expect(await drive(t, ports, other, 6)).toMatchObject({ step: "bridging" });
   });
 
-  it("(e) a continuation whose quote requests keep failing is bounded by age", async () => {
+  it("a continuation whose quote requests keep failing is bounded by age", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 100 });
     routes.quotes.unshift({
       match: (r) => r.fromChainId === homeChain,
@@ -2132,7 +2132,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
     expect(ports.notifier.bySeverity("critical")).toHaveLength(1);
   });
 
-  it("(a) a first leg without a route at requote stays open and unbounded", async () => {
+  it("a first leg without a route at requote stays open and unbounded", async () => {
     const { ports, routes, transfers: t } = setup({ lifi: { continuationBlockedMaxTicks: 2 } });
     const intent = await parentWithHolding(ports);
     expect(await t.run(intent)).toMatchObject({ step: "approve" });
@@ -2151,7 +2151,7 @@ describe("run 011: late DONE waits, fees paid on top, continuations without a ro
   });
 });
 
-describe("review follow-ups: continuation causes and the release step ([L64])", () => {
+describe("continuation causes and the release step", () => {
   const FEE = 10n ** 15n;
   const homeChain = EXAMPLE_CHAINS.home;
   const homeUsdc: Asset = {
@@ -2207,7 +2207,7 @@ describe("review follow-ups: continuation causes and the release step ([L64])", 
     });
   }
 
-  it("F2: failed quote requests add no blocked tick; real route gaps still reach the tick bound", async () => {
+  it("failed quote requests add no blocked tick; real route gaps still reach the tick bound", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 2 });
     const failing = {
       match: (r: { fromChainId: number }) => r.fromChainId === homeChain,
@@ -2235,7 +2235,7 @@ describe("review follow-ups: continuation causes and the release step ([L64])", 
     expect(await holding(ports, homeChain, homeUsdc.address, "eoa")).toBe(BRIDGED);
   });
 
-  it("F2: a ledger read error while quoting is a failed request, not a blocked tick", async () => {
+  it("a ledger read error while quoting is a failed request, not a blocked tick", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 2 });
     feeOnTopContinuation(routes);
     const spy = vi.spyOn(ports.journal.ledger, "holdings").mockRejectedValue(new Error("journal busy"));
@@ -2250,7 +2250,7 @@ describe("review follow-ups: continuation causes and the release step ([L64])", 
     expect((await childOf(ports)).status).toBe("open");
   });
 
-  it("F3: a continuation fee shortfall names the native funding, not allowedAssets", async () => {
+  it("a continuation fee shortfall names the native funding, not allowedAssets", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 2 });
     feeOnTopContinuation(routes);
     // No native is held on the home chain: the fee paid on top is not covered.
@@ -2270,7 +2270,7 @@ describe("review follow-ups: continuation causes and the release step ([L64])", 
     );
   });
 
-  it("row 6: a crash after the release resumes at step release to attention and one critical", async () => {
+  it("a crash after the release resumes at step release to attention and one critical", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 1 });
     rejectContinuation(routes);
     const update = ports.journal.updateOperation.bind(ports.journal);
@@ -2307,7 +2307,7 @@ describe("review follow-ups: continuation causes and the release step ([L64])", 
     expect(await holding(ports, homeChain, homeUsdc.address, "eoa")).toBe(BRIDGED);
   });
 
-  it("re-review F1: a critical that fails to send stays at release, and the next tick sends it", async () => {
+  it("a critical that fails to send stays at release, and the next tick sends it", async () => {
     const { ports, routes, transfers: t, intent } = await atContinuation({ continuationBlockedMaxTicks: 1 });
     rejectContinuation(routes);
     const notify = ports.notifier.notify.bind(ports.notifier);

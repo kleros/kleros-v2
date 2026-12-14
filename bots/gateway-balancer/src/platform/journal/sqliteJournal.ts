@@ -722,7 +722,7 @@ export class SqliteJournal implements Journal {
         .prepare("INSERT INTO notify_hits (key, at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET at = excluded.at")
         .run(dedupKey, now.getTime());
       // Rows older than the window suppress nothing any more (the notifier uses one window): prune them so the
-      // table does not grow with every distinct key (decisions [L47]).
+      // table does not grow with every distinct key.
       writer.prepare("DELETE FROM notify_hits WHERE at <= ?").run(now.getTime() - windowSeconds * 1000);
       return true;
     });

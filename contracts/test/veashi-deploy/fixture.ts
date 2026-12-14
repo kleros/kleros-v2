@@ -14,7 +14,7 @@ import {
 } from "../../deploy/utils/veashi";
 
 /**
- * The in-process hardhat stand-in of the Veashi contracts (decisions [G7], [L5]): Yaho and AxelarReporters deployed
+ * The in-process hardhat stand-in of the Veashi contracts: Yaho and AxelarReporters deployed
  * from the frozen SDK fixture (bots/gateway-balancer/fixtures/veashi-sdk-0.1.0.json, compiled from the SDK's own
  * sources), the Axelar gateway and gas service as accounts whose code is a single STOP (they accept any call), and
  * adapters and Yaru as plain addresses (nothing calls them before a ruling), and TestERC20's code at the USDC address
@@ -61,7 +61,7 @@ async function deployReporters(yaho: string, targetChainId: number, side: string
       axelarGasService
     );
     await reporter.waitForDeployment();
-    // [L5]: without a chain name for the target chain id, `_dispatch` reverts ChainIdNotSupported.
+    // Without a chain name for the target chain id, `_dispatch` reverts ChainIdNotSupported.
     await (await reporter.setChainNameByChainId(targetChainId, `stand-in-${targetChainId}`)).wait();
     await (await reporter.setFee(STAND_IN_AXELAR_FEE)).wait();
     await (
@@ -76,7 +76,7 @@ async function deployReporters(yaho: string, targetChainId: number, side: string
 }
 
 /**
- * [L4]: TestERC20's runtime code at `address`, without running its constructor (no name, symbol, supply or balance;
+ * TestERC20's runtime code at `address`, without running its constructor (no name, symbol, supply or balance;
  * OZ's `_balances` is slot 0). Sends no transaction.
  */
 export async function installTokenCode(address: string): Promise<void> {
