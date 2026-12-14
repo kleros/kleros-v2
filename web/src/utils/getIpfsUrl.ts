@@ -1,13 +1,4 @@
-import { IPFS_GATEWAY } from "consts/index";
+import { toGatewayUrl } from "./imageGuard";
 
-export const getIpfsUrl = (url: string) => {
-  const formatedIPFSPath = getFormattedPath(url);
-  return `${IPFS_GATEWAY}${formatedIPFSPath}`;
-};
-
-export const getFormattedPath = (url: string) => {
-  if (url.startsWith("/ipfs/")) return url;
-  else if (url.startsWith("ipfs/")) return "/" + url;
-  else if (url.startsWith("ipfs://")) return url.replace("ipfs://", "/ipfs/");
-  return url;
-};
+/** Returns the gateway URL for an IPFS reference, or null when the value is not one. */
+export const getIpfsUrl = (url: string): string | null => toGatewayUrl(url);
