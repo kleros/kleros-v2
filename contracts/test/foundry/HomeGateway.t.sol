@@ -485,7 +485,8 @@ contract HomeGatewayCreationTest is GatewayHarness {
     }
 
     /// @dev The dispute hash does not cover the template, so the whole message must be the delivered one: no caller can
-    /// create the dispute with another template, and the delivered one is the one emitted.
+    /// create the dispute with another template, and the delivered one is the one emitted. The external dispute ID
+    /// emitted is the message's, hashed with the foreign chain ID and the foreign arbitrable.
     function test_createReceivedDispute_otherTemplate_reverts() public {
         (bytes32 disputeHash, bytes memory data) = _delivered(_ids(0), 1);
         IForeignGateway.DisputeMessage memory altered = _decoded(data);
@@ -503,15 +504,78 @@ contract HomeGatewayCreationTest is GatewayHarness {
         _assertStillReceived(disputeHash);
 
         uint256 homeDisputeID = ruler.getNextDisputeID();
+        uint256 externalDisputeID = uint256(
+            keccak256(abi.encodePacked(homeGateway.foreignChainID(), address(this), EXTERNAL_DISPUTE_ID))
+        );
         vm.expectEmit(true, true, true, true, address(homeGateway));
         emit IArbitrableV2.DisputeRequest(
             IArbitratorV2(address(ruler)),
             homeDisputeID,
-            EXTERNAL_DISPUTE_ID,
+            externalDisputeID,
             TEMPLATE_ID,
             TEMPLATE_URI
         );
         homeGateway.createReceivedDispute(_decoded(data));
+    }
+
+    /// @dev The external dispute ID emitted is the message's, hashed with the foreign chain ID and the foreign
+    /// arbitrable. The hashed bytes are laid out by hand here: 32 of chain ID, 20 of arbitrable, 32 of external dispute
+    /// ID. Two disputes of one arbitrable with the same external dispute ID get the same one, and another arbitrable
+    /// with that external dispute ID gets another one.
+    function test_createReceivedDispute_externalDisputeID_hashedWithChainAndArbitrable() public {
+        uint256 foreignChainID = homeGateway.foreignChainID();
+        (, bytes memory data) = _delivered(_ids(0), 1);
+        uint256 first = _createdExternalDisputeID(data);
+        assertEq(
+            first,
+            uint256(
+                keccak256(bytes.concat(bytes32(foreignChainID), bytes20(address(this)), bytes32(EXTERNAL_DISPUTE_ID)))
+            ),
+            "external dispute ID"
+        );
+        assertTrue(first != EXTERNAL_DISPUTE_ID, "the message's external dispute ID");
+
+        (, data) = _delivered(_ids(0), 1);
+        assertEq(_createdExternalDisputeID(data), first, "same arbitrable, same external dispute ID");
+
+        uint256 cost = foreignGateway.arbitrationCost(extraData, _ids(0));
+        vm.deal(other, cost);
+        vm.prank(other);
+        uint256 foreignDisputeID = foreignGateway.createDispute{value: cost}(CHOICES, extraData, _ids(0), 1);
+        vm.recordLogs();
+        vm.prank(other);
+        foreignGateway.relayDispute(
+            foreignDisputeID,
+            CHOICES,
+            extraData,
+            EXTERNAL_DISPUTE_ID,
+            TEMPLATE_ID,
+            TEMPLATE_URI
+        );
+        (uint256 messageId, Message memory message) = _dispatchedMessage(foreignYaho);
+        _deliver(homeYaru, foreignYaho, messageId, message);
+        uint256 ofOther = _createdExternalDisputeID(message.data);
+        assertEq(
+            ofOther,
+            uint256(keccak256(bytes.concat(bytes32(foreignChainID), bytes20(other), bytes32(EXTERNAL_DISPUTE_ID)))),
+            "other arbitrable's external dispute ID"
+        );
+        assertTrue(ofOther != first, "another arbitrable, same external dispute ID");
+    }
+
+    /// @dev Creates a delivered dispute and returns the external dispute ID of the `DisputeRequest` it emits.
+    function _createdExternalDisputeID(bytes memory _data) internal returns (uint256 externalDisputeID) {
+        vm.recordLogs();
+        homeGateway.createReceivedDispute(_decoded(_data));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 found;
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter != address(homeGateway) || logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] != IArbitrableV2.DisputeRequest.selector) continue;
+            (externalDisputeID, , ) = abi.decode(logs[i].data, (uint256, uint256, string));
+            found++;
+        }
+        assertEq(found, 1, "one DisputeRequest");
     }
 
     /// @dev A message changed in a field the dispute hash covers finds another dispute, which was never delivered.
@@ -718,6 +782,13 @@ contract HomeGatewayCreationTest is GatewayHarness {
         assertGt(homeDisputeID, 0, "home dispute ID");
         // Every chain ID of the harness is `block.chainid`: another one here tells the foreign chain ID apart.
         vm.chainId(homeGateway.foreignChainID() + 1);
+        // The message's external dispute ID, hashed with the foreign chain ID and the foreign arbitrable: `master`'s
+        // court keys evidence by it alone.
+        uint256 expectedExternalDisputeID = uint256(
+            keccak256(
+                abi.encodePacked(homeGateway.foreignChainID(), disputeMessage.foreignArbitrable, EXTERNAL_DISPUTE_ID)
+            )
+        );
 
         vm.recordLogs();
         homeGateway.createReceivedDispute(disputeMessage);
@@ -736,13 +807,30 @@ contract HomeGatewayCreationTest is GatewayHarness {
                 assertEq(log.topics.length, 3, "DisputeRequest topics");
                 assertEq(log.topics[1], bytes32(uint256(uint160(address(ruler)))), "DisputeRequest arbitrator");
                 assertEq(uint256(log.topics[2]), homeDisputeID, "DisputeRequest dispute ID");
-                assertEq(log.data, abi.encode(EXTERNAL_DISPUTE_ID, TEMPLATE_ID, TEMPLATE_URI), "DisputeRequest data");
+                assertEq(
+                    log.data,
+                    abi.encode(expectedExternalDisputeID, TEMPLATE_ID, TEMPLATE_URI),
+                    "DisputeRequest data"
+                );
                 // As `master`'s subgraph decodes it: the first three words, the string's offset as bytes32.
                 (uint256 externalDisputeID, uint256 templateId, bytes32 offset) = abi.decode(
                     log.data,
                     (uint256, uint256, bytes32)
                 );
-                assertEq(externalDisputeID, EXTERNAL_DISPUTE_ID, "DisputeRequest external dispute ID");
+                assertEq(externalDisputeID, expectedExternalDisputeID, "DisputeRequest external dispute ID");
+                assertTrue(
+                    externalDisputeID != EXTERNAL_DISPUTE_ID,
+                    "DisputeRequest external dispute ID of the message"
+                );
+                assertTrue(
+                    externalDisputeID !=
+                        uint256(
+                            keccak256(
+                                abi.encodePacked(block.chainid, disputeMessage.foreignArbitrable, EXTERNAL_DISPUTE_ID)
+                            )
+                        ),
+                    "DisputeRequest external dispute ID hashed with the home chain ID"
+                );
                 assertEq(templateId, TEMPLATE_ID, "DisputeRequest template ID");
                 assertEq(uint256(offset), 0x60, "DisputeRequest string offset");
             } else if (log.topics[0] == devCrossChain) {

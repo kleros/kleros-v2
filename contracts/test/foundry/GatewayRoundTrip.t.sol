@@ -102,8 +102,9 @@ contract GatewayRoundTripTest is GatewayHarness {
     }
 
     /// @dev A lightbulb's own template reaches the court: the dispute message it relays through the ForeignGateway
-    /// carries its template ID, its template URI and its dispute ID as the external dispute ID, and the HomeGateway's
-    /// `DisputeRequest` carries all three, and its `CrossChainDisputeIncoming` the template ID. The template ID differs
+    /// carries its template ID, its template URI and its dispute ID as the external dispute ID; the HomeGateway's
+    /// `DisputeRequest` carries the template ID and URI, with that external dispute ID hashed with the foreign chain ID
+    /// and the lightbulb's address, and its `CrossChainDisputeIncoming` the template ID. The template ID differs
     /// from the harness's `TEMPLATE_ID` and from 0, so a template that is dropped, or taken from elsewhere, fails.
     function test_roundTrip_lightbulb_carriesItsTemplate() public {
         uint256 templateId = 197;
@@ -148,11 +149,12 @@ contract GatewayRoundTripTest is GatewayHarness {
         _deliver(homeYaru, foreignYaho, disputeMessageId, disputeMessage);
         uint256 foreignChainID = homeGateway.foreignChainID();
         uint256 homeDisputeID = ruler.getNextDisputeID();
+        uint256 externalDisputeID = uint256(keccak256(abi.encodePacked(foreignChainID, address(lightbulb), disputeID)));
         vm.expectEmit(true, true, true, true, address(homeGateway));
         emit IArbitrableV2.DisputeRequest(
             IArbitratorV2(address(ruler)),
             homeDisputeID,
-            disputeID,
+            externalDisputeID,
             templateId,
             templateUri
         );

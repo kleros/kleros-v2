@@ -111,7 +111,12 @@ describe("Integration tests", async () => {
     expect(await ethers.provider.getBalance(homeGateway.target)).to.equal(homeBalance);
     const creationTx = await createReceivedDispute(deliveryTx, homeGateway);
     await expect(creationTx).to.emit(core, "DisputeCreation").withArgs(0, homeGateway.target);
-    await expect(creationTx).to.emit(homeGateway, "DisputeRequest").withArgs(core.target, 0, foreignDisputeID, 0, "");
+    // The lightbulb's external dispute ID is its dispute ID: the HomeGateway hashes it with the foreign chain ID and
+    // the lightbulb's address.
+    const externalDisputeID = BigInt(
+      ethers.solidityPackedKeccak256(["uint256", "address", "uint256"], [CHAIN_ID, lightbulb.target, foreignDisputeID])
+    );
+    await expect(creationTx).to.emit(homeGateway, "DisputeRequest").withArgs(core.target, 0, externalDisputeID, 0, "");
     await expect(creationTx)
       .to.emit(homeGateway, "CrossChainDisputeIncoming")
       .withArgs(core.target, CHAIN_ID, lightbulb.target, foreignDisputeID, 0, 0);
