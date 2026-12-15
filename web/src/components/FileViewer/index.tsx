@@ -6,6 +6,7 @@ import DocViewer, { DocViewerRenderers } from "@cyntler/react-doc-viewer";
 import "@cyntler/react-doc-viewer/dist/index.css";
 import { customScrollbar } from "styles/customScrollbar";
 
+import OutsideLinkGuard from "./OutsideLinkGuard";
 import MarkdownRenderer from "./Viewers/MarkdownViewer";
 
 const Wrapper = styled.div`
@@ -39,21 +40,23 @@ const FileViewer: React.FC<{ url: string }> = ({ url }) => {
   const docs = [{ uri: url, fileName: fileNameIfIpfsUrl(url) }];
   return (
     <Wrapper className="file-viewer-wrapper">
-      <StyledDocViewer
-        documents={docs}
-        pluginRenderers={[...DocViewerRenderers, MarkdownRenderer]}
-        config={{
-          header: {
-            disableHeader: true,
-            disableFileName: true,
-          },
-          pdfZoom: {
-            defaultZoom: 0.8,
-            zoomJump: 0.1,
-          },
-          pdfVerticalScrollByDefault: true, // false as default
-        }}
-      />
+      <OutsideLinkGuard>
+        <StyledDocViewer
+          documents={docs}
+          pluginRenderers={[...DocViewerRenderers, MarkdownRenderer]}
+          config={{
+            header: {
+              disableHeader: true,
+              disableFileName: true,
+            },
+            pdfZoom: {
+              defaultZoom: 0.8,
+              zoomJump: 0.1,
+            },
+            pdfVerticalScrollByDefault: true, // false as default
+          }}
+        />
+      </OutsideLinkGuard>
     </Wrapper>
   );
 };
