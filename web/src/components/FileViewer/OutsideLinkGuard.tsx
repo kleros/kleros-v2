@@ -14,7 +14,8 @@ interface IPendingLink {
 
 const getOutsideLink = (target: EventTarget): HTMLAnchorElement | null => {
   const link = (target as Element).closest<HTMLAnchorElement>(FILE_LINKS);
-  if (!link || link.getAttribute("href")?.startsWith("#")) return null;
+  const href = link?.getAttribute("href");
+  if (!link || !href || href.startsWith("#")) return null;
   return ["http:", "https:"].includes(link.protocol) ? link : null;
 };
 
