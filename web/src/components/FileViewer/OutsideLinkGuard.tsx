@@ -9,7 +9,7 @@ const MIDDLE_BUTTON = 1;
 
 interface IPendingLink {
   originalUrl: string;
-  sanitizedUrl: string;
+  destination: string;
 }
 
 const getOutsideLink = (target: EventTarget): HTMLAnchorElement | null => {
@@ -28,8 +28,8 @@ const OutsideLinkGuard: React.FC<{ children: React.ReactNode }> = ({ children })
 
     event.preventDefault();
     event.stopPropagation();
-    const sanitizedUrl = sanitizeHref(link.href);
-    if (sanitizedUrl) setPendingLink({ originalUrl: link.getAttribute("href") ?? link.href, sanitizedUrl });
+    if (!sanitizeHref(link.href)) return;
+    setPendingLink({ originalUrl: link.getAttribute("href") ?? link.href, destination: link.href });
   };
 
   const handleAuxClick = (event: React.MouseEvent) => {
@@ -37,7 +37,7 @@ const OutsideLinkGuard: React.FC<{ children: React.ReactNode }> = ({ children })
   };
 
   const openPendingLink = () => {
-    if (pendingLink) window.open(pendingLink.sanitizedUrl, "_blank", "noopener,noreferrer");
+    if (pendingLink) window.open(pendingLink.destination, "_blank", "noopener,noreferrer");
     setPendingLink(null);
   };
 
@@ -49,7 +49,7 @@ const OutsideLinkGuard: React.FC<{ children: React.ReactNode }> = ({ children })
       <ExternalLinkWarning
         isOpen={pendingLink !== null}
         originalUrl={pendingLink?.originalUrl ?? ""}
-        sanitizedUrl={pendingLink?.sanitizedUrl ?? ""}
+        sanitizedUrl={pendingLink?.destination ?? ""}
         onConfirm={openPendingLink}
         onCancel={() => setPendingLink(null)}
       />
