@@ -1,5 +1,6 @@
-import type { Loop, TickStatus } from "../../domain";
-import type { Clock, Logger } from "../../ports";
+import type { Loop, Notification, TickStatus } from "../../domain";
+import type { Clock, Liveness, Logger, Notifier } from "../../ports";
+import { formatDuration } from "../health/liveness";
 
 export interface BackoffPolicy {
   initialMs: number;
@@ -15,6 +16,12 @@ export interface SchedulerOptions {
   intervalFor(loopId: string): number;
   suspendedIntervalMs: number;
   backoff: BackoffPolicy;
+  /** Receives the critical of a loop that keeps failing and the info once it recovers. */
+  notifier: Notifier;
+  /** Holds `loop:<id>` while a loop keeps failing, so `/healthz` answers 503. */
+  liveness: Liveness;
+  /** How long a loop's ticks must keep failing or throwing, from the streak's first failure, to count as stopped. */
+  failingAfterMs: number;
 }
 
 export interface TickRecord {
@@ -31,7 +38,12 @@ interface LoopState {
   loop: Loop;
   order: number;
   dueAt: number;
+  /** Failed or thrown ticks in a row. */
   failures: number;
+  /** When the first tick of the current failing streak ended; null while the loop is not failing. */
+  failingSince: number | null;
+  /** Whether the streak reached `failingAfterMs` (its critical was sent and `loop:<id>` is held). */
+  alerted: boolean;
 }
 
 /** The interval of a loop: its id in `intervalsMs`, else its kind (the id's prefix before `:`), else the default. */
@@ -46,6 +58,11 @@ export function intervalResolver(
  * Runs at most one tick at a time across the whole process. Each loop keeps its own interval, backoff and
  * suspended interval; the earliest due loop runs next (ties in registration order), so a long tick delays every
  * other loop instead of overlapping it. A loop is never stopped: a suspended loop is only ticked less often.
+ *
+ * A loop whose ticks keep failing or throwing for `failingAfterMs` (from the end of the streak's first failed tick) has
+ * stopped doing its job: the scheduler sends a critical, again on every failed tick (the notifier lets it through once
+ * per dedup window, the key being per loop and streak), and holds the liveness problem `loop:<id>`. The next tick that
+ * does not fail ends the streak, clears the problem and, when the critical went out, sends one info.
  *
  * `step()` and `runUntil()` drive it deterministically under a fake clock; `run()` is the production loop.
  */
@@ -64,7 +81,14 @@ export class Scheduler {
       ids.add(loop.id);
     }
     const start = options.clock.now().getTime();
-    this.states = loops.map((loop, order) => ({ loop, order, dueAt: start, failures: 0 }));
+    this.states = loops.map((loop, order) => ({
+      loop,
+      order,
+      dueAt: start,
+      failures: 0,
+      failingSince: null,
+      alerted: false,
+    }));
   }
 
   /** The loop that runs next and when. */
@@ -148,11 +172,13 @@ export class Scheduler {
     let dueAt: number;
     if (status === "failed" || status === "threw") {
       state.failures += 1;
+      state.failingSince ??= ended.getTime();
       const delay = Math.min(backoff.initialMs * backoff.factor ** (state.failures - 1), backoff.maxMs);
       dueAt = ended.getTime() + Math.max(interval, delay);
       logger.warn("loop tick failed; backing off", { loopId: state.loop.id, failures: state.failures, summary });
+      await this.watchFailing(state, ended, summary);
     } else {
-      state.failures = 0;
+      await this.endFailing(state, ended, status);
       const period = status === "suspended" ? Math.max(interval, this.options.suspendedIntervalMs) : interval;
       dueAt = Math.max(started.getTime() + period, ended.getTime());
       logger.debug("loop tick", { loopId: state.loop.id, status, summary });
@@ -169,5 +195,61 @@ export class Scheduler {
     this.history.push(record);
     if (this.history.length > 1000) this.history.splice(0, this.history.length - 1000);
     return record;
+  }
+
+  /** After a failed tick: once the streak has lasted `failingAfterMs`, holds `loop:<id>` and sends the critical. */
+  private async watchFailing(state: LoopState, ended: Date, summary: string): Promise<void> {
+    const since = state.failingSince ?? ended.getTime();
+    const failingMs = ended.getTime() - since;
+    if (failingMs < this.options.failingAfterMs) return;
+    const id = state.loop.id;
+    const sinceIso = new Date(since).toISOString();
+    state.alerted = true;
+    this.options.liveness.report({
+      key: `loop:${id}`,
+      summary: `loop ${id}: ${state.failures} failed ticks in a row since ${sinceIso}; last: ${summary}`,
+      since: new Date(since),
+    });
+    await this.notify({
+      severity: "critical",
+      title: `Loop ${id} keeps failing`,
+      body:
+        `Every tick of ${id} has failed for ${formatDuration(failingMs)} (since ${sinceIso}): ` +
+        `${state.failures} failed ticks in a row. The loop does none of its work meanwhile. Last: ${summary}`,
+      dedupKey: `loop-failing:${id}:${since}`,
+      action:
+        "Read the loop's `loop tick failed; backing off` log lines and fix the cause: most often its chain's RPC " +
+        "(URL, key, rate limit, the node itself), else a journal that cannot be written. The loop keeps retrying " +
+        "with backoff; an info follows when a tick succeeds again.",
+    });
+  }
+
+  /** After a tick that did not fail: ends a failing streak, and when its critical went out, clears it with an info. */
+  private async endFailing(state: LoopState, ended: Date, status: TickStatus): Promise<void> {
+    const { failingSince, alerted, failures } = state;
+    state.failures = 0;
+    state.failingSince = null;
+    state.alerted = false;
+    if (failingSince === null) return;
+    const id = state.loop.id;
+    this.options.liveness.clear(`loop:${id}`);
+    if (!alerted) return;
+    await this.notify({
+      severity: "info",
+      title: `Loop ${id} recovered`,
+      body:
+        `A tick of ${id} ended ${status} after ${failures} failed ticks over ` +
+        `${formatDuration(ended.getTime() - failingSince)} (since ${new Date(failingSince).toISOString()}).`,
+      dedupKey: `loop-recovered:${id}:${failingSince}`,
+    });
+  }
+
+  /** The notifier must never stop the scheduler: a rejection is logged, not thrown. */
+  private async notify(notification: Notification): Promise<void> {
+    try {
+      await this.options.notifier.notify(notification);
+    } catch (error) {
+      this.options.logger.error("could not send a loop notification", { error, dedupKey: notification.dedupKey });
+    }
   }
 }

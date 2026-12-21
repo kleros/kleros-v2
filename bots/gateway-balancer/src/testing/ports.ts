@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { appConfigSchema, topologySchema, type AppConfig, type AppConfigInput } from "../config/schema";
 import type { Address, ChainId } from "../domain";
+import { LivenessBoard } from "../platform/health/liveness";
 import type { CorePorts } from "../ports";
 import { FakeChainClient } from "./fakeChain";
 import { FakeClock } from "./fakeClock";
@@ -130,6 +131,7 @@ export interface FakePorts extends CorePorts {
   chains: Map<ChainId, FakeChainClient>;
   executor: FakeExecutor;
   notifier: FakeNotifier;
+  liveness: LivenessBoard;
 }
 
 export function makeFakePorts(config: AppConfig = exampleConfig()): FakePorts {
@@ -145,6 +147,7 @@ export function makeFakePorts(config: AppConfig = exampleConfig()): FakePorts {
     chains,
     executor: new FakeExecutor(FAKE_SIGNER, journal),
     notifier: new FakeNotifier(),
+    liveness: new LivenessBoard((text) => text),
     signer: FAKE_SIGNER,
     fetch: noNetwork,
   };

@@ -47,6 +47,9 @@ VOLUME ["/app/bots/gateway-balancer/data"]
 
 # /healthz binds to 127.0.0.1 inside the container by default, which is where this check reads it. To publish the
 # port, set health.host to 0.0.0.0 and health.allowNonLoopback to true (and put it behind your own proxy).
+# /healthz answers 503 while the bot has stopped doing part of its job (a loop failing for schedule.failingAfterMs, a
+# chain head frozen for gas.frozenHeadAfterMs), so this check marks the container unhealthy; Docker restarts nothing
+# for that by itself. An operation in attention keeps it at 200: a restart would not fix it.
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"

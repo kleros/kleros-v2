@@ -27,6 +27,7 @@ import { chainDefinition, ViemChainClient } from "../platform/chains/chainClient
 import { systemClock } from "../platform/clock";
 import { PlatformExecutor } from "../platform/executor/executor";
 import { ViemExecutorRpc } from "../platform/executor/rpc";
+import { LivenessBoard } from "../platform/health/liveness";
 import { Redactor } from "../platform/redact";
 import { ANVIL_ACCOUNTS, startAnvil, type AnvilInstance } from "../platform/testkit/anvil";
 import {
@@ -172,6 +173,7 @@ function setup(reporter: Address) {
     chains,
     executor,
     notifier,
+    liveness: new LivenessBoard(redact),
     signer: signer.address,
     fetch: noNetwork,
   };

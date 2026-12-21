@@ -21,6 +21,7 @@ import {
   type YahoMessage,
 } from "../gateway/twoStepAnvil";
 import { ViemChainClient } from "../platform/chains/chainClient";
+import { LivenessBoard } from "../platform/health/liveness";
 import { SqliteJournal } from "../platform/journal/sqliteJournal";
 import { Redactor } from "../platform/redact";
 import { startAnvil, type AnvilInstance } from "../platform/testkit/anvil";
@@ -113,6 +114,7 @@ beforeAll(async () => {
     chains: new Map([[CHAIN_ID, new ViemChainClient(CHAIN_ID, transport, redactor.text)]]),
     executor: silentExecutor(stack.accounts.bot),
     notifier: new FakeNotifier(),
+    liveness: new LivenessBoard(redactor.text),
     signer: stack.accounts.bot,
     fetch: noNetwork,
   };

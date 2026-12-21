@@ -197,6 +197,13 @@ that stop the bot's own progress:
 | `<asset> in the EOA that no scope holds on <chain>` (warning)                      | Tokens arrived that no scope holds, with no operation open.                               | Credit them to the operation they belong to with `correct-ledger`, or move them out by hand.                                                                                            |
 | `Balancer instance lost journal ownership`                                         | Another instance took the journal.                                                        | Stop the extra instance; start one.                                                                                                                                                     |
 | `Low gas reserve on <chain>` (warning)                                             | Below `gas.minimumReserveWei`.                                                            | Top up before it becomes a refusal.                                                                                                                                                     |
+| `Loop <id> keeps failing` (critical, repeated while it lasts)                      | Every tick failed or threw for `schedule.failingAfterMs`: the loop does none of its work. | Read its `loop tick failed` log lines: most often the chain's RPC (URL, key, rate limit, node), else a journal that refuses writes. `Loop <id> recovered` (info) ends it.               |
+| `Chain head of <chain> stopped at block <n>` (critical)                            | No higher block for `gas.frozenHeadAfterMs`: the loops on that chain read a frozen state. | Compare with an explorer; point the chain's RPC variable at a healthy node and restart. `Chain head of <chain> moves again` (info) ends it.                                             |
+
+The last two are liveness problems: until they clear, `/healthz` answers 503 and lists them under `liveness`
+(`loop:<id>`, `head:<chainId>`), so `docker ps` shows the container `unhealthy`. Docker restarts nothing for that;
+a restart is needed only to apply a new RPC variable, and each clears itself at the loop's next good tick or the next
+higher block. An operation in attention keeps `/healthz` at 200: a restart would not fix it.
 
 **Dispute lane and refund reserve** (two-step gateways). `src/dispute/README.md` and `src/refill/README.md` list every
 notification; these need you:

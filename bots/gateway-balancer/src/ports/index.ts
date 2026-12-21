@@ -6,6 +6,7 @@ export * from "./executor";
 export * from "./factories";
 export * from "./gateway";
 export * from "./journal";
+export * from "./liveness";
 export * from "./logger";
 export * from "./notifier";
 export * from "./prices";

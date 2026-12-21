@@ -19,7 +19,7 @@ function reserveRpc(client: FakeChainClient): ReserveRpc {
   };
 }
 
-function setup(minimum: bigint) {
+function setup(minimum: bigint, frozenHeadAfterMs = 900_000) {
   const ports = makeFakePorts();
   for (const chain of ports.chains.values()) chain.setNativeBalance(ports.signer, 10n ** 18n);
   const rpcs = new Map<ChainId, ReserveRpc>([...ports.chains].map(([id, client]) => [id, reserveRpc(client)]));
@@ -31,10 +31,14 @@ function setup(minimum: bigint) {
     logger: ports.logger,
     signer: ports.signer,
     minimumFor: () => minimum,
+    liveness: ports.liveness,
+    frozenHeadAfterMs,
   });
   const tick = () => monitor.tick({ now: ports.clock.now(), signal: new AbortController().signal });
   return { ports, tick, rpcs };
 }
+
+const T0 = new Date("2026-01-01T00:00:00Z").getTime();
 
 describe("gas monitor", () => {
   it("computes the reserve as native balance minus the native eoa holdings of that chain", async () => {
@@ -206,6 +210,89 @@ describe("gas monitor", () => {
     expect(result.status).toBe("failed");
     expect(result.summary).toContain("without signed bytes");
     expect(await ports.journal.observations(`gas:${HOME}`)).toEqual([]);
+  });
+
+  it("alerts a head not risen for frozenHeadAfterMs, holds it in liveness, clears it once it moves", async () => {
+    const { ports, tick } = setup(1n);
+    const moving = [FOREIGN, 1002].map((id) => ports.chains.get(id)!);
+    const home = ports.chains.get(HOME)!;
+    /** Five minutes later (the gas monitor's interval): the other chains move, the home head stays. */
+    const later = async () => {
+      ports.clock.advance(300_000);
+      for (const chain of moving) chain.blockNumber += 1_200n;
+      return tick();
+    };
+    const frozen = () => ports.notifier.sent.filter((n) => n.dedupKey.startsWith("head-"));
+    const observed = async () => (await ports.journal.observations(`gas:${HOME}`))[0]?.value;
+
+    expect(await tick()).toMatchObject({ status: "idle" });
+    expect(await observed()).toMatchObject({ blockNumber: 1000n, headMovedAt: "2026-01-01T00:00:00.000Z" });
+    await later();
+    // A head that goes back (another backend of the provider) has not moved: the highest block counts.
+    home.blockNumber = 990n;
+    await later();
+    home.blockNumber = 1000n;
+    expect(frozen()).toEqual([]);
+    expect(ports.liveness.problems()).toEqual([]);
+    expect(await observed()).toMatchObject({ headFrozen: false });
+
+    // 15 min at block 1000: a critical for the home chain alone, not a failed tick.
+    const result = await later();
+    expect(result).toEqual({ status: "acted", summary: "head frozen on home" });
+    expect(frozen().map((n) => [n.severity, n.dedupKey, n.chainId])).toEqual([
+      ["critical", `head-frozen:${HOME}:${T0}`, HOME],
+    ]);
+    expect(frozen()[0]?.title).toBe("Chain head of home stopped at block 1000");
+    expect(frozen()[0]?.body).toContain("for 15 min (since 2026-01-01T00:00:00.000Z) answered block 1000 or lower");
+    expect(frozen()[0]?.action).toContain("point HOME_RPC_URL at another endpoint");
+    expect(ports.liveness.problems()).toEqual([
+      {
+        key: `head:${HOME}`,
+        summary: `home (chain ${HOME}): the head has stayed at block 1000 since 2026-01-01T00:00:00.000Z`,
+        since: new Date(T0),
+      },
+    ]);
+    expect(await observed()).toMatchObject({ headFrozen: true, headMovedAt: "2026-01-01T00:00:00.000Z" });
+    expect((await ports.journal.observations(`gas:${FOREIGN}`))[0]?.value).toMatchObject({ headFrozen: false });
+
+    // A read that fails leaves the watch as it was; the next one still finds the head frozen and asks again (the
+    // notifier deduplicates the key).
+    const read = home.getBlockNumber;
+    home.getBlockNumber = async () => {
+      throw new Error("HTTP request failed.");
+    };
+    expect(await later()).toMatchObject({ status: "failed" });
+    home.getBlockNumber = read;
+    await later();
+    expect(frozen().map((n) => n.dedupKey)).toEqual([`head-frozen:${HOME}:${T0}`, `head-frozen:${HOME}:${T0}`]);
+    expect(frozen()[1]?.body).toContain("for 25 min");
+    expect(ports.liveness.problems().map((p) => p.key)).toEqual([`head:${HOME}`]);
+
+    // The head moves: one info, the problem is cleared, and the watch starts again from the new block.
+    home.blockNumber = 1001n;
+    expect(await later()).toEqual({ status: "idle", summary: "gas reserves above minimum" });
+    expect(
+      frozen()
+        .slice(2)
+        .map((n) => [n.severity, n.dedupKey, n.title])
+    ).toEqual([["info", `head-moving:${HOME}:${T0}`, "Chain head of home moves again"]]);
+    expect(frozen()[2]?.body).toContain("answers block 1001, past block 1000");
+    expect(ports.liveness.problems()).toEqual([]);
+    expect(await observed()).toMatchObject({ headFrozen: false, headMovedAt: "2026-01-01T00:30:00.000Z" });
+  });
+
+  it("notifies a frozen head and low gas before the observation: a journal refusing writes hides neither", async () => {
+    const { ports, tick } = setup(2n * 10n ** 18n);
+    ports.journal.recordObservation = async () => {
+      throw new Error("attempt to write a readonly database");
+    };
+    expect(await tick()).toMatchObject({ status: "failed" });
+    ports.clock.advance(900_000);
+    expect(await tick()).toMatchObject({ status: "failed" });
+    const keys = ports.notifier.sent.map((n) => n.dedupKey);
+    expect(keys.filter((k) => k.startsWith("gas-low:"))).toHaveLength(6);
+    expect(keys.filter((k) => k.startsWith("head-frozen:"))).toHaveLength(3);
+    expect(ports.liveness.problems()).toHaveLength(3);
   });
 
   it("keeps going when one chain cannot be read and reports the tick failed", async () => {

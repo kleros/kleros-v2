@@ -110,6 +110,95 @@ describe("createPlatform start and reconcile", () => {
     });
   });
 
+  it("alerts a loop that keeps failing and answers 503 on /healthz until it recovers", async () => {
+    const posted: string[] = [];
+    const slackFetch: typeof globalThis.fetch = async (_input, init) => {
+      posted.push(String(init?.body));
+      return new Response("ok", { status: 200 });
+    };
+    const { build } = setup(
+      "failing",
+      {
+        schedule: {
+          intervalsMs: { "rate:arc-arbitrum": 20 },
+          backoff: { initialMs: 20, factor: 1, maxMs: 20 },
+          failingAfterMs: 200,
+        },
+        notifications: { providers: { slack: { enabled: true } } },
+      },
+      slackFetch
+    );
+    const platform = await build("start");
+    const world = { failing: true };
+    const loop: Loop = {
+      id: "rate:arc-arbitrum",
+      tick: async () => {
+        if (world.failing) throw new Error("fetch https://arb.example.io/v2/ARBFAKEKEY000001 failed");
+        return { status: "idle", summary: "nothing" };
+      },
+    };
+    const running = platform.run([loop], ["start"]);
+    const healthz = async () => {
+      const port = platform.healthPort();
+      if (port === null) return null;
+      const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+      return { code: response.status, text: await response.text() };
+    };
+    let health: { code: number; text: string } | null = null;
+    await until(async () => (health = await healthz())?.code === 503);
+    const body = JSON.parse(health!.text) as { status: string; liveness: Array<{ key: string; summary: string }> };
+    expect(body.status).toBe("attention");
+    expect(body.liveness.map((p) => p.key)).toEqual(["loop:rate:arc-arbitrum"]);
+    expect(health!.text).not.toContain("ARBFAKEKEY000001");
+    await until(async () => posted.some((p) => p.includes("Loop rate:arc-arbitrum keeps failing")));
+    expect(posted.join("")).not.toContain("ARBFAKEKEY000001");
+
+    world.failing = false;
+    await until(async () => (await healthz())?.code === 200);
+    await until(async () => posted.some((p) => p.includes("Loop rate:arc-arbitrum recovered")));
+    platform.stop();
+    expect(await running).toBe(0);
+  });
+
+  it("alerts a chain head that stops moving and answers 503 on /healthz until a block is mined", async () => {
+    const posted: string[] = [];
+    const slackFetch: typeof globalThis.fetch = async (_input, init) => {
+      posted.push(String(init?.body));
+      return new Response("ok", { status: 200 });
+    };
+    // gas.frozenHeadAfterMs decides, not the failing-loop threshold, which is an hour here.
+    const { build } = setup(
+      "frozen",
+      {
+        schedule: { failingAfterMs: 3_600_000 },
+        gas: { intervalMs: 20, frozenHeadAfterMs: 200 },
+        notifications: { providers: { slack: { enabled: true } } },
+      },
+      slackFetch
+    );
+    const platform = await build("start");
+    const running = platform.run([], ["start"]);
+    const healthz = async () => {
+      const port = platform.healthPort();
+      if (port === null) return null;
+      const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+      return { code: response.status, text: await response.text() };
+    };
+    // The anvil mines no block by itself: every chain of the topology reads its one frozen head.
+    let health: { code: number; text: string } | null = null;
+    await until(async () => (health = await healthz())?.code === 503);
+    const body = JSON.parse(health!.text) as { status: string; liveness: Array<{ key: string }> };
+    expect(body.status).toBe("attention");
+    expect(body.liveness.map((p) => p.key)).toContain("head:42161");
+    await until(async () => posted.some((p) => p.includes("Chain head of arbitrum stopped at block")));
+
+    await anvil.rpc("anvil_mine", ["0x1"]);
+    await until(async () => (await healthz())?.code === 200);
+    await until(async () => posted.some((p) => p.includes("Chain head of arbitrum moves again")));
+    platform.stop();
+    expect(await running).toBe(0);
+  });
+
   it("takes the owner row in run(), so a factory that throws after createPlatform holds nothing", async () => {
     const { build } = setup("factory-throws");
     const factories = async () => {

@@ -7,6 +7,7 @@ import { FakeJournal } from "../../testing/fakeJournal";
 import { FakeLogger } from "../../testing/fakeLogger";
 import { FakeNotifier } from "../../testing/fakeNotifier";
 import { RpcFailure } from "../executor/rpc";
+import { LivenessBoard } from "../health/liveness";
 import { createGasMonitor } from "./gasMonitor";
 import { chargesL1DataFee, L1_FEE_HEADROOM, type NextTransaction } from "./l1DataFee";
 import { maxCostOf, readGasReserve, type ReserveRpc } from "./reserve";
@@ -269,6 +270,8 @@ describe("gas reserve L1 data fee (OP-stack)", () => {
         logger: new FakeLogger(),
         signer: SIGNER,
         minimumFor: () => 1n,
+        liveness: new LivenessBoard((text) => text),
+        frozenHeadAfterMs: 900_000,
       });
     const ctx = { now: new Date(), signal: new AbortController().signal };
 

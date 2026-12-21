@@ -33,6 +33,7 @@ import { systemClock } from "../platform/clock";
 import { PlatformExecutor } from "../platform/executor/executor";
 import { createLedgerAudit } from "../platform/ledger/audit";
 import { ViemExecutorRpc } from "../platform/executor/rpc";
+import { LivenessBoard } from "../platform/health/liveness";
 import { SqliteJournal } from "../platform/journal/sqliteJournal";
 import { Redactor } from "../platform/redact";
 import { REVERTING_RUNTIME, startAnvil, type AnvilInstance } from "../platform/testkit/anvil";
@@ -189,6 +190,7 @@ beforeAll(async () => {
     chains: new Map([[CHAIN_ID, (chain = new ViemChainClient(CHAIN_ID, transport, redactor.text))]]),
     executor,
     notifier,
+    liveness: new LivenessBoard(redactor.text),
     signer: account.address,
     fetch: noNetwork,
   };

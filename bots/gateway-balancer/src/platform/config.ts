@@ -53,6 +53,13 @@ export const platformConfigSchema = z
           .default({}),
         /** How long shutdown waits for the in-flight tick; the container stop timeout must exceed it. */
         stopTimeoutMs: positiveMs.default(60_000),
+        /**
+         * How long a loop's ticks must keep failing or throwing, from the streak's first failure, before the loop
+         * counts as stopped: a critical (again once per notification dedup window while the streak lasts) and a
+         * liveness problem that makes `/healthz` answer 503. The next tick that does not fail clears both, with an
+         * info.
+         */
+        failingAfterMs: positiveMs.default(900_000),
       })
       .default({}),
     executor: z
@@ -94,6 +101,12 @@ export const platformConfigSchema = z
         /** Minimum reserve (native balance minus ledger `eoa` native holdings) per chain id, in wei. */
         minimumReserveWei: z.record(z.string().regex(/^[0-9]+$/), weiSchema).default({}),
         defaultMinimumReserveWei: weiSchema.default("5000000000000000"),
+        /**
+         * How long a chain's head, as the gas monitor reads it every `intervalMs`, may show no higher block before
+         * the chain counts as frozen: a critical per chain and a liveness problem that makes `/healthz` answer 503.
+         * The first read that shows a higher block clears both, with an info.
+         */
+        frozenHeadAfterMs: positiveMs.default(900_000),
       })
       .default({}),
     notifications: z

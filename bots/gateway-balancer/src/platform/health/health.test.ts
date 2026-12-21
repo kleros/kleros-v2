@@ -9,6 +9,7 @@ import { buildPlatform } from "../index";
 import { SqliteJournal } from "../journal/sqliteJournal";
 import { Redactor } from "../redact";
 import { collectStatus, OBSERVATION_GROUPS, startHealthServer, statusJson, type HealthServer } from "./health";
+import { LivenessBoard } from "./liveness";
 
 const EXAMPLE = resolve(__dirname, "../../../config/example.json");
 const dir = mkdtempSync(join(tmpdir(), "gb-health-"));
@@ -80,7 +81,14 @@ beforeAll(async () => {
     operationId: ids.open!,
     reason: "bridge",
   });
-  server = await startHealthServer({ host: "127.0.0.1", port: 0, journal, now: () => NOW, logger: new FakeLogger() });
+  server = await startHealthServer({
+    host: "127.0.0.1",
+    port: 0,
+    journal,
+    liveness: new LivenessBoard(new Redactor([RPC, KEY]).text),
+    now: () => NOW,
+    logger: new FakeLogger(),
+  });
 });
 
 afterAll(async () => {
@@ -122,12 +130,67 @@ describe("health", () => {
     expect((await collectStatus(fake, NOW)).status).toBe("attention");
   });
 
+  it("answers 503 with status attention while a liveness problem holds, and 200 ok once it clears", async () => {
+    const liveness = new LivenessBoard(new Redactor([RPC]).text);
+    const quiet = await startHealthServer({
+      host: "127.0.0.1",
+      port: 0,
+      journal: new FakeJournal(() => NOW),
+      liveness,
+      now: () => NOW,
+      logger: new FakeLogger(),
+    });
+    const get = async () => {
+      const response = await fetch(`http://127.0.0.1:${quiet.port}/healthz`);
+      return { code: response.status, text: await response.text() };
+    };
+    try {
+      let { code, text } = await get();
+      expect([code, JSON.parse(text).status, JSON.parse(text).liveness]).toEqual([200, "ok", []]);
+
+      liveness.report({ key: "loop:refill:arc-arbitrum", summary: `last: fetch ${RPC} failed`, since: NOW });
+      liveness.report({ key: "head:42161", summary: "arbitrum: the head has stayed at block 7", since: NOW });
+      ({ code, text } = await get());
+      expect(code).toBe(503);
+      const body = JSON.parse(text) as { status: string; liveness: Array<{ key: string; since: string }> };
+      expect(body.status).toBe("attention");
+      expect(body.liveness.map((p) => [p.key, p.since])).toEqual([
+        ["head:42161", NOW.toISOString()],
+        ["loop:refill:arc-arbitrum", NOW.toISOString()],
+      ]);
+      // A summary quoting an RPC error is redacted like every other text health serves.
+      expect(text).not.toContain("HEALTHRPCKEY0001");
+      expect(text).not.toContain("arb-mainnet.example.io");
+      expect(text).toContain("[redacted");
+
+      liveness.clear("loop:refill:arc-arbitrum");
+      liveness.clear("head:42161");
+      ({ code, text } = await get());
+      expect([code, JSON.parse(text).status]).toEqual([200, "ok"]);
+    } finally {
+      await quiet.close();
+    }
+  });
+
+  it("answers 200 for an operation in attention with no liveness problem (a restart would not fix it)", async () => {
+    const response = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+    const body = (await response.json()) as {
+      status: string;
+      liveness: unknown[];
+      operations: { attention: unknown[] };
+    };
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("attention");
+    expect(body.operations.attention).toHaveLength(1);
+    expect(body.liveness).toEqual([]);
+  });
+
   it("serves GET /healthz as JSON and 404 elsewhere", async () => {
     const response = await fetch(`http://127.0.0.1:${server.port}/healthz`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
     const body = await response.text();
-    expect(JSON.parse(body)).toEqual(JSON.parse(statusJson(await collectStatus(journal, NOW))));
+    expect(JSON.parse(body)).toEqual(JSON.parse(statusJson(await collectStatus(journal, NOW, []))));
     expect(JSON.parse(body).observations["in-transit"][0].value).toEqual({ amount: "7" });
     expect((await fetch(`http://127.0.0.1:${server.port}/other`)).status).toBe(404);
   });
@@ -149,7 +212,11 @@ describe("health", () => {
     expect(await platform.run([], ["status"])).toBe(0);
     const fromStatus = printed.join("");
     const fromHealth = await (await fetch(`http://127.0.0.1:${server.port}/healthz`)).text();
-    expect(JSON.parse(fromStatus)).toEqual(JSON.parse(fromHealth));
+    // `status` runs in another process: it cannot see the running instance's liveness problems and leaves them out.
+    const { liveness, ...healthWithoutLiveness } = JSON.parse(fromHealth) as Record<string, unknown>;
+    expect(liveness).toEqual([]);
+    expect(JSON.parse(fromStatus)).toEqual(healthWithoutLiveness);
+    expect(JSON.parse(fromStatus)).not.toHaveProperty("liveness");
     for (const text of [fromStatus, fromHealth]) {
       expect(text).not.toContain("HEALTHRPCKEY0001");
       expect(text).not.toContain("arb-mainnet.example.io");

@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { scopeKey, type JsonValue } from "../../domain";
-import type { Journal, Logger, TxStatus } from "../../ports";
+import type { Journal, Liveness, LivenessProblem, Logger, TxStatus } from "../../ports";
 
 /** Observation prefixes every lane records; health groups by them. */
 export const OBSERVATION_GROUPS = [
@@ -28,8 +28,16 @@ const NON_FINAL: TxStatus[] = ["prepared", "signed", "broadcast", "unknown"];
 
 export interface StatusSnapshot {
   generatedAt: string;
-  /** `attention` when any operation needs the operator or the ledger audit found the ledger over the chain. */
+  /**
+   * `attention` when any operation needs the operator, the ledger audit found the ledger over the chain, or a
+   * liveness problem holds.
+   */
   status: "ok" | "attention";
+  /**
+   * What has stopped doing its job in the running instance (`Liveness`: a loop that keeps failing, a frozen chain
+   * head). Only `/healthz` has it: the problems live in that process's memory, so `status` leaves the field out.
+   */
+  liveness?: Array<{ key: string; summary: string; since: string }>;
   observations: Record<
     (typeof OBSERVATION_GROUPS)[number] | "other",
     Array<{ key: string; value: JsonValue; at: string }>
@@ -66,8 +74,15 @@ interface OperationSummary {
   updatedAt: string;
 }
 
-/** Health reads only journal content (never configuration or the environment), so it cannot carry a secret. */
-export async function collectStatus(journal: Journal, now: Date): Promise<StatusSnapshot> {
+/**
+ * Health reads only journal content and the liveness problems (never configuration or the environment), both redacted
+ * on the way in, so it cannot carry a secret. `liveness` is given by `/healthz` only (see `StatusSnapshot.liveness`).
+ */
+export async function collectStatus(
+  journal: Journal,
+  now: Date,
+  liveness?: readonly LivenessProblem[]
+): Promise<StatusSnapshot> {
   const observations = Object.fromEntries(
     [...OBSERVATION_GROUPS, "other"].map((group) => [group, []])
   ) as unknown as StatusSnapshot["observations"];
@@ -109,9 +124,11 @@ export async function collectStatus(journal: Journal, now: Date): Promise<Status
     location: h.location,
     amount: h.amount.toString(),
   }));
+  const problems = liveness?.map((p) => ({ key: p.key, summary: p.summary, since: p.since.toISOString() }));
   return {
     generatedAt: now.toISOString(),
-    status: attention.length || ledgerOver(observations.ledger) ? "attention" : "ok",
+    status: attention.length || ledgerOver(observations.ledger) || problems?.length ? "attention" : "ok",
+    ...(problems ? { liveness: problems } : {}),
     observations,
     holdings,
     operations: { open, attention },
@@ -140,13 +157,16 @@ export interface HealthServer {
 }
 
 /**
- * `GET /healthz`: the status snapshot as JSON. Always 200 while the journal is readable (an operation in attention
- * is reported in `status`, not as a failing probe, since a restart would not resolve it); 500 when it is not.
+ * `GET /healthz`: the status snapshot as JSON, with the liveness problems. 503 while any liveness problem holds (the
+ * bot has stopped doing part of its job and a restart may help), so the container healthcheck marks it unhealthy;
+ * else 200, an operation in attention included (it is reported in `status`, not as a failing probe, since a restart
+ * would not resolve it); 500 when the journal cannot be read.
  */
 export async function startHealthServer(options: {
   host: string;
   port: number;
   journal: Journal;
+  liveness: Pick<Liveness, "problems">;
   now: () => Date;
   logger: Logger;
 }): Promise<HealthServer> {
@@ -155,9 +175,10 @@ export async function startHealthServer(options: {
       response.writeHead(404, { "content-type": "application/json" }).end('{"error":"not found"}');
       return;
     }
-    collectStatus(options.journal, options.now()).then(
+    collectStatus(options.journal, options.now(), options.liveness.problems()).then(
       (snapshot) => {
-        response.writeHead(200, { "content-type": "application/json" }).end(statusJson(snapshot));
+        const code = snapshot.liveness?.length ? 503 : 200;
+        response.writeHead(code, { "content-type": "application/json" }).end(statusJson(snapshot));
       },
       (error: unknown) => {
         options.logger.error("health: cannot read the journal", { error });

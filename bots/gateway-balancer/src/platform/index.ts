@@ -16,6 +16,7 @@ import { createTimedFetch } from "./fetch";
 import { createGasMonitor } from "./gas/gasMonitor";
 import { createLedgerAudit } from "./ledger/audit";
 import { collectStatus, startHealthServer, statusJson, type HealthServer } from "./health/health";
+import { LivenessBoard } from "./health/liveness";
 import { inertChainClients, inertExecutor } from "./inert";
 import { SqliteJournal } from "./journal/sqliteJournal";
 import { JsonLogger } from "./logger/logger";
@@ -155,6 +156,7 @@ function buildOperatorPlatform(
     chains: inertChainClients(config.topology),
     executor: inertExecutor(signer),
     notifier,
+    liveness: new LivenessBoard(redact),
     signer,
     fetch,
   };
@@ -226,6 +228,8 @@ function buildStatusPlatform(env: NodeJS.ProcessEnv, overrides: PlatformOverride
     chains: inertChainClients(config.topology),
     executor: inertExecutor(signer),
     notifier: new LogOnlyNotifier(logger),
+    // Nothing reports into it: `status` runs no loop, and the running instance's problems are in its own memory.
+    liveness: new LivenessBoard(redactor.text),
     signer,
     fetch: createTimedFetch(config.platform.http.timeoutMs, overrides.fetch),
   };
@@ -312,6 +316,8 @@ async function buildRunningPlatform(
     signal: shutdown.signal,
     options: settings.executor,
   });
+  // One board for the scheduler, the gas monitor, the lanes (through `ports`) and `/healthz`.
+  const liveness = new LivenessBoard(redact);
   const ports: CorePorts = {
     config,
     logger,
@@ -320,6 +326,7 @@ async function buildRunningPlatform(
     chains,
     executor,
     notifier,
+    liveness,
     signer: account.address,
     fetch,
   };
@@ -382,6 +389,7 @@ async function buildRunningPlatform(
           host: settings.health.host,
           port: settings.health.port,
           journal,
+          liveness,
           now: () => clock.now(),
           logger,
         });
@@ -396,6 +404,8 @@ async function buildRunningPlatform(
         signer: account.address,
         minimumFor: (chainId) =>
           settings.gas.minimumReserveWei[String(chainId)] ?? settings.gas.defaultMinimumReserveWei,
+        liveness,
+        frozenHeadAfterMs: settings.gas.frozenHeadAfterMs,
       });
       const ledgerAudit = createLedgerAudit({
         topology: config.topology,
@@ -420,6 +430,9 @@ async function buildRunningPlatform(
         ),
         suspendedIntervalMs: settings.schedule.suspendedIntervalMs,
         backoff: settings.schedule.backoff,
+        notifier,
+        liveness,
+        failingAfterMs: settings.schedule.failingAfterMs,
       });
       logger.info("started", { loops: loops.map((l) => l.id), signer: account.address });
       const running = scheduler.run();
