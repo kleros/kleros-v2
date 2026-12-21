@@ -14,7 +14,8 @@
 export interface LivenessProblem {
   /**
    * Stable and unique per problem, prefixed by what reports it: `loop:<loop id>` (the scheduler), `head:<chainId>`
-   * (the gas monitor). Reporting the same key again replaces the problem held under it.
+   * (the gas monitor), `dispute:<pair>:scan` and `dispute:<pair>:probe` (the dispute lane's home log scan and foreign
+   * probe). Reporting the same key again replaces the problem held under it.
    */
   key: string;
   /** One line for the operator: what has stopped, and the last error when there is one. */

@@ -1,7 +1,6 @@
 import type { ChainConfig, Topology } from "../../config/schema";
-import type { Address, ChainId, Loop, TickContext, TickResult } from "../../domain";
+import { formatDuration, type Address, type ChainId, type Loop, type TickContext, type TickResult } from "../../domain";
 import type { Journal, Liveness, Logger, Notifier } from "../../ports";
-import { formatDuration } from "../health/liveness";
 import { readGasReserve, type ReserveRpc } from "./reserve";
 
 export const GAS_MONITOR_ID = "gas-monitor";

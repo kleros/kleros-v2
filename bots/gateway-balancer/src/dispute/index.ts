@@ -44,6 +44,7 @@ export const createDisputeLoops: CreateDisputeLoops = (ports, { gateways }) => {
       homeConfirmations: confirmationsOf(pair.homeChainId),
       foreignConfirmations: confirmationsOf(pair.foreignChainId),
       gasLimitBufferPercent: ports.config.platform.executor.gasLimitBufferPercent,
+      failingAfterMs: ports.config.platform.schedule.failingAfterMs,
     });
     return [lane.foreignLoop, lane.homeLoop];
   });

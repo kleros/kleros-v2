@@ -15,7 +15,10 @@ export const OBSERVATION_GROUPS = [
   "gas",
   "ledger",
   "suspended",
-  /** The dispute lane: `dispute:<pair>` (stages, waiting for funds, parked) and `dispute:<pair>:home` (its memory). */
+  /**
+   * The dispute lane: `dispute:<pair>` (stages, waiting for funds, parked, disputes that stopped moving) and
+   * `dispute:<pair>:home` (its memory).
+   */
   "dispute",
   /**
    * The refill's refund hold-back: `refund:<pair>` (whether the sweep is held, and why) and
@@ -29,8 +32,8 @@ const NON_FINAL: TxStatus[] = ["prepared", "signed", "broadcast", "unknown"];
 export interface StatusSnapshot {
   generatedAt: string;
   /**
-   * `attention` when any operation needs the operator, the ledger audit found the ledger over the chain, or a
-   * liveness problem holds.
+   * `attention` when any operation needs the operator, the ledger audit found the ledger over the chain, the dispute
+   * lane lists disputes that stopped moving (`dispute:<pair>` `stalled`), or a liveness problem holds.
    */
   status: "ok" | "attention";
   /**
@@ -127,7 +130,10 @@ export async function collectStatus(
   const problems = liveness?.map((p) => ({ key: p.key, summary: p.summary, since: p.since.toISOString() }));
   return {
     generatedAt: now.toISOString(),
-    status: attention.length || ledgerOver(observations.ledger) || problems?.length ? "attention" : "ok",
+    status:
+      attention.length || ledgerOver(observations.ledger) || disputesStalled(observations.dispute) || problems?.length
+        ? "attention"
+        : "ok",
     ...(problems ? { liveness: problems } : {}),
     observations,
     holdings,
@@ -140,6 +146,14 @@ function ledgerOver(ledger: Array<{ value: JsonValue }>): boolean {
   return ledger.some(
     (o) => typeof o.value === "object" && o.value !== null && "state" in o.value && o.value.state === "over"
   );
+}
+
+/** Whether a pair's dispute summary lists disputes the lane has not moved for its `stallAlertMs`. */
+function disputesStalled(dispute: Array<{ value: JsonValue }>): boolean {
+  return dispute.some((o) => {
+    const stalled = typeof o.value === "object" && o.value !== null && "stalled" in o.value ? o.value.stalled : null;
+    return typeof stalled === "object" && stalled !== null && "count" in stalled && Number(stalled.count) > 0;
+  });
 }
 
 /** JSON with bigints as decimal strings. */
@@ -159,8 +173,8 @@ export interface HealthServer {
 /**
  * `GET /healthz`: the status snapshot as JSON, with the liveness problems. 503 while any liveness problem holds (the
  * bot has stopped doing part of its job and a restart may help), so the container healthcheck marks it unhealthy;
- * else 200, an operation in attention included (it is reported in `status`, not as a failing probe, since a restart
- * would not resolve it); 500 when the journal cannot be read.
+ * else 200, an operation in attention and disputes that stopped moving included (they are reported in `status`, not
+ * as a failing probe, since a restart would not resolve them); 500 when the journal cannot be read.
  */
 export async function startHealthServer(options: {
   host: string;

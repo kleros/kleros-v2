@@ -1,5 +1,7 @@
 {
-  "supportedGatewayVersions": ["0.9.0"],
+  "supportedGatewayVersions": [
+    "0.9.0"
+  ],
   "versionRecheckMs": 3600000,
   "pairs": {
     "arc-arbitrum": {
@@ -8,6 +10,7 @@
       "maxProbePerTick": 25,
       "maxReadsPerTick": 50,
       "maxSubmitsPerTick": 1,
+      "stallAlertMs": 3600000,
       "gasCaps": {
         "createReceivedDispute": 3000000,
         "executeRuling": 1000000,

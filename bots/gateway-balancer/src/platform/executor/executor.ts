@@ -699,6 +699,8 @@ export class PlatformExecutor implements TxExecutor {
         chainId: chain.chainId,
         error: text,
       });
+      // Reads that keep failing leave it pending however long it waits: the stuck warning still reaches the operator.
+      await this.warnIfStuck(record, chain, text);
       return pending(text);
     }
   }
@@ -817,8 +819,11 @@ export class PlatformExecutor implements TxExecutor {
     }
   }
 
-  /** One warning per record once it has waited longer than `stuckAfterMs` without confirming. */
-  private async warnIfStuck(record: TransactionRecord, chain: ExecutorChain): Promise<void> {
+  /**
+   * One warning per record once it has waited longer than `stuckAfterMs` without confirming. `readError` is the chain
+   * read that failed on this inspection, when its state could not be read at all.
+   */
+  private async warnIfStuck(record: TransactionRecord, chain: ExecutorChain, readError?: string): Promise<void> {
     const age = this.deps.clock.now().getTime() - record.createdAt.getTime();
     if (age < this.deps.options.stuckAfterMs || this.warned.has(record.idempotencyKey)) return;
     this.warned.add(record.idempotencyKey);
@@ -830,13 +835,14 @@ export class PlatformExecutor implements TxExecutor {
       title: `Transaction stuck on ${chain.name} at nonce ${record.nonce}`,
       body:
         `Transaction ${record.hash} (nonce ${record.nonce}, ${record.idempotencyKey}) has not confirmed after ` +
-        `${Math.round(age / 60_000)} min. ${queued} later transaction(s) on ${chain.name} are queued behind it ` +
-        `and stay pending until it clears.`,
+        `${Math.round(age / 60_000)} min.${readError ? ` Its state cannot be read: ${readError}.` : ""} ` +
+        `${queued} later transaction(s) on ${chain.name} are queued behind it and stay pending until it clears.`,
       dedupKey: `tx-stuck:${record.idempotencyKey}`,
       chainId: chain.chainId,
       operationId: record.operationId,
       txHashes: record.hash ? [record.hash] : [],
       action:
+        (readError ? `Check the ${chain.name} RPC first: the transaction may already be mined. ` : "") +
         `Check the fee market on ${chain.name}. Rebroadcast the stored signed transaction, or cancel by sending a ` +
         `0-value self-transfer at nonce ${record.nonce} with a higher fee (README: "Stuck transaction").`,
     });

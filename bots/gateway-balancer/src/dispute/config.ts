@@ -102,6 +102,13 @@ export const pairDisputeConfigSchema = z
     maxReadsPerTick: positiveInt.default(50),
     /** New transactions per tick and loop: each may hold the process-wide tick for the executor's `waitMs`. */
     maxSubmitsPerTick: positiveInt.default(1),
+    /**
+     * How long a dispute may stay where the bot should move it before the pair's warning lists it, whatever the cause:
+     * delivered on the home chain and neither created nor failed this long after `receivedAt`, or ruled on the foreign
+     * chain and not executed this long after the lane first saw it ruled. The warning repeats once per notification
+     * dedup window while any is listed, and health shows `attention`.
+     */
+    stallAlertMs: positiveMs.default(3_600_000),
     gasCaps: gasCapsSchema,
     executeRuling: executeRulingSchema,
     creationFailure: creationFailureSchema,

@@ -1,9 +1,11 @@
 import type { PairConfig, ReporterRoute } from "../config/schema";
 import {
   DISPUTE_STAGES,
+  formatDuration,
   type Address,
   type DisputeAction,
   type DisputeRecord,
+  type DisputeStage,
   type DisputeUpdate,
   type Hex,
   type JsonValue,
@@ -69,6 +71,10 @@ import {
  * attempt number, with the same cap as the executor's `maxGas`. Whether someone else did it is decided by a state read,
  * never by a revert selector. The lane marks an operation `attention` only on a `replaced` or `unknown` outcome;
  * everything else is backoff, the `dispute:<pair>` observation and notifications that fire once.
+ *
+ * Two alerts do not depend on how a tick ends, which a row serviced or skipped can hide: the home log scan or the
+ * foreign probe failing for the platform's failing-loop threshold (`watchRead`: a critical and a liveness problem),
+ * and disputes the lane has not moved for `stallAlertMs`, whatever the cause (`stalledDisputes`: one warning per pair).
  */
 
 const OPERATION_KINDS: Readonly<Record<DisputeAction, OperationKind>> = {
@@ -86,8 +92,8 @@ const FUNCTION_NAMES = {
 /** Rechecks (the state and an outcome disagree) of one call before the lane backs off and warns instead. */
 export const MAX_RECHECKS = 5;
 /**
- * The waiting-for-funds critical past the deadline, and the critical for creation failures a guard holds,
- * are raised again after this long while they last.
+ * The waiting-for-funds critical past the deadline, the critical for creation failures a guard holds, and the warning
+ * for disputes that stopped moving are raised again after this long while they last.
  */
 export const WAITING_FUNDS_REMINDER_MS = 86_400_000;
 /** The row's `lastClass` while creation-failure guard `a`-`d` holds its creation failure back. */
@@ -228,6 +234,28 @@ interface HomeMemory {
   missed: Record<string, MissedEntry>;
 }
 
+/** The reads a pair's lane cannot work without: the home `DisputeReceived` scan and the foreign ID probe. */
+type WatchedRead = "scan" | "probe";
+
+/** A watched read that keeps failing: when its first failure was (bot clock), how many in a row, the critical sent. */
+interface ReadStreak {
+  since: number;
+  failures: number;
+  alerted: boolean;
+}
+
+/** A dispute the lane has not moved for `stallAlertMs`, as the warning and the `dispute:<pair>` observation list it. */
+interface StalledDispute {
+  foreignId: bigint;
+  stage: DisputeStage;
+  /** The row's `lastClass`; `pending` or `attention` while an operation of it is linked to the row. */
+  lastClass: string | null;
+  /** The row's `lastError` (redacted), or what the linked operation is waiting for. */
+  lastError: string | null;
+  /** When it was delivered (`receivedAt`), or when the lane first saw it ruled. */
+  since: string;
+}
+
 /** What a settle needs besides the outcome: the home loop's memory and whether the create is past its deadline. */
 interface SettleContext {
   memory?: HomeMemory;
@@ -254,9 +282,14 @@ export interface DisputeLaneDeps {
   foreignConfirmations: number;
   /** The executor's `gasLimitBufferPercent`, so the soft cap and the executor's `maxGas` check agree. */
   gasLimitBufferPercent: number;
+  /**
+   * The platform's failing-loop threshold (`platform.schedule.failingAfterMs`): how long the home log scan, or the
+   * foreign probe, may keep failing before the lane raises its critical and its liveness problem.
+   */
+  failingAfterMs: number;
 }
 
-export type DisputeLanePorts = Pick<CorePorts, "journal" | "executor" | "notifier" | "logger" | "clock">;
+export type DisputeLanePorts = Pick<CorePorts, "journal" | "executor" | "notifier" | "logger" | "clock" | "liveness">;
 
 /** One tick's tally. */
 class Work {
@@ -349,6 +382,15 @@ export class DisputeLane {
   /** Where each loop's round-robin over its due rows resumes. */
   private readonly pages: Record<"home" | "foreign", bigint | undefined> = { home: undefined, foreign: undefined };
   private creationTimeout: bigint | null = null;
+  /** The home log scan's and the foreign probe's failing streaks; in memory, so a restart starts them over. */
+  private readonly streaks: Record<WatchedRead, ReadStreak | null> = { scan: null, probe: null };
+  /** When the lane first saw each ruled dispute (`<foreignId>:<hash>`, bot clock); in memory. */
+  private readonly ruledSince = new Map<string, number>();
+  /**
+   * The last warning for disputes that stopped moving: when it went out (bot clock) and which of the disputes it listed
+   * are still listed. In memory, so a restart sends it again.
+   */
+  private stalledAlert: { at: number; foreignIds: Set<bigint> } | null = null;
 
   constructor(
     private readonly ports: DisputeLanePorts,
@@ -384,19 +426,22 @@ export class DisputeLane {
   private async tickHome(ctx?: TickContext): Promise<TickResult> {
     const gate = await this.gate();
     if (gate.status === "unreadable") return { status: "failed", summary: gate.detail };
-    if (gate.status === "unsupported") return { status: "suspended", summary: `dispute lane off: ${gate.detail}` };
+    if (gate.status === "unsupported") return this.off(gate.detail);
     const work = new Work();
     const memory = await this.homeMemory();
     this.creationTimeout = null;
     await this.sweepOperations("create", work);
     await this.sweepOperations("failure", work);
+    let scanFailure: string | null = null;
     try {
       await this.recoverUnknown(memory, work);
       await this.scanLogs(memory, work);
     } catch (error) {
-      work.errors.push(`log scan: ${message(error)}`);
+      scanFailure = message(error);
+      work.errors.push(`log scan: ${scanFailure}`);
       this.ports.logger.warn("dispute log scan failed", { pairId: this.pairId, error });
     }
+    await this.watchRead("scan", scanFailure);
     try {
       await this.recoverMissed(memory, work);
     } catch (error) {
@@ -422,22 +467,25 @@ export class DisputeLane {
     await this.publishSummary(memory);
     // The gate read again before a creation failure may have turned the lane off this tick.
     const after = this.gateResult as GatewayVersionGate | null;
-    if (after?.status === "unsupported") return { status: "suspended", summary: `dispute lane off: ${after.detail}` };
+    if (after?.status === "unsupported") return this.off(after.detail);
     return work.result("home");
   }
 
   private async tickForeign(ctx?: TickContext): Promise<TickResult> {
     const gate = await this.gate();
     if (gate.status === "unreadable") return { status: "failed", summary: gate.detail };
-    if (gate.status === "unsupported") return { status: "suspended", summary: `dispute lane off: ${gate.detail}` };
+    if (gate.status === "unsupported") return this.off(gate.detail);
     const work = new Work();
     await this.sweepOperations("execute", work);
+    let probeFailure: string | null = null;
     try {
       await this.probe(work);
     } catch (error) {
-      work.errors.push(`probe: ${message(error)}`);
+      probeFailure = message(error);
+      work.errors.push(`probe: ${probeFailure}`);
       this.ports.logger.warn("dispute probe failed", { pairId: this.pairId, error });
     }
+    await this.watchRead("probe", probeFailure);
     for (const row of await this.dueRows("foreign")) {
       if (ctx?.signal.aborted) break;
       work.rows += 1;
@@ -451,6 +499,81 @@ export class DisputeLane {
     }
     await this.publishSummary(await this.homeMemory());
     return work.result("foreign");
+  }
+
+  /** The lane is off (an unsupported gateway version): it reads nothing more, so none of its reads is failing. */
+  private off(detail: string): TickResult {
+    for (const read of ["scan", "probe"] as const) {
+      this.streaks[read] = null;
+      this.ports.liveness.clear(`${this.summaryKey}:${read}`);
+    }
+    return { status: "suspended", summary: `dispute lane off: ${detail}` };
+  }
+
+  /**
+   * After each home log scan (`scan`, with the unknown deliveries' re-read) or foreign probe (`probe`): `failure` is
+   * its error, null when it succeeded. Without them nothing new is serviced (no message is stored, or no new dispute
+   * is found), while the tick can still end `acted` or `deferred` on the rows it serviced, so the scheduler's alert
+   * may never see it. A read that has kept failing for `failingAfterMs` from the streak's first failure holds the
+   * liveness problem `dispute:<pair>:<scan|probe>` and sends a critical, again at every failed read (the notifier lets
+   * it through once per dedup window; the key is per pair, read and streak). The first read that succeeds clears it
+   * and, once the critical went out, sends one info.
+   */
+  private async watchRead(read: WatchedRead, failure: string | null): Promise<void> {
+    const key = `${this.summaryKey}:${read}`;
+    const what = read === "scan" ? "DisputeReceived log scan" : "dispute probe";
+    const nowMs = this.now().getTime();
+    const streak = this.streaks[read];
+    if (failure === null) {
+      if (!streak) return;
+      this.streaks[read] = null;
+      this.ports.liveness.clear(key);
+      if (!streak.alerted) return;
+      await this.notify({
+        severity: "info",
+        title: `The ${what} of ${this.pairId} works again`,
+        body:
+          `It succeeded after ${streak.failures} failures in a row over ${formatDuration(nowMs - streak.since)} ` +
+          `(since ${new Date(streak.since).toISOString()}).`,
+        dedupKey: `dispute:${this.pairId}:${read}-recovered:${streak.since}`,
+      });
+      return;
+    }
+    const current = streak ?? { since: nowMs, failures: 0, alerted: false };
+    current.failures += 1;
+    this.streaks[read] = current;
+    const failingMs = nowMs - current.since;
+    if (failingMs < this.deps.failingAfterMs) return;
+    current.alerted = true;
+    const since = new Date(current.since).toISOString();
+    this.ports.liveness.report({
+      key,
+      summary: `${what} of ${this.pairId}: ${current.failures} failures in a row since ${since}; last: ${failure}`,
+      since: new Date(current.since),
+    });
+    const scan = read === "scan";
+    await this.notify({
+      severity: "critical",
+      title: `The ${what} of ${this.pairId} keeps failing`,
+      body:
+        (scan
+          ? `Every DisputeReceived scan of the ${this.pairId} HomeGateway has failed for `
+          : `Every read of new dispute IDs on the ${this.pairId} ForeignGateway has failed for `) +
+        `${formatDuration(failingMs)} (since ${since}): ${current.failures} in a row, the last: ${failure}. ` +
+        (scan
+          ? "No delivered message is stored meanwhile, so no new dispute of the pair is created"
+          : "No new dispute is recorded meanwhile, so none is followed, created or executed") +
+        ", while the loop's ticks may still end acted or deferred on the disputes it already has.",
+      dedupKey: `dispute:${this.pairId}:${read}-failing:${current.since}`,
+      action: scan
+        ? "Check the home chain's RPC. A provider that caps eth_getLogs below " +
+          `dispute.pairs.${this.pairId}.logChunkBlocks (${this.config.logChunkBlocks} blocks) refuses every chunk, ` +
+          "and its error may not say so: lower logChunkBlocks to the provider's cap. Else the RPC itself (URL, key, " +
+          "rate limit, a node that no longer serves the logs). The scan retries every tick from its cursor; an " +
+          "info follows when it succeeds again."
+        : "Check the foreign chain's RPC (URL, key, rate limit, the node itself). The probe retries every tick from " +
+          "its cursor; an info follows when it succeeds again.",
+    });
   }
 
   /**
@@ -573,8 +696,7 @@ export class DisputeLane {
       await this.ports.journal.updateDispute(this.pairId, row.foreignId, update);
       return;
     }
-    const allowed = this.config.executeRuling.arbitrables;
-    if (allowed !== "any" && !allowed.some((address) => address.toLowerCase() === row.arbitrable.toLowerCase())) {
+    if (!this.allowlisted(row.arbitrable)) {
       await this.ports.journal.updateDispute(this.pairId, row.foreignId, {
         ...facts,
         stage: "ruled",
@@ -602,6 +724,12 @@ export class DisputeLane {
       return;
     }
     await this.conclude(current, "execute", verdict, after, { work });
+  }
+
+  /** Whether `executeRuling.arbitrables` lets the bot execute this arbitrable's rulings. */
+  private allowlisted(arbitrable: Address): boolean {
+    const allowed = this.config.executeRuling.arbitrables;
+    return allowed === "any" || allowed.some((address) => address.toLowerCase() === arbitrable.toLowerCase());
   }
 
   /**
@@ -2063,10 +2191,113 @@ export class DisputeLane {
     }
   }
 
-  /** `dispute:<pair>`: the pair's summary, recomputed from the rows (health groups it under `dispute`). */
+  /**
+   * The disputes of the pair the lane has not moved for `stallAlertMs`, whatever holds them (an RPC whose
+   * `eth_estimateGas` keeps failing, a transaction that stays pending, a scan that stores no message, funds, a guard):
+   * - delivered on the home chain (`receivedAt` set) and neither created nor failed, `stallAlertMs` after `receivedAt`;
+   * - ruled on the foreign chain and not executed, `stallAlertMs` after the lane first saw it ruled. That time is kept
+   *   in memory, so after a restart it counts from the first tick that sees the row ruled.
+   *
+   * Left out, as the bot does not service them on purpose: a parked row (a create whose message fails the checks, a
+   * creation failure that could never verify, an execution given up; each raised its own notification and is listed
+   * under `parked`), a ruled row of an arbitrable off `executeRuling.arbitrables`, and every row while the lane is off.
+   * A row with a linked operation shows `pending` (its transaction is not final) or `attention`: its `lastClass` is
+   * that of the outcome before the submit.
+   */
+  private async stalledDisputes(rows: readonly DisputeRecord[]): Promise<StalledDispute[]> {
+    const nowMs = this.now().getTime();
+    const off = this.gateResult?.status === "unsupported";
+    const ruled = new Set<string>();
+    const stalled: StalledDispute[] = [];
+    for (const row of rows) {
+      let since: number | null = null;
+      if (HOME_STAGES.includes(row.stage) && row.receivedAt !== 0n && !row.homeCreated && !row.homeCreationFailed) {
+        since = Number(row.receivedAt) * 1000;
+      } else if (row.stage === "ruled" && !row.executed && this.allowlisted(row.arbitrable)) {
+        const key = `${row.foreignId}:${row.hash.toLowerCase()}`;
+        ruled.add(key);
+        since = this.ruledSince.get(key) ?? nowMs;
+        this.ruledSince.set(key, since);
+      }
+      if (off || since === null || nowMs - since < this.config.stallAlertMs) continue;
+      let { lastClass, lastError } = row;
+      if (row.openOperationId !== null) {
+        const operation = await this.ports.journal.getOperation(row.openOperationId);
+        if (operation?.status === "open") {
+          lastClass = "pending";
+          lastError = `operation ${operation.id} is open: its transaction is not final`;
+        } else if (operation?.status === "attention") {
+          lastClass = "attention";
+          lastError = `operation ${operation.id} is in attention: close it (close-operation)`;
+        }
+      }
+      stalled.push({
+        foreignId: row.foreignId,
+        stage: row.stage,
+        lastClass,
+        lastError,
+        since: new Date(since).toISOString(),
+      });
+    }
+    for (const key of [...this.ruledSince.keys()]) if (!ruled.has(key)) this.ruledSince.delete(key);
+    return stalled;
+  }
+
+  /**
+   * Pair-level: one warning listing the disputes the lane has not moved for `stallAlertMs` (`stalledDisputes`), sent
+   * when a dispute the last one did not list joins the list (one that left it and comes back counts again), and
+   * otherwise daily while any remain, like the criticals beside it. Each has its own key, so the notifier's dedup
+   * window never holds back the one for a dispute that just joined.
+   */
+  private async notifyStalled(stalled: readonly StalledDispute[]): Promise<void> {
+    const ids = new Set(stalled.map((entry) => entry.foreignId));
+    const last = this.stalledAlert;
+    if (ids.size === 0) {
+      this.stalledAlert = null;
+      return;
+    }
+    const nowMs = this.now().getTime();
+    if (last) {
+      last.foreignIds = new Set([...last.foreignIds].filter((id) => ids.has(id)));
+      const joined = [...ids].some((id) => !last.foreignIds.has(id));
+      if (!joined && nowMs - last.at < WAITING_FUNDS_REMINDER_MS) return;
+    }
+    this.stalledAlert = { at: nowMs, foreignIds: ids };
+    const after = formatDuration(this.config.stallAlertMs);
+    const listed = stalled
+      .slice(0, LIST_CAP)
+      .map(
+        (entry) => `#${entry.foreignId} (${entry.stage}, ${entry.lastClass ?? "no outcome yet"}, since ${entry.since})`
+      )
+      .join("; ");
+    const more = stalled.length > LIST_CAP ? `; and ${stalled.length - LIST_CAP} more` : "";
+    await this.notify({
+      severity: "warning",
+      title: `Disputes of ${this.pairId} have stopped moving`,
+      body:
+        `${stalled.length} dispute(s) delivered on the home chain and neither created nor failed ${after} after ` +
+        `their delivery, or ruled on the foreign chain and not executed ${after} after the bot first saw the ruling: ` +
+        `${listed}${more}. The bot keeps servicing them; this lists what it has not moved on, whatever the cause. ` +
+        "It is sent again when another dispute joins the list, else daily.",
+      dedupKey: `dispute:${this.pairId}:stalled:${nowMs}`,
+      action:
+        "The class after each stage says what holds it: rpc-error (the chain's RPC fails eth_estimateGas), pending " +
+        "(its transaction is not final: see the stuck transaction procedure), attention (close its operation), " +
+        "no-message (the home log scan stores no message), insufficient-funds (fund the HomeGateway). `status` " +
+        `shows each one's lastError under dispute:${this.pairId} (stalled, the first ${LIST_CAP}). Anyone can still ` +
+        "create or execute a dispute by hand.",
+    });
+  }
+
+  /**
+   * `dispute:<pair>`: the pair's summary, recomputed from the rows (health groups it under `dispute`). The warning for
+   * disputes that stopped moving, when it is due, goes out first, so a journal that refuses writes cannot hide it.
+   */
   private async publishSummary(memory: HomeMemory): Promise<void> {
     const { journal } = this.ports;
     const rows = await journal.listDisputes({ pairId: this.pairId });
+    const stalled = await this.stalledDisputes(rows);
+    await this.notifyStalled(stalled);
     const stages = Object.fromEntries(DISPUTE_STAGES.map((stage) => [stage, 0])) as Record<string, number>;
     for (const row of rows) stages[row.stage] = (stages[row.stage] ?? 0) + 1;
     const open = (row: DisputeRecord) => row.stage !== "done";
@@ -2102,6 +2333,7 @@ export class DisputeLane {
           .slice(0, LIST_CAP)
           .map((row) => ({ foreignId: row.foreignId, reason: row.parkedReason })),
         unknownDeliveries: memory.unknown.count,
+        stalled: { count: stalled.length, disputes: stalled.slice(0, LIST_CAP) },
         cursors: {
           probe: (await journal.getDisputeCursor(this.pairId, "probe")) ?? null,
           homeLog: (await journal.getDisputeCursor(this.pairId, "home-log")) ?? null,

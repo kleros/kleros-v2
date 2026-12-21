@@ -1,6 +1,5 @@
-import type { Loop, Notification, TickStatus } from "../../domain";
+import { formatDuration, type Loop, type Notification, type TickStatus } from "../../domain";
 import type { Clock, Liveness, Logger, Notifier } from "../../ports";
-import { formatDuration } from "../health/liveness";
 
 export interface BackoffPolicy {
   initialMs: number;

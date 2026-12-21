@@ -224,6 +224,12 @@ async function cycle(): Promise<void> {
   }
 }
 const row = async (foreignId: bigint) => (await journal.getDispute(PAIR, foreignId)) as DisputeRecord;
+/**
+ * What the notifier received from `from` on, the pair's warning for disputes it has not moved for `stallAlertMs` left
+ * out: the tests that move the clock by hours or days are about the other alerts.
+ */
+const alertsSince = (from: number) =>
+  notifier.sent.slice(from).filter((entry) => !entry.dedupKey.startsWith(`dispute:${PAIR}:stalled:`));
 const summary = async () =>
   (await journal.observations(`dispute:${PAIR}`)).find((entry) => entry.key === `dispute:${PAIR}`)!.value as Record<
     string,
@@ -437,7 +443,7 @@ describe("the dispute lane on Anvil", () => {
       expect(parked.parkedReason).toMatch(/^execute: /);
       // Pre-simulated each time: nothing reached the executor, no gas spent.
       expect(executor.requests.length).toBe(before);
-      expect(notifier.sent.slice(sent).map((entry) => [entry.severity, entry.title])).toEqual([
+      expect(alertsSince(sent).map((entry) => [entry.severity, entry.title])).toEqual([
         ["warning", `executeRuling for dispute #${foreignId} of ${PAIR} given up`],
       ]);
     } finally {
@@ -551,7 +557,7 @@ describe("the dispute lane on Anvil", () => {
         gasUsed: executeReceipt.gasUsed,
         spentWei: executeReceipt.gasUsed * executeReceipt.effectiveGasPrice,
       });
-      expect(notifier.sent.slice(sent)).toEqual([]);
+      expect(alertsSince(sent)).toEqual([]);
       expect(await journal.listOperations({ status: "attention" })).toEqual([]);
     } finally {
       await setMode("changeRulingModeToManual", []);
@@ -583,7 +589,7 @@ describe("the dispute lane on Anvil", () => {
     await chain.estimateGas(homeGateway.sendCreationFailureTx(hash), stack.accounts.bot);
     expect(executor.requests.length).toBe(before);
     expect((await homeState(hash)).creationFailed).toBe(false);
-    expect(notifier.sent.slice(sent).map((entry) => [entry.severity, entry.dedupKey])).toEqual([
+    expect(alertsSince(sent).map((entry) => [entry.severity, entry.dedupKey])).toEqual([
       ["warning", `dispute:${PAIR}:waiting-funds`],
       ["critical", `dispute:${PAIR}:waiting-funds-overdue`],
     ]);
@@ -662,7 +668,8 @@ describe("the dispute lane on Anvil", () => {
       expect(await row(foreignId)).toMatchObject({ stage: "created", homeCreated: true, lastClass: "confirmed" });
       expect((await row(foreignId)).message).toMatchObject({ blockNumber: delivery });
       expect(executor.requests.length).toBe(before + 1);
-      expect(notifier.sent.slice(sent).map((entry) => [entry.severity, entry.title])).toEqual([
+      // The bot's clock is hours ahead of the chain's by now (the earlier tests moved it), so the delivery is listed.
+      expect(alertsSince(sent).map((entry) => [entry.severity, entry.title])).toEqual([
         ["warning", `Dispute #${foreignId} of ${PAIR}: the log scan missed its delivery`],
       ]);
     } finally {

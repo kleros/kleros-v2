@@ -41,6 +41,7 @@ fields are errors.
 | `pairs.<id>.maxProbePerTick`                    | `25`                    | New foreign IDs probed per tick.                                                                                                                                                                                   |
 | `pairs.<id>.maxReadsPerTick`                    | `50`                    | Rows read, and `getLogs` chunks scanned, per tick and loop (round robin over the due rows).                                                                                                                        |
 | `pairs.<id>.maxSubmitsPerTick`                  | `1`                     | New transactions per tick and loop.                                                                                                                                                                                |
+| `pairs.<id>.stallAlertMs`                       | `3600000`               | A dispute delivered and neither created nor failed this long after `receivedAt`, or ruled and not executed this long after the lane first saw it ruled, is listed in the pair's warning (below).                   |
 | `pairs.<id>.gasCaps.createReceivedDispute`      | `3000000`               | Soft and hard gas cap of the call (below).                                                                                                                                                                         |
 | `pairs.<id>.gasCaps.executeRuling`              | `1000000`               | Same.                                                                                                                                                                                                              |
 | `pairs.<id>.gasCaps.sendCreationFailure`        | `3000000`               | Same.                                                                                                                                                                                                              |
@@ -263,12 +264,43 @@ lagged, or the delivery came before the relay), the home loop moves the scan bac
 delivered message and services the dispute as usual, with one warning naming both cases. The bot cannot tell them
 apart from chain state; a forged delivery made before the relay is then created from its own bytes (see the limits).
 
+## Reads that keep failing, disputes that stop moving
+
+A tick's status says little about the pair: the rows it serviced, or found nothing to do for, end it `acted`,
+`deferred` or `idle` while a read the lane cannot work without keeps failing, and a call retried with no attempt
+counted (a pre-simulation RPC error, a transaction that stays pending) raises no notification of its own. Two alerts
+watch the pair instead:
+
+- **A scan or probe that keeps failing.** When the home `DisputeReceived` scan (with the re-read of unknown
+  deliveries), or the foreign probe, has failed at every try for `platform.schedule.failingAfterMs` from the first
+  failure of the streak, the lane holds the liveness problem `dispute:<pair>:scan` or `dispute:<pair>:probe`
+  (`/healthz` answers 503) and sends a critical with the last error, again at every failed try (one dedup key per
+  pair, read and streak, so the notifier lets it through once per dedup window). The first try that succeeds clears
+  both, with one info. A provider that caps `eth_getLogs` below `logChunkBlocks` refuses every chunk, and its error
+  may not say so: lower `logChunkBlocks` to its cap. A lane the version gate turns off drops its problems. When no
+  row is due, the same failure also ends the tick `failed`, so the scheduler's critical for the loop comes as well.
+- **Disputes that stop moving.** Every tick lists, whatever holds them, the disputes delivered on the home chain
+  (`receivedAt` set) and neither created nor failed `stallAlertMs` after `receivedAt`, and those ruled on the foreign
+  chain and not executed `stallAlertMs` after the lane first saw them ruled. While any is listed, the pair raises one
+  warning naming each (foreign ID, stage, class): again at once when a dispute the last one did not list joins the
+  list, else daily, each under its own key (the lane keeps what it sent in memory, so a restart sends it again);
+  `dispute:<pair>` shows them under `stalled`, and health's `status` is `attention` (HTTP 200: a restart would not
+  move them). The class is the row's `lastClass`, or `pending` (its transaction is not final) and `attention` while
+  an operation of it is linked. Left out, as the bot does not service them on purpose: a parked row (a create whose
+  message fails the checks, a creation failure that could never verify, an execution given up: each raised its own
+  notification and is listed under `parked`), a ruled row of an arbitrable off `executeRuling.arbitrables`, and
+  every row while the lane is off.
+
+Both are kept in memory: after a restart a failing read counts from its next failure, and a ruled dispute from the
+first tick that sees it ruled. A delivered dispute counts from `receivedAt`, a chain fact, so a restart changes
+nothing for it.
+
 ## Observations
 
-| Key                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dispute:<pair>`      | `versionGate`, `disputes`, `stages` (count per stage), `waitingFunds`, `failureDue`, `failureHeld` (first 20: `{foreignId, guard, since}`), `noMessage`, `overCap` (soft cap or `gas-cap:`), `attention`, `inFlight`, `parked` (first 20: `{foreignId, reason}`), `unknownDeliveries` (criticals raised), `cursors`                                                                                                                    |
-| `dispute:<pair>:home` | the home loop's memory: waiting disputes `{requiredWei, since, pastDeadline}`, the waiting and overdue alert state, disputes past their deadline not yet failed `{since, guard, reason, notified}` and the held alert state, unknown deliveries (count, the last 50 not yet relayed: hash and block), deliveries the scan missed while their message is missing (by hash: `{foreignId, nextSearchAt, warned}`), the last scanned range |
+| Key                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dispute:<pair>`      | `versionGate`, `disputes`, `stages` (count per stage), `waitingFunds`, `failureDue`, `failureHeld` (first 20: `{foreignId, guard, since}`), `noMessage`, `overCap` (soft cap or `gas-cap:`), `attention`, `inFlight`, `parked` (first 20: `{foreignId, reason}`), `unknownDeliveries` (criticals raised), `stalled` (disputes that stopped moving: `count`, and the first 20 as `{foreignId, stage, lastClass, lastError, since}`), `cursors` |
+| `dispute:<pair>:home` | the home loop's memory: waiting disputes `{requiredWei, since, pastDeadline}`, the waiting and overdue alert state, disputes past their deadline not yet failed `{since, guard, reason, notified}` and the held alert state, unknown deliveries (count, the last 50 not yet relayed: hash and block), deliveries the scan missed while their message is missing (by hash: `{foreignId, nextSearchAt, warned}`), the last scanned range        |
 
 Health groups them under `dispute`.
 
@@ -277,6 +309,7 @@ Health groups them under `dispute`.
 | Severity | When                                                                                                   | Once per                                       |
 | -------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | critical | unsupported gateway version                                                                            | answer (persisted)                             |
+| critical | the home log scan, or the foreign probe, failing for `platform.schedule.failingAfterMs`                | streak (in memory), again per dedup window     |
 | critical | unknown delivery                                                                                       | hash (persisted)                               |
 | critical | dispute parked: the message fails the message checks, or `UnexpectedMessage`                           | dispute and call                               |
 | critical | disputes past their deadline still waiting for funds                                                   | day, while it lasts (persisted)                |
@@ -291,10 +324,12 @@ Health groups them under `dispute`.
 | warning  | a create or creation failure reverting `warnAfterAttempts` times                                       | dispute and call                               |
 | warning  | `executeRuling` given up                                                                               | dispute                                        |
 | warning  | an outcome the lane cannot conclude (a selector the state contradicts, no state read, a lagging state) | streak (in memory)                             |
+| warning  | disputes delivered and neither created nor failed, or ruled and not executed, for `stallAlertMs`       | a dispute joining the list, else daily         |
 | warning  | an unknown delivery whose dispute now shows relayed                                                    | hash                                           |
 | warning  | a delivery the log scan missed (the home RPC's `getLogs` answered short): the scan moves back          | hash, while its message is missing (persisted) |
 | warning  | a followed dispute missing from, or changed on, the ForeignGateway                                     | transition / new hash                          |
 | warning  | a dispute changed on the ForeignGateway while its operation is in attention (reset once it is closed)  | new hash                                       |
+| info     | a scan or probe whose critical went out succeeds again                                                 | streak                                         |
 
 All go through the platform notifier, which deduplicates by `dedupKey` within its window.
 
@@ -327,7 +362,10 @@ lightbulb's; on Arbitrum the gas units also carry the L1 calldata. Measure on th
   cap warnings once per dispute and call, and malformed revert data in the deadline inference; a delivery the scan
   missed (a `getLogs` backend cut short at the delivery's block, a restart, a backend that keeps lagging, a delivery
   the scan has not reached or of the same second as its last block, one before `homeStartBlock`, a node that does not
-  know a block or fails a read).
+  know a block or fails a read); a scan or probe failing past the platform's threshold while the ticks do not fail (the
+  critical, the liveness problem, the info, a success that starts the count again, the lane turned off); disputes that
+  stop moving (an `eth_estimateGas` transport error, a pending transaction, a ruled dispute across a restart, and an
+  arbitrable off the allowlist and a parked row left out).
 - `blockSearch.test.ts`: the search for the first block at or after a time (blocks sharing a timestamp, a time
   before or after the range, the number of reads, a node that does not know a block, a failed read).
 - `dispute.anvil.test.ts`: end to end on one Anvil, deployed as `contracts/deploy/03-veashi-mock.ts` does, with
@@ -355,6 +393,9 @@ lightbulb's; on Arbitrum the gas units also carry the L1 calldata. Measure on th
   deliveries are followed for that.
 - The lane writes no ledger entries: its gas is paid from the EOA's float, as for rate updates (scope `gas:<chainId>`),
   and booked per dispute on the row.
+- The failing scan and probe streaks, and the time a dispute was first seen ruled, are in memory: a restart starts them
+  over. A pair disabled while disputes are listed as stopped keeps its last `dispute:<pair>`, and health its
+  `attention`, as no loop of it runs to write a new one.
 - A delivery the scan missed is noticed only once the home loop has read the row's `receivedAt` (the tick after the
   delivery's first visit). While the home RPC keeps answering `getLogs` short, each miss can hold the dispute back by
   up to `backoff.maxMs`. A delivery before `homeStartBlock` is never read.

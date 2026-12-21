@@ -130,6 +130,34 @@ describe("health", () => {
     expect((await collectStatus(fake, NOW)).status).toBe("attention");
   });
 
+  it("reports attention, answering 200, while a dispute summary lists disputes that stopped moving", async () => {
+    const fake = new FakeJournal(() => NOW);
+    const quiet = await startHealthServer({
+      host: "127.0.0.1",
+      port: 0,
+      journal: fake,
+      liveness: new LivenessBoard((text) => text),
+      now: () => NOW,
+      logger: new FakeLogger(),
+    });
+    const get = async () => {
+      const response = await fetch(`http://127.0.0.1:${quiet.port}/healthz`);
+      return [response.status, ((await response.json()) as { status: string }).status];
+    };
+    try {
+      // A summary written before the field existed, and one that lists nothing.
+      await fake.recordObservation("dispute:arc-arbitrum", { stages: { received: 1 } }, NOW);
+      expect(await get()).toEqual([200, "ok"]);
+      await fake.recordObservation("dispute:arc-arbitrum", { stalled: { count: 0, disputes: [] } }, NOW);
+      expect(await get()).toEqual([200, "ok"]);
+      const disputes = [{ foreignId: 3n, stage: "received", lastClass: "rpc-error", since: NOW.toISOString() }];
+      await fake.recordObservation("dispute:arc-arbitrum", { stalled: { count: 1, disputes } } as never, NOW);
+      expect(await get()).toEqual([200, "attention"]);
+    } finally {
+      await quiet.close();
+    }
+  });
+
   it("answers 503 with status attention while a liveness problem holds, and 200 ok once it clears", async () => {
     const liveness = new LivenessBoard(new Redactor([RPC]).text);
     const quiet = await startHealthServer({

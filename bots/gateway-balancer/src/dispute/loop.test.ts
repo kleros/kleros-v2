@@ -1,7 +1,7 @@
 import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, slice, toFunctionSelector, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { foreignGatewayAbi, homeGatewayAbi } from "../contracts/abi";
-import type { DisputeRecord, JsonValue, TxRequest } from "../domain";
+import type { DisputeRecord, JsonValue, Notification, TxRequest } from "../domain";
 import {
   computeDisputeHash,
   CREATE_RECEIVED_DISPUTE_SELECTOR,
@@ -293,6 +293,16 @@ function build(ports: FakePorts, home: FakeHomeDisputeGateway, foreign: FakeFore
   return harness;
 }
 
+/**
+ * The pair's warning for disputes it has not moved for `stallAlertMs` (one key per warning, from this prefix): tests of
+ * the other alerts leave it out.
+ */
+const STALLED_KEY = `dispute:${PAIR}:stalled:`;
+const isStalled = (sent: Notification) => sent.dedupKey.startsWith(STALLED_KEY);
+/** What the notifier received, the pair's stalled-disputes warning left out; `severity` keeps only that severity. */
+const alerts = (h: Pick<Harness, "ports">, severity?: Notification["severity"]) =>
+  h.ports.notifier.sent.filter((sent) => !isStalled(sent) && (!severity || sent.severity === severity));
+
 const callsTo = (h: Harness, functionName: string) =>
   h.ports.executor.submissions.filter((submission) => {
     const abi =
@@ -522,7 +532,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
     expect(await cursor(h)).toBe(1001n);
     await h.tick();
-    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(alerts(h)).toHaveLength(1);
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
   });
 
@@ -571,7 +581,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     await restarted.tick();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
     expect(missedWarnings(h)).toHaveLength(1);
-    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(alerts(h)).toHaveLength(1);
   });
 
   it("leaves alone a delivery in a block the scan has not reached: one timestamp read per tick, no move", async () => {
@@ -587,12 +597,12 @@ describe("dispute lane: a delivery the log scan missed", () => {
     await h.tick();
     expect(homeChain(h).timestampQueries).toEqual([981n, 981n]);
     expect(await cursor(h)).toBe(982n);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     // The head moves on: the scan reaches the delivery by itself.
     homeChain(h).blockNumber = 1010n;
     await h.tick();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("leaves alone a delivery in a later block of the same second as the last block scanned", async () => {
@@ -605,11 +615,11 @@ describe("dispute lane: a delivery the log scan missed", () => {
     await h.tick();
     expect(await cursor(h)).toBe(990n);
     expect(homeChain(h).timestampQueries).toEqual([989n, 989n]);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     homeChain(h).blockNumber = 1010n;
     await h.tick();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("never moves the scan before homeStartBlock: a delivery before it waits, with no warning", async () => {
@@ -620,7 +630,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     await h.tick();
     expect(await cursor(h)).toBe(1001n);
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     // No block from 995 has its time: it is searched again only after backoff.maxMs.
     const reads = homeChain(h).timestampQueries.length;
     for (let i = 0; i < 3; i++) {
@@ -633,7 +643,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     expect(homeChain(h).timestampQueries.length).toBeGreaterThan(reads);
     expect(homeChain(h).timestampQueries.every((blockNumber) => blockNumber >= 995n)).toBe(true);
     expect(await cursor(h)).toBe(1001n);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     expect(h.ports.executor.submissions).toEqual([]);
   });
 
@@ -650,7 +660,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     expect(await h.row(2n)).toMatchObject({ stage: "created", homeCreated: true });
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
     expect(missedWarnings(h).map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:missed:${missed.hash}`]);
-    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(alerts(h)).toHaveLength(1);
   });
 
   it("leaves the scan waiting for the probe where it is, and creates each dispute once", async () => {
@@ -672,7 +682,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(2);
     expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
     expect(await h.row(2n)).toMatchObject({ stage: "created", homeCreated: true });
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("leaves an unknown delivery that becomes relayed to its own read-again, with its one warning", async () => {
@@ -728,7 +738,7 @@ describe("dispute lane: a delivery the log scan missed", () => {
     const failed = await h.tickHome();
     expect(failed.summary).toContain("missed delivery check: HTTP request failed.");
     expect(await cursor(h)).toBe(1001n);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     homeChain(h).timestampOf = at;
     await h.tickHome();
     expect(await cursor(h)).toBe(990n);
@@ -1412,7 +1422,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     const row = await h.row(1n);
     expect(row).toMatchObject({ stage: "creation-failed", homeCreationFailed: true, openOperationId: null });
     expect(row.gas.failure).toEqual({ gasUsed: FAILURE_GAS, spentWei: FAILURE_GAS * GAS_PRICE });
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     // Nothing more at home; the foreign leg executes it once the failure is delivered there.
     await h.tickHome();
     expect(h.ports.executor.submissions).toHaveLength(1);
@@ -1427,7 +1437,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
       executed: true,
       refundPending: true,
     });
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("keeps a waiting dispute past its deadline waiting through an RPC error: same demand, no new alert", async () => {
@@ -1440,7 +1450,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     expect((await h.row(1n)).stage).toBe("waiting-funds");
     const waiting = (await h.summary()).waitingFunds;
     expect(waiting).toMatchObject({ count: 1, demandWei: COST, pastDeadline: 1 });
-    expect(h.ports.notifier.sent.map((sent) => sent.severity)).toEqual(["warning", "critical"]);
+    expect(alerts(h).map((sent) => sent.severity)).toEqual(["warning", "critical"]);
     // One tick where both simulations (the create's and the deadline's) fail with a rate limit: nothing is proven.
     h.world.rpcDown = true;
     h.ports.clock.advance(60_000);
@@ -1452,7 +1462,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     expect((await h.row(1n)).stage).toBe("waiting-funds");
     expect((await h.summary()).waitingFunds).toEqual(waiting);
-    expect(h.ports.notifier.sent).toHaveLength(2);
+    expect(alerts(h)).toHaveLength(2);
   });
 
   it("keeps a waiting dispute waiting through a create revert with no data: same demand, no new alert", async () => {
@@ -1464,7 +1474,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     const waiting = (await h.summary()).waitingFunds;
     expect(waiting).toMatchObject({ count: 1, demandWei: COST, pastDeadline: 1 });
-    expect(h.ports.notifier.sent).toHaveLength(2);
+    expect(alerts(h)).toHaveLength(2);
     // A node that strips revert data for one tick: InsufficientFunds comes back with none, which proves nothing.
     for (const chain of h.ports.chains.values()) {
       chain.estimate = () => {
@@ -1480,7 +1490,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "waiting-funds", lastClass: "insufficient-funds" });
     expect((await h.summary()).waitingFunds).toEqual(waiting);
-    expect(h.ports.notifier.sent).toHaveLength(2);
+    expect(alerts(h)).toHaveLength(2);
   });
 
   it("keeps a failure-due dispute failure-due when one tick's reads fail", async () => {
@@ -1645,7 +1655,7 @@ describe("dispute lane: funds, deadlines and caps", () => {
       await h.tickHome();
     }
     expect((await h.row(1n)).attempts.create).toBe(7);
-    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(alerts(h, "warning")).toHaveLength(1);
     expect(h.ports.executor.submissions).toEqual([]);
   });
 });
@@ -1899,9 +1909,7 @@ describe("dispute lane: the creation failure", () => {
     await h.tickHome();
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "failure-guard-a" });
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
-      `dispute:${PAIR}:1:failure-guard-a`,
-    ]);
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure-guard-a`]);
     expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
       `dispute:${PAIR}:failure-held`,
     ]);
@@ -2001,9 +2009,7 @@ describe("dispute lane: the creation failure", () => {
     expect((await h.row(1n)).lastError).toContain("balance unknown");
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
     // One warning for the dispute and guard; the held critical again a day later, while it lasts.
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
-      `dispute:${PAIR}:1:failure-guard-c`,
-    ]);
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure-guard-c`]);
     expect(h.ports.notifier.bySeverity("critical")).toHaveLength(1);
     h.ports.clock.advance(DAY_MS);
     await h.tickHome();
@@ -2016,7 +2022,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(60_000);
     await h.tickHome();
     expect(callsTo(h, "sendCreationFailure")).toHaveLength(1);
-    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(alerts(h, "warning")).toHaveLength(1);
   });
 
   it("reads only the routes of this pair on its home chain serving the dispute's reporters (guard c)", async () => {
@@ -2040,9 +2046,7 @@ describe("dispute lane: the creation failure", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "failure-guard-d" });
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
-      `dispute:${PAIR}:1:failure-guard-d`,
-    ]);
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure-guard-d`]);
     dispute.data.relayed = true;
     h.ports.clock.advance(60_000);
     await h.tickHome();
@@ -2144,7 +2148,7 @@ describe("dispute lane: the creation failure", () => {
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "creation-failed", openOperationId: null });
     expect((await h.ports.journal.getOperation(operation!.id))!.status).toBe("attention");
-    expect(h.ports.notifier.sent.map((sent) => sent.title)).toEqual([
+    expect(alerts(h).map((sent) => sent.title)).toEqual([
       expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home needs attention"),
     ]);
   });
@@ -2224,9 +2228,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(60_000);
     await h.tickHome();
     expect(h.ports.executor.submissions).toHaveLength(2);
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
-      `dispute:${PAIR}:1:failure:refused`,
-    ]);
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure:refused`]);
     refuse = false;
     h.ports.clock.advance(60_000);
     await h.tickHome();
@@ -2261,7 +2263,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(60_000);
     await h.tickHome();
     expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([
       `dispute:${PAIR}:1:failure-guard-c`,
       `dispute:${PAIR}:1:failure-guard-d`,
     ]);
@@ -2290,7 +2292,7 @@ describe("dispute lane: the creation failure", () => {
     await h.tickHome();
     expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
     expect(held()).toHaveLength(1);
-    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(alerts(h, "warning")).toHaveLength(1);
     h.ports.clock.advance(DAY_MS);
     await h.tickHome();
     expect(held()).toHaveLength(2);
@@ -2317,7 +2319,7 @@ describe("dispute lane: the creation failure", () => {
     let row = await h.row(1n);
     expect(row).toMatchObject({ stage: "failure-due", homeCreated: false, openOperationId: null });
     expect(row.attempts.create).toBe(attempts + 1);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
     // The next visit, after the backoff, is the final attempt: the court's reason qualifies and the failure goes.
     h.world.createRevert = errorString("court says no");
     await h.tickHome();
@@ -2328,7 +2330,7 @@ describe("dispute lane: the creation failure", () => {
     row = await h.row(1n);
     expect(row.stage).toBe("creation-failed");
     expect(row.gas.create.gasUsed).toBe(30_000n);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("skips a failure above its soft cap with one warning, counting no attempt", async () => {
@@ -2340,7 +2342,7 @@ describe("dispute lane: the creation failure", () => {
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "over-soft-cap" });
     expect((await h.row(1n)).attempts.failure).toBe(0);
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.title)).toEqual([
+    expect(alerts(h, "warning").map((sent) => sent.title)).toEqual([
       expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home is over its gas cap"),
     ]);
     h.world.failureGas = 200_000n;
@@ -2381,7 +2383,7 @@ describe("dispute lane: the creation failure", () => {
       attention: 1,
       failureHeld: [{ foreignId: 1n, guard: "a", since: expect.any(String) }],
     });
-    const warnings = () => h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey);
+    const warnings = () => alerts(h, "warning").map((sent) => sent.dedupKey);
     const criticals = () => h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey);
     expect(warnings()).toEqual([`dispute:${PAIR}:1:attention:${operation!.id}`, `dispute:${PAIR}:1:failure-guard-a`]);
     expect(criticals()).toEqual([`dispute:${PAIR}:failure-held`]);
@@ -2434,9 +2436,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(3_600_000);
     await h.tickHome();
     expect((await h.row(1n)).lastClass).toBe("failure-guard-c");
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
-      `dispute:${PAIR}:1:failure-guard-c`,
-    ]);
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure-guard-c`]);
     expect(held()).toHaveLength(2);
   });
 
@@ -2517,7 +2517,7 @@ describe("dispute lane: the creation failure", () => {
       });
       expect((await h.ports.journal.getOperation(operation!.id))!.status).toBe("attention");
       expect(h.ports.executor.submissions).toHaveLength(1);
-      expect(h.ports.notifier.sent.map((sent) => sent.title)).toEqual([
+      expect(alerts(h).map((sent) => sent.title)).toEqual([
         expect.stringContaining("sendCreationFailure for dispute #1 of usdc-home needs attention"),
       ]);
     }
@@ -2533,7 +2533,7 @@ describe("dispute lane: the creation failure", () => {
     }
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "empty-revert" });
     expect((await h.row(1n)).attempts.failure).toBe(5);
-    expect(h.ports.notifier.sent.map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure:reverting`]);
+    expect(alerts(h).map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:1:failure:reverting`]);
     expect(callsTo(h, "sendCreationFailure")).toEqual([]);
   });
 
@@ -2598,7 +2598,7 @@ describe("dispute lane: the creation failure", () => {
     expect(failureReads).toBe(2);
     expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "timeout-not-passed" });
     expect(h.ports.executor.submissions).toEqual([]);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 
   it("warns once per call: one call's refusal does not silence another call's first refusal", async () => {
@@ -2615,7 +2615,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(60_000);
     await h.tickHome();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([
       `dispute:${PAIR}:1:failure:refused`,
       `dispute:${PAIR}:1:create:refused`,
     ]);
@@ -2637,7 +2637,7 @@ describe("dispute lane: the creation failure", () => {
     });
     await other.tickForeign();
     expect(callsTo(other, "executeRuling")).toHaveLength(1);
-    expect(other.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+    expect(alerts(other, "warning").map((sent) => sent.dedupKey)).toEqual([
       `dispute:${PAIR}:1:create:refused`,
       `dispute:${PAIR}:1:execute:refused`,
     ]);
@@ -2653,7 +2653,7 @@ describe("dispute lane: the creation failure", () => {
     h.ports.clock.advance(PAST_DEADLINE_MS);
     await h.tickHome();
     expect(await h.row(1n)).toMatchObject({ stage: "failure-due", lastClass: "over-soft-cap" });
-    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.dedupKey)).toEqual([
+    expect(alerts(h, "warning").map((sent) => sent.dedupKey)).toEqual([
       `dispute:${PAIR}:1:create:over-cap`,
       `dispute:${PAIR}:1:failure:over-cap`,
     ]);
@@ -2726,7 +2726,7 @@ describe("dispute lane: the version gate read again", () => {
     await h.tickHome();
     await h.tickHome();
     expect(callsTo(h, "sendCreationFailure")).toHaveLength(2);
-    expect(h.ports.notifier.sent).toEqual([]);
+    expect(alerts(h)).toEqual([]);
   });
 });
 
@@ -2749,14 +2749,14 @@ describe("dispute lane: executeRuling", () => {
     expect(row).toMatchObject({ stage: "parked", lastClass: "arbitrable-reverted" });
     expect(row.attempts.execute).toBe(3);
     expect(row.parkedReason).toMatch(/^execute: /);
-    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
+    expect(alerts(h, "warning")).toHaveLength(1);
     expect(callsTo(h, "executeRuling")).toEqual([]);
     // Executed by someone else: done at the slow re-check.
     h.foreign.execute(1n);
     h.ports.clock.advance(6 * 3_600_000);
     await h.tickForeign();
     expect((await h.row(1n)).stage).toBe("done");
-    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(alerts(h)).toHaveLength(1);
   });
 
   it("never retries a given-up execution, even once the arbitrable would accept it", async () => {
@@ -2785,8 +2785,8 @@ describe("dispute lane: executeRuling", () => {
     expect(callsTo(h, "executeRuling")).toEqual([]);
     expect(simulations).toBe(0);
     expect(await h.row(1n)).toMatchObject({ stage: "parked", attempts: { execute: 3 } });
-    expect(h.ports.notifier.bySeverity("warning")).toHaveLength(1);
-    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(alerts(h, "warning")).toHaveLength(1);
+    expect(alerts(h)).toHaveLength(1);
     // Executed by someone else: done at the next re-check.
     h.foreign.execute(1n);
     h.ports.clock.advance(recheckMs);
@@ -2970,5 +2970,296 @@ describe("dispute lane: the version gate", () => {
     h.dispute();
     await h.tick();
     expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+  });
+});
+
+describe("dispute lane: reads that keep failing and disputes that stop moving", () => {
+  const MINUTE = 60_000;
+  const HOUR = 3_600_000;
+  /** `platform.schedule.failingAfterMs` by default (15 minutes): the lane's threshold for its reads. */
+  const FAILING_MINUTES = 15;
+  const stalledWarnings = (h: Harness) => h.ports.notifier.sent.filter(isStalled);
+  const stalledOf = async (h: Harness) =>
+    (await h.summary()).stalled as { count: number; disputes: Array<Record<string, unknown>> };
+
+  it("alerts a home log scan failing for the failing-loop threshold while its ticks never fail", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tickForeign();
+    // A provider that caps eth_getLogs below logChunkBlocks: every chunk is refused, the other reads answer.
+    const disputeReceivedLogs = h.home.disputeReceivedLogs.bind(h.home);
+    h.home.disputeReceivedLogs = async () => {
+      throw new Error("query exceeds max block range 2000");
+    };
+    const start = h.ports.clock.now().getTime();
+    const statuses = new Set<string>();
+    for (let minute = 0; minute < FAILING_MINUTES; minute++) {
+      statuses.add((await h.tickHome()).status);
+      h.ports.clock.advance(MINUTE);
+    }
+    // 14 minutes of failures: nothing yet. The row is serviced (no message yet), so no tick fails.
+    expect(statuses).toEqual(new Set(["deferred"]));
+    expect(h.ports.notifier.sent).toEqual([]);
+    expect(h.ports.liveness.problems()).toEqual([]);
+    expect((await h.tickHome()).status).toBe("deferred"); // 15 minutes after the first failure
+    const [critical] = h.ports.notifier.bySeverity("critical");
+    expect(critical).toMatchObject({
+      title: `The DisputeReceived log scan of ${PAIR} keeps failing`,
+      dedupKey: `dispute:${PAIR}:scan-failing:${start}`,
+      pairId: PAIR,
+    });
+    expect(critical!.body).toContain("16 in a row, the last: query exceeds max block range 2000");
+    expect(critical!.action).toContain(`dispute.pairs.${PAIR}.logChunkBlocks (10000 blocks)`);
+    expect(h.ports.liveness.problems()).toEqual([
+      {
+        key: `dispute:${PAIR}:scan`,
+        summary: expect.stringContaining("last: query exceeds max block range 2000"),
+        since: new Date(start),
+      },
+    ]);
+    // Again at every failed scan, under the same key: the notifier lets it through once per dedup window.
+    h.ports.clock.advance(MINUTE);
+    await h.tickHome();
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.dedupKey)).toEqual([
+      critical!.dedupKey,
+      critical!.dedupKey,
+    ]);
+    // The first scan that succeeds clears the problem with one info, and the dispute is created.
+    h.home.disputeReceivedLogs = disputeReceivedLogs;
+    h.ports.clock.advance(MINUTE);
+    await h.tickHome();
+    await h.tickHome();
+    expect(h.ports.liveness.problems()).toEqual([]);
+    expect(h.ports.notifier.bySeverity("info")).toMatchObject([
+      {
+        title: `The DisputeReceived log scan of ${PAIR} works again`,
+        dedupKey: `dispute:${PAIR}:scan-recovered:${start}`,
+      },
+    ]);
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+  });
+
+  it("alerts a foreign probe that keeps failing; a probe that succeeds in between starts the count again", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tick();
+    expect((await h.row(1n)).stage).toBe("created");
+    h.dispute();
+    // The probe reads at a confirmed block; the rows' own reads (the head) still answer.
+    const readDispute = h.foreign.readDispute.bind(h.foreign);
+    let failing = true;
+    h.foreign.readDispute = async (id, block) => {
+      if (failing && block !== undefined) throw new Error("HTTP request failed. Status: 503");
+      return readDispute(id, block);
+    };
+    for (let minute = 0; minute < 14; minute++) {
+      expect((await h.tickForeign()).status).toBe("deferred");
+      h.ports.clock.advance(MINUTE);
+    }
+    failing = false;
+    await h.tickForeign(); // records #2: the streak ends before the threshold, with nothing sent
+    failing = true;
+    h.dispute();
+    h.ports.clock.advance(MINUTE);
+    for (let minute = 0; minute < 15; minute++) {
+      await h.tickForeign();
+      h.ports.clock.advance(MINUTE);
+    }
+    // 28 minutes of failures with one success in between: no streak has lasted the threshold yet.
+    expect(h.ports.notifier.sent).toEqual([]);
+    expect(h.ports.liveness.problems()).toEqual([]);
+    await h.tickForeign();
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.title)).toEqual([
+      `The dispute probe of ${PAIR} keeps failing`,
+    ]);
+    expect(h.ports.liveness.problems().map((problem) => problem.key)).toEqual([`dispute:${PAIR}:probe`]);
+    failing = false;
+    await h.tickForeign();
+    expect(h.ports.liveness.problems()).toEqual([]);
+    expect(h.ports.notifier.bySeverity("info").map((sent) => sent.title)).toEqual([
+      `The dispute probe of ${PAIR} works again`,
+    ]);
+    expect((await h.ports.journal.listDisputes({ pairId: PAIR })).map((row) => row.foreignId)).toEqual([1n, 2n, 3n]);
+  });
+
+  it("drops a failing read's liveness problem when the lane turns off", async () => {
+    const h = setup({}, { versionRecheckMs: 30 * MINUTE });
+    h.home.disputeReceivedLogs = async () => {
+      throw new Error("query exceeds max block range 2000");
+    };
+    for (let minute = 0; minute <= FAILING_MINUTES; minute++) {
+      await h.tickHome();
+      h.ports.clock.advance(MINUTE);
+    }
+    expect(h.ports.liveness.problems().map((problem) => problem.key)).toEqual([`dispute:${PAIR}:scan`]);
+    h.home.versionValue = "0.9.1";
+    h.ports.clock.advance(30 * MINUTE);
+    expect((await h.tickHome()).status).toBe("suspended");
+    expect(h.ports.liveness.problems()).toEqual([]);
+  });
+
+  it("lists a delivered dispute whose estimateGas keeps failing in transport, from stallAlertMs on", async () => {
+    const h = setup();
+    // Every eth_estimateGas fails with no revert data (a rate limit), the create's and the deadline's alike.
+    h.world.rpcDown = true;
+    h.dispute();
+    const deliveredAt = h.ports.clock.now().toISOString();
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "rpc-error" });
+    h.ports.clock.advance(HOUR - MINUTE);
+    await h.tick();
+    expect(h.ports.notifier.sent).toEqual([]);
+    expect(await stalledOf(h)).toEqual({ count: 0, disputes: [] });
+    h.ports.clock.advance(MINUTE);
+    await h.tick();
+    const warnings = stalledWarnings(h);
+    expect(warnings).toHaveLength(1); // one for the pair, from whichever loop lists it first
+    expect(warnings[0]).toMatchObject({
+      severity: "warning",
+      title: `Disputes of ${PAIR} have stopped moving`,
+      pairId: PAIR,
+    });
+    expect(warnings[0]!.body).toContain(`#1 (received, rpc-error, since ${deliveredAt})`);
+    expect(warnings[0]!.action).toContain("rpc-error (the chain's RPC fails eth_estimateGas)");
+    expect(await stalledOf(h)).toEqual({
+      count: 1,
+      disputes: [
+        {
+          foreignId: 1n,
+          stage: "received",
+          lastClass: "rpc-error",
+          lastError: "createReceivedDispute: no revert proven: HTTP request failed. Status: 429",
+          since: deliveredAt,
+        },
+      ],
+    });
+    // It stays listed while the RPC fails, with no new warning within the day, then leaves the list once the
+    // dispute is created.
+    h.ports.clock.advance(HOUR);
+    await h.tick();
+    expect(stalledWarnings(h)).toHaveLength(1);
+    expect((await stalledOf(h)).count).toBe(1);
+    h.world.rpcDown = false;
+    await h.tick();
+    const sent = h.ports.notifier.sent.length;
+    await h.tick();
+    expect((await h.row(1n)).stage).toBe("created");
+    expect(await stalledOf(h)).toEqual({ count: 0, disputes: [] });
+    expect(h.ports.notifier.sent).toHaveLength(sent);
+  });
+
+  it("warns again at once when a dispute joins the list, else daily, each warning under its own key", async () => {
+    const h = setup();
+    h.world.homeBalance = 0n; // the HomeGateway cannot pay: its disputes wait for funds with no time limit
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(30 * MINUTE);
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(30 * MINUTE);
+    await h.tick();
+    expect(stalledWarnings(h)).toHaveLength(1);
+    expect(stalledWarnings(h)[0]!.body).toMatch(/^1 dispute\(s\)/);
+    // #2 joins half an hour later, inside the notifier's dedup window of the first warning: a new one at once.
+    for (let minute = 0; minute < 30; minute++) {
+      h.ports.clock.advance(MINUTE);
+      await h.tick();
+    }
+    expect(stalledWarnings(h)).toHaveLength(2);
+    expect(stalledWarnings(h)[1]!.body).toMatch(/^2 dispute\(s\)/);
+    // The same list: nothing more until a day after the last warning.
+    for (let hour = 0; hour < 23; hour++) {
+      h.ports.clock.advance(HOUR);
+      await h.tick();
+    }
+    h.ports.clock.advance(HOUR - MINUTE);
+    await h.tick();
+    expect(stalledWarnings(h)).toHaveLength(2);
+    h.ports.clock.advance(MINUTE);
+    await h.tick();
+    expect(stalledWarnings(h)).toHaveLength(3);
+    const keys = stalledWarnings(h).map((sent) => sent.dedupKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    // #1 leaves the list once created, and joins it again once ruled and not executed: a new warning at once.
+    h.world.homeBalance = 10n ** 18n;
+    await h.tick();
+    expect((await h.row(1n)).stage).toBe("created");
+    expect((await stalledOf(h)).disputes.map((entry) => entry.foreignId)).toEqual([2n]);
+    h.foreign.receive(1n, { ruling: 1n });
+    h.world.rpcDown = true;
+    await h.tick();
+    h.ports.clock.advance(HOUR);
+    await h.tick();
+    expect(stalledWarnings(h)).toHaveLength(4);
+    expect(stalledWarnings(h)[3]!.body).toContain("#1 (ruled, rpc-error, since");
+  });
+
+  it("lists a dispute whose transaction stays pending", async () => {
+    const h = setup();
+    h.world.outcome = (_, options) => ({ status: "pending", hash: fakeHash(options.idempotencyKey) });
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(HOUR);
+    await h.tickHome();
+    const [listed] = (await stalledOf(h)).disputes;
+    expect(listed).toMatchObject({ foreignId: 1n, stage: "received", lastClass: "pending" });
+    expect(listed!.lastError).toMatch(/^operation .+ is open: its transaction is not final$/);
+    expect(stalledWarnings(h)[0]!.body).toContain("#1 (received, pending, since");
+  });
+
+  it("lists a ruled dispute not executed stallAlertMs after the lane saw it ruled; a restart counts anew", async () => {
+    const h = setup();
+    h.dispute();
+    await h.tick();
+    h.ports.clock.advance(3 * HOUR); // created long ago: only the ruling's age counts
+    h.foreign.receive(1n, { ruling: 1n });
+    h.world.rpcDown = true;
+    const seenAt = h.ports.clock.now().toISOString();
+    await h.tickForeign();
+    expect(await h.row(1n)).toMatchObject({ stage: "ruled", lastClass: "rpc-error" });
+    h.ports.clock.advance(HOUR - MINUTE);
+    await h.tickForeign();
+    expect(h.ports.notifier.sent).toEqual([]);
+    h.ports.clock.advance(MINUTE);
+    await h.tickForeign();
+    expect(stalledWarnings(h)).toHaveLength(1);
+    expect(stalledWarnings(h)[0]!.body).toContain(`#1 (ruled, rpc-error, since ${seenAt})`);
+    // That time is in memory: after a restart the count starts at its first tick.
+    const restarted = h.restart();
+    restarted.world.rpcDown = true;
+    await restarted.tickForeign();
+    expect(await stalledOf(h)).toEqual({ count: 0, disputes: [] });
+    h.ports.clock.advance(HOUR);
+    await restarted.tickForeign();
+    expect((await stalledOf(h)).disputes).toMatchObject([{ foreignId: 1n, stage: "ruled", lastClass: "rpc-error" }]);
+  });
+
+  it("leaves out a ruled dispute of an arbitrable off the allowlist", async () => {
+    const h = setup({ executeRuling: { arbitrables: ["0x00000000000000000000000000000000000000aa"] } });
+    h.dispute();
+    await h.tick();
+    h.foreign.receive(1n, { ruling: 1n });
+    for (let hour = 0; hour < 8; hour++) {
+      await h.tick();
+      h.ports.clock.advance(HOUR);
+    }
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "ruled", lastClass: "not-allowlisted" });
+    expect(h.ports.notifier.sent).toEqual([]);
+    expect(await stalledOf(h)).toEqual({ count: 0, disputes: [] });
+  });
+
+  it("leaves out a parked dispute: its execution given up", async () => {
+    const h = setup({ executeRuling: { maxAttempts: 1 } });
+    h.dispute();
+    await h.tick();
+    h.foreign.receive(1n, { ruling: 1n });
+    h.world.executeRevert = errorString("lightbulb broken");
+    await h.tickForeign();
+    expect((await h.row(1n)).stage).toBe("parked");
+    h.ports.clock.advance(8 * HOUR);
+    await h.tick();
+    expect(stalledWarnings(h)).toEqual([]);
+    expect(await stalledOf(h)).toEqual({ count: 0, disputes: [] });
   });
 });

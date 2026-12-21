@@ -24,6 +24,7 @@ describe("dispute config", () => {
       maxProbePerTick: 25,
       maxReadsPerTick: 50,
       maxSubmitsPerTick: 1,
+      stallAlertMs: 3_600_000,
       gasCaps: { createReceivedDispute: 3_000_000n, executeRuling: 1_000_000n, sendCreationFailure: 3_000_000n },
       executeRuling: { maxAttempts: 5, arbitrables: "any", recheckMs: 21_600_000 },
       creationFailure: { lightClientOracles: [], marginSeconds: 300 },

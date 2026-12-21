@@ -71,14 +71,16 @@ function stubRpc(
 
 function harness(rpc: ExecutorRpc, input: { account?: LocalAccount; chainId?: number } = {}) {
   const chainId = input.chainId ?? CHAIN_ID;
-  const journal = new FakeJournal();
+  const clock = new FakeClock();
+  // The journal stamps records on the same clock, so advancing it ages them.
+  const journal = new FakeJournal(() => clock.now());
   const notifier = new FakeNotifier();
   const logger = new FakeLogger();
   const executor = new PlatformExecutor({
     account: input.account ?? privateKeyToAccount(ANVIL_ACCOUNTS[0]!.privateKey),
     chains: new Map([[chainId, { chainId, name: "one", confirmations: 1, rpc }]]),
     journal,
-    clock: new FakeClock(),
+    clock,
     logger,
     notifier,
     redact: (text) => text,
@@ -94,7 +96,7 @@ function harness(rpc: ExecutorRpc, input: { account?: LocalAccount; chainId?: nu
       replayMaxAgeMs: 600_000,
     },
   });
-  return { executor, journal, notifier, logger };
+  return { executor, journal, notifier, logger, clock };
 }
 
 let opId = 0;
@@ -294,5 +296,34 @@ describe("PlatformExecutor failed errors before signing (unit)", () => {
       expect(error).not.toMatch(/revertData=0x/);
     }
     expect(prefixed(withBytes)).toBe(false);
+  });
+});
+
+describe("PlatformExecutor stuck warning (unit)", () => {
+  it("warns once of an old transaction whose chain reads keep failing, as of one waiting in the mempool", async () => {
+    let failing = false;
+    const { rpc } = stubRpc(100_000n, "ok", {
+      // In the mempool, not mined; then every receipt read fails in transport.
+      getReceipt: async () => {
+        if (failing) throw new RpcFailure("HTTP request failed. Status: 503", null, false);
+        return null;
+      },
+      getTransaction: async () => ({ blockNumber: null }),
+    });
+    const h = harness(rpc);
+    const k = key();
+    expect((await h.executor.submit(transfer(), k)).status).toBe("pending");
+    failing = true;
+    expect((await h.executor.resolve(k.idempotencyKey))?.status).toBe("pending");
+    expect(h.notifier.sent).toEqual([]);
+
+    h.clock.advance(3_600_000); // the harness's stuckAfterMs
+    expect((await h.executor.resolve(k.idempotencyKey))?.status).toBe("pending");
+    await h.executor.resolve(k.idempotencyKey);
+    const warnings = h.notifier.sent.filter((sent) => sent.dedupKey === `tx-stuck:${k.idempotencyKey}`);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ severity: "warning", chainId: CHAIN_ID, operationId: k.operationId });
+    expect(warnings[0]!.body).toContain("Its state cannot be read: HTTP request failed. Status: 503.");
+    expect(warnings[0]!.action).toMatch(/^Check the one RPC first/);
   });
 });
