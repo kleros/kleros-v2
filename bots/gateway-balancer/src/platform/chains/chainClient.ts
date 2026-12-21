@@ -1,4 +1,5 @@
 import {
+  BlockNotFoundError,
   createPublicClient,
   defineChain,
   erc20Abi,
@@ -66,6 +67,18 @@ export class ViemChainClient implements ChainClient {
 
   getBlockNumber(): Promise<bigint> {
     return this.guard(() => this.client.getBlockNumber({ cacheTime: 0 }));
+  }
+
+  getBlockTimestamp(blockNumber: bigint): Promise<bigint | null> {
+    return this.guard(async () => {
+      try {
+        return (await this.client.getBlock({ blockNumber })).timestamp;
+      } catch (error) {
+        // The node answered null: it does not know that block.
+        if (error instanceof BlockNotFoundError) return null;
+        throw error;
+      }
+    });
   }
 
   getNativeBalance(address: Address): Promise<bigint> {

@@ -244,6 +244,7 @@ describe("RUNBOOK, the two-step gateways", () => {
       ["is off: unsupported gateway version", dispute],
       ["Unknown dispute delivered to the", dispute],
       ["its unknown delivery is now relayed", dispute],
+      ["the log scan missed its delivery", dispute],
       ["cannot be built", dispute],
       ["HomeGateway cannot pay for new disputes", dispute],
       ["are past their creation timeout, waiting for funds", dispute],

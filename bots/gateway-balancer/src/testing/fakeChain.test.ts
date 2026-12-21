@@ -166,3 +166,16 @@ describe("FakeChainClient.readContract at a block", () => {
     ).rejects.toThrow(/block 51 is beyond the head 50/);
   });
 });
+
+describe("FakeChainClient.getBlockTimestamp", () => {
+  it("knows no block unless scripted, never one past its head, and records each read", async () => {
+    const chain = new FakeChainClient(1);
+    chain.blockNumber = 50n;
+    expect(await chain.getBlockTimestamp(10n)).toBeNull();
+    chain.timestampOf = (blockNumber) => 1_000n + blockNumber * 2n;
+    expect(await chain.getBlockTimestamp(0n)).toBe(1_000n);
+    expect(await chain.getBlockTimestamp(50n)).toBe(1_100n);
+    expect(await chain.getBlockTimestamp(51n)).toBeNull();
+    expect(chain.timestampQueries).toEqual([10n, 0n, 50n, 51n]);
+  });
+});

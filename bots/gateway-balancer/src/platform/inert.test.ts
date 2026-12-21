@@ -12,6 +12,7 @@ describe("inertChainClient", () => {
     const transfer = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
     const calls: Array<[string, () => Promise<unknown>]> = [
       ["getBlockNumber", () => client.getBlockNumber()],
+      ["getBlockTimestamp", () => client.getBlockTimestamp(5n)],
       ["getNativeBalance", () => client.getNativeBalance(HOLDER)],
       ["getErc20Balance", () => client.getErc20Balance(HOLDER, HOLDER)],
       ["getCode", () => client.getCode(HOLDER)],

@@ -12,6 +12,7 @@ export function inertChainClient(chainId: ChainId): ChainClient {
   return {
     chainId,
     getBlockNumber: fail("getBlockNumber"),
+    getBlockTimestamp: fail("getBlockTimestamp"),
     getNativeBalance: fail("getNativeBalance"),
     getErc20Balance: fail("getErc20Balance"),
     getCode: fail("getCode"),

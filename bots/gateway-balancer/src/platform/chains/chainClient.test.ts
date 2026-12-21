@@ -59,6 +59,7 @@ function everyMethod(client: ChainClient): Array<[string, () => Promise<unknown>
   const signer = ANVIL_ACCOUNTS[0]!.address;
   return [
     ["getBlockNumber", () => client.getBlockNumber()],
+    ["getBlockTimestamp", () => client.getBlockTimestamp(0n)],
     ["getNativeBalance", () => client.getNativeBalance(signer)],
     ["getErc20Balance", () => client.getErc20Balance(REVERTER, signer)],
     ["getCode", () => client.getCode(REVERTER)],
@@ -96,6 +97,21 @@ describe("ViemChainClient", () => {
     expect(await client.getTransactionReceipt(`0x${"22".repeat(32)}`)).toBeNull();
     expect(await client.getTransaction(`0x${"22".repeat(32)}`)).toBeNull();
     expect(await client.estimateGas({ chainId: 31337, to: EMPTY, value: 1n }, signer)).toBe(21_000n);
+  });
+
+  it("reads a block's timestamp, and null for a block the node does not have", async () => {
+    await anvil.rpc("evm_mine", []);
+    const head = await client.getBlockNumber();
+    expect(head).toBeGreaterThan(0n);
+    for (const blockNumber of [0n, head]) {
+      const block = await anvil.rpc<{ timestamp: Hex }>("eth_getBlockByNumber", [
+        `0x${blockNumber.toString(16)}`,
+        false,
+      ]);
+      expect(await client.getBlockTimestamp(blockNumber), `block ${blockNumber}`).toBe(BigInt(block.timestamp));
+    }
+    expect(await client.getBlockTimestamp(head + 1n)).toBeNull();
+    expect(await client.getBlockTimestamp(head + 1_000_000n)).toBeNull();
   });
 
   it("rethrows reverts as plain errors with the short message and the revert data", async () => {

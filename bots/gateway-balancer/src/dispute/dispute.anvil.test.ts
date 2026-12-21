@@ -633,6 +633,41 @@ describe("the dispute lane on Anvil", () => {
     expect(rows.at(-1)).toMatchObject({ stage: "created" });
   });
 
+  it("reads again a delivery a lagging getLogs backend left out, and creates it", async () => {
+    // The bot's getLogs answers as a backend at the block before the delivery would: the logs up to it, no error.
+    const getLogs = chain.getLogs.bind(chain);
+    let lagHead: bigint | null = null;
+    chain.getLogs = (async (address, event, fromBlock, toBlock) => {
+      const last = lagHead !== null && lagHead < toBlock ? lagHead : toBlock;
+      return last < fromBlock ? [] : getLogs(address, event, fromBlock, last);
+    }) as typeof chain.getLogs;
+    try {
+      const sent = notifier.sent.length;
+      const before = executor.requests.length;
+      const { foreignId } = await requestAndRelay();
+      const delivery = await stack.home.client.getBlockNumber();
+      lagHead = delivery - 1n;
+      await cycle();
+      expect(await row(foreignId)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+      expect(await journal.getDisputeCursor(PAIR, "home-log")).toBe(delivery + 1n);
+      lagHead = null;
+      // A block a second later: the scan has passed the delivery's time, and goes back to its first block.
+      await anvil.rpc("evm_increaseTime", [1]);
+      await anvil.rpc("evm_mine");
+      await cycle();
+      expect(await journal.getDisputeCursor(PAIR, "home-log")).toBeLessThanOrEqual(delivery);
+      await cycle();
+      expect(await row(foreignId)).toMatchObject({ stage: "created", homeCreated: true, lastClass: "confirmed" });
+      expect((await row(foreignId)).message).toMatchObject({ blockNumber: delivery });
+      expect(executor.requests.length).toBe(before + 1);
+      expect(notifier.sent.slice(sent).map((entry) => [entry.severity, entry.title])).toEqual([
+        ["warning", `Dispute #${foreignId} of ${PAIR}: the log scan missed its delivery`],
+      ]);
+    } finally {
+      chain.getLogs = getLogs;
+    }
+  });
+
   it("keeps the ledger audit green and the measured gas under the default caps", async () => {
     const sent = notifier.sent.length;
     await auditLedger();

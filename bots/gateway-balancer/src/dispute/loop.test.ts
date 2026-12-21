@@ -456,6 +456,312 @@ describe("dispute lane: discovery", () => {
   });
 });
 
+describe("dispute lane: a delivery the log scan missed", () => {
+  const HOME_CHAIN = 1003;
+  const homeChain = (h: Harness) => h.ports.chains.get(HOME_CHAIN)!;
+  const cursor = (h: Harness) => h.ports.journal.getDisputeCursor(PAIR, "home-log");
+  const missedWarnings = (h: Harness) => h.ports.notifier.sent.filter((sent) => sent.title.includes("log scan missed"));
+
+  /**
+   * The home chain's block times: `perSecond` blocks a second from 10,000 s before the bot clock's start at block 0
+   * (several blocks share one timestamp when `perSecond` is above one, as on Arbitrum).
+   */
+  function homeTimes(h: Harness, perSecond = 1n): (blockNumber: bigint) => bigint {
+    const start = BigInt(Math.floor(h.ports.clock.now().getTime() / 1000)) - 10_000n;
+    const at = (blockNumber: bigint) => start + blockNumber / perSecond;
+    homeChain(h).timestampOf = at;
+    return at;
+  }
+
+  /**
+   * The home `getLogs` backend: while `head` is set, it serves the blocks up to it only, with no error (a
+   * load-balanced provider whose `getLogs` backend lags the one that answered the head).
+   */
+  function lagLogs(h: Harness): { head: bigint | null } {
+    const lag: { head: bigint | null } = { head: null };
+    const serve = h.home.disputeReceivedLogs.bind(h.home);
+    h.home.disputeReceivedLogs = async (fromBlock, toBlock) => {
+      const last = lag.head !== null && lag.head < toBlock ? lag.head : toBlock;
+      return last < fromBlock ? [] : serve(fromBlock, last);
+    };
+    return lag;
+  }
+
+  /** A dispute relayed, then delivered at home block `blockNumber` at that block's time. */
+  function deliverAt(h: Harness, at: (blockNumber: bigint) => bigint, blockNumber: bigint): FakeForeignDispute {
+    const dispute = h.foreign.createDispute();
+    h.home.deliver(dispute.message, { blockNumber, receivedAt: at(blockNumber) });
+    return dispute;
+  }
+
+  it("reads again a delivery a lagging getLogs backend left out and creates the dispute, warning once", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    const dispute = deliverAt(h, at, 990n);
+    // The getLogs backend is at block 989 while the one that answered the head is at 1000.
+    lag.head = 989n;
+    await h.tick();
+    expect(await cursor(h)).toBe(1001n);
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    lag.head = null;
+    await h.tick();
+    // The block before the cursor is later than the delivery: the scan goes back to the first block of its time.
+    expect(await cursor(h)).toBe(990n);
+    expect(missedWarnings(h)).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        title: `Dispute #1 of ${PAIR}: the log scan missed its delivery`,
+        dedupKey: `dispute:${PAIR}:missed:${dispute.hash}`,
+      }),
+    ]);
+    expect(missedWarnings(h)[0]!.body).toContain("home block 990");
+    await h.tick();
+    expect((await h.row(1n)).message).toMatchObject({ blockNumber: 990n, data: h.home.logs[0]!.message.data });
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(await cursor(h)).toBe(1001n);
+    await h.tick();
+    expect(h.ports.notifier.sent).toHaveLength(1);
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+  });
+
+  it("finds the missed delivery after a restart, from the journal and the chain", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    deliverAt(h, at, 990n);
+    lag.head = 989n;
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    lag.head = null;
+    const restarted = h.restart();
+    await restarted.tick();
+    expect(await cursor(h)).toBe(990n);
+    await restarted.tick();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await restarted.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(missedWarnings(h)).toHaveLength(1);
+  });
+
+  it("moves the scan back once per dispute every backoff.maxMs while the backend lags, warning once", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    deliverAt(h, at, 990n);
+    lag.head = 989n;
+    await h.tick();
+    await h.tick();
+    expect(await cursor(h)).toBe(990n);
+    await h.tick(); // read again, short again
+    expect(await cursor(h)).toBe(1001n);
+    const restarted = h.restart();
+    const reads = homeChain(h).timestampQueries.length;
+    for (let i = 0; i < 5; i++) {
+      h.ports.clock.advance(60_000);
+      await restarted.tick();
+    }
+    // Inside the interval: no second move, and no timestamp read either (no dispute is due a search).
+    expect(await cursor(h)).toBe(1001n);
+    expect(homeChain(h).timestampQueries).toHaveLength(reads);
+    h.ports.clock.advance(3_600_000);
+    lag.head = null;
+    await restarted.tick();
+    expect(await cursor(h)).toBe(990n);
+    await restarted.tick();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(missedWarnings(h)).toHaveLength(1);
+    expect(h.ports.notifier.sent).toHaveLength(1);
+  });
+
+  it("leaves alone a delivery in a block the scan has not reached: one timestamp read per tick, no move", async () => {
+    const h = setup({ confirmations: 20 }); // the scan reads up to block 981
+    const at = homeTimes(h);
+    deliverAt(h, at, 990n);
+    await h.tick();
+    expect(await cursor(h)).toBe(982n);
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    // Checked before the row had its delivery time: nothing to read.
+    expect(homeChain(h).timestampQueries).toEqual([]);
+    await h.tick();
+    await h.tick();
+    expect(homeChain(h).timestampQueries).toEqual([981n, 981n]);
+    expect(await cursor(h)).toBe(982n);
+    expect(h.ports.notifier.sent).toEqual([]);
+    // The head moves on: the scan reaches the delivery by itself.
+    homeChain(h).blockNumber = 1010n;
+    await h.tick();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("leaves alone a delivery in a later block of the same second as the last block scanned", async () => {
+    const h = setup({ confirmations: 12 }); // the scan reads up to block 989
+    const at = homeTimes(h, 4n); // four blocks a second: 988 to 991 share one timestamp
+    expect(at(991n)).toBe(at(989n));
+    deliverAt(h, at, 991n);
+    await h.tick();
+    await h.tick();
+    await h.tick();
+    expect(await cursor(h)).toBe(990n);
+    expect(homeChain(h).timestampQueries).toEqual([989n, 989n]);
+    expect(h.ports.notifier.sent).toEqual([]);
+    homeChain(h).blockNumber = 1010n;
+    await h.tick();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("never moves the scan before homeStartBlock: a delivery before it waits, with no warning", async () => {
+    const h = setup({ homeStartBlock: 995 });
+    const at = homeTimes(h);
+    deliverAt(h, at, 990n);
+    await h.tick();
+    await h.tick();
+    expect(await cursor(h)).toBe(1001n);
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    expect(h.ports.notifier.sent).toEqual([]);
+    // No block from 995 has its time: it is searched again only after backoff.maxMs.
+    const reads = homeChain(h).timestampQueries.length;
+    for (let i = 0; i < 3; i++) {
+      h.ports.clock.advance(60_000);
+      await h.tick();
+    }
+    expect(homeChain(h).timestampQueries).toHaveLength(reads);
+    h.ports.clock.advance(3_600_000);
+    await h.tick();
+    expect(homeChain(h).timestampQueries.length).toBeGreaterThan(reads);
+    expect(homeChain(h).timestampQueries.every((blockNumber) => blockNumber >= 995n)).toBe(true);
+    expect(await cursor(h)).toBe(1001n);
+    expect(h.ports.notifier.sent).toEqual([]);
+    expect(h.ports.executor.submissions).toEqual([]);
+  });
+
+  it("still reads again a missed delivery when another dispute's delivery is before homeStartBlock", async () => {
+    const h = setup({ homeStartBlock: 995 });
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    deliverAt(h, at, 990n); // #1, before homeStartBlock
+    const missed = deliverAt(h, at, 997n); // #2
+    lag.head = 996n;
+    await h.tick();
+    lag.head = null;
+    for (let i = 0; i < 3; i++) await h.tick();
+    expect(await h.row(2n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    expect(missedWarnings(h).map((sent) => sent.dedupKey)).toEqual([`dispute:${PAIR}:missed:${missed.hash}`]);
+    expect(h.ports.notifier.sent).toHaveLength(1);
+  });
+
+  it("leaves the scan waiting for the probe where it is, and creates each dispute once", async () => {
+    const h = setup({ maxProbePerTick: 1 });
+    const at = homeTimes(h);
+    const first = h.foreign.createDispute();
+    const second = h.foreign.createDispute();
+    // One block: #2's delivery first, then #1's.
+    h.home.deliver(second.message, { blockNumber: 990n, receivedAt: at(990n) });
+    h.home.deliver(first.message, { blockNumber: 990n, receivedAt: at(990n) });
+    await h.tick(); // the probe records #1 only: the scan waits at block 990 for #2
+    for (let i = 0; i < 3; i++) await h.tickHome();
+    expect(await cursor(h)).toBe(990n);
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    expect(homeChain(h).timestampQueries).toEqual([989n, 989n, 989n]);
+    await h.tick(); // the probe records #2
+    await h.tick();
+    expect(await cursor(h)).toBe(1001n);
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(2);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(await h.row(2n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(h.ports.notifier.sent).toEqual([]);
+  });
+
+  it("leaves an unknown delivery that becomes relayed to its own read-again, with its one warning", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const dispute = h.dispute({ relayed: false });
+    await h.tickForeign();
+    h.home.deliver(dispute.message, { blockNumber: 995n, receivedAt: at(995n) });
+    await h.tickHome();
+    await h.tickHome();
+    expect(h.ports.notifier.bySeverity("critical").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("Unknown dispute"),
+    ]);
+    dispute.data.relayed = true;
+    h.ports.clock.advance(3_600_000);
+    await h.tick();
+    await h.tick();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+    expect(h.ports.notifier.bySeverity("warning").map((sent) => sent.title)).toEqual([
+      expect.stringContaining("its unknown delivery is now relayed"),
+    ]);
+    expect(missedWarnings(h)).toEqual([]);
+    expect(await cursor(h)).toBe(1001n);
+  });
+
+  it("moves nothing on a block the node does not know or a failing read, and searches again later", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    deliverAt(h, at, 990n);
+    lag.head = 989n;
+    await h.tick();
+    lag.head = null;
+    // A node that does not know the blocks from the delivery's on: it steps back to one it knows, which is before
+    // the delivery, so nothing is searched.
+    homeChain(h).timestampOf = (blockNumber) => (blockNumber >= 990n ? null : at(blockNumber));
+    await h.tick();
+    expect(homeChain(h).timestampQueries).toEqual([1000n, 999n, 998n, 996n, 992n, 984n]);
+    expect(await cursor(h)).toBe(1001n);
+    // One that does not know the blocks after 989: the search meets one and concludes nothing.
+    homeChain(h).timestampOf = (blockNumber) => (blockNumber > 989n && blockNumber < 1000n ? null : at(blockNumber));
+    await h.tick();
+    expect(await cursor(h)).toBe(1001n);
+    // That dispute is searched again only after backoff.initialMs.
+    const reads = homeChain(h).timestampQueries.length;
+    await h.tick();
+    expect(homeChain(h).timestampQueries).toHaveLength(reads);
+    h.ports.clock.advance(60_000);
+    homeChain(h).timestampOf = () => {
+      throw new Error("HTTP request failed.");
+    };
+    const failed = await h.tickHome();
+    expect(failed.summary).toContain("missed delivery check: HTTP request failed.");
+    expect(await cursor(h)).toBe(1001n);
+    expect(h.ports.notifier.sent).toEqual([]);
+    homeChain(h).timestampOf = at;
+    await h.tickHome();
+    expect(await cursor(h)).toBe(990n);
+    await h.tickHome();
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(missedWarnings(h)).toHaveLength(1);
+  });
+
+  it("steps back to a block the node knows when the block reads lag the head as getLogs does", async () => {
+    const h = setup();
+    const at = homeTimes(h);
+    const lag = lagLogs(h);
+    // One backend answers getLogs and the block reads, 3 blocks behind the one that answers the head.
+    const behind = 3n;
+    homeChain(h).timestampOf = (blockNumber) =>
+      blockNumber > homeChain(h).blockNumber - behind ? null : at(blockNumber);
+    deliverAt(h, at, 999n);
+    lag.head = homeChain(h).blockNumber - behind;
+    await h.tick();
+    expect(await h.row(1n)).toMatchObject({ stage: "received", lastClass: "no-message", message: null });
+    // The head moves on every tick, and the backend stays behind it: the block before the cursor is never known.
+    for (let i = 0; i < 3; i++) {
+      homeChain(h).blockNumber += 10n;
+      lag.head = homeChain(h).blockNumber - behind;
+      await h.tick();
+    }
+    expect(missedWarnings(h)).toHaveLength(1);
+    expect(missedWarnings(h)[0]!.body).toContain("home block 999");
+    expect(callsTo(h, "createReceivedDispute")).toHaveLength(1);
+    expect(await h.row(1n)).toMatchObject({ stage: "created", homeCreated: true });
+  });
+});
+
 describe("dispute lane: the ruling path", () => {
   it("creates, follows the ruling and executes, booking each call's gas on the row", async () => {
     const h = setup();

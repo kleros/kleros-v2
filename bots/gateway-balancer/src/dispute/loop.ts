@@ -28,6 +28,7 @@ import {
   type HomeReceivedDispute,
   type SubmitOutcome,
 } from "../ports";
+import { firstBlockAtOrAfter } from "./blockSearch";
 import {
   classify,
   type CallOutcome,
@@ -57,10 +58,11 @@ import {
  *   a confirmed block) records a row per dispute; it follows `relayed`, the ruling, `executed` and the refund, resets a
  *   row whose ID now holds another dispute (a reorg), and services `executeRuling` (a ruling, or a creation failure);
  * - `dispute:<pair>:home`, on the home chain: the `DisputeReceived` scan stores each dispute's delivered message
- *   (exact bytes and log locator, never redacted); it follows `receivedAt`, `created` and `creationFailed`, services
- *   `createReceivedDispute`, marks a dispute `failure-due` once its creation timeout passed on chain time, and sends
- *   `sendCreationFailure` by the creation-failure rule only (`tryFailure`): a final create attempt past the deadline
- *   whose revert qualifies, then guards a-d, the version gate read again, and the pre-simulation.
+ *   (exact bytes and log locator, never redacted) and goes back for a delivery it passed without reading it
+ *   (`recoverMissed`); it follows `receivedAt`, `created` and `creationFailed`, services `createReceivedDispute`,
+ *   marks a dispute `failure-due` once its creation timeout passed on chain time, and sends `sendCreationFailure` by
+ *   the creation-failure rule only (`tryFailure`): a final create attempt past the deadline whose revert qualifies,
+ *   then guards a-d, the version gate read again, and the pre-simulation.
  *
  * Every call is read, then pre-simulated from the bot's EOA (`ChainClient.estimateGas`, which records nothing), then
  * checked against the soft gas cap, and only then submitted, as one operation per attempt whose key carries the
@@ -124,6 +126,11 @@ const GUARD_ACTIONS: Readonly<Record<FailureGuard, string>> = {
     "are ready.",
   d: "Compare the foreign RPC with an explorer: the ForeignGateway must show the dispute relayed.",
 };
+/**
+ * How far before the `home-log` cursor the missed-delivery check steps back, in doubling steps, for a block the home
+ * RPC knows when it does not know the block before the cursor.
+ */
+const MISSED_STEP_BACK_BLOCKS = 1024n;
 /** Capped lists in the observations. */
 const LIST_CAP = 20;
 const UNKNOWN_CAP = 50;
@@ -186,6 +193,21 @@ interface HeldEntry {
   notified: string[];
 }
 
+/**
+ * A delivery the log scan missed: a row the HomeGateway shows delivered, with no stored message, after the scan
+ * passed the time of its delivery.
+ */
+interface MissedEntry {
+  foreignId: bigint;
+  /**
+   * Not searched for again before this time (bot clock, ISO): `backoff.initialMs` after a search, `backoff.maxMs`
+   * after one that moved the scan back or found no block of its time.
+   */
+  nextSearchAt: string;
+  /** Its warning was sent (once while its message is missing). */
+  warned: boolean;
+}
+
 /** The home loop's memory, kept in its `dispute:<pair>:home` observation across ticks and restarts. */
 interface HomeMemory {
   /** Rows the create left waiting for funds, by foreign ID: the demand the refill reads. */
@@ -202,6 +224,8 @@ interface HomeMemory {
   held: Record<string, HeldEntry>;
   /** When the critical for creation failures a guard holds was last raised (daily while one lasts). */
   heldAlertAt: string | null;
+  /** Deliveries the log scan missed, by dispute hash (lowercase), while their message is missing. */
+  missed: Record<string, MissedEntry>;
 }
 
 /** What a settle needs besides the outcome: the home loop's memory and whether the create is past its deadline. */
@@ -372,6 +396,12 @@ export class DisputeLane {
     } catch (error) {
       work.errors.push(`log scan: ${message(error)}`);
       this.ports.logger.warn("dispute log scan failed", { pairId: this.pairId, error });
+    }
+    try {
+      await this.recoverMissed(memory, work);
+    } catch (error) {
+      work.errors.push(`missed delivery check: ${message(error)}`);
+      this.ports.logger.warn("dispute missed delivery check failed", { pairId: this.pairId, error });
     }
     for (const row of await this.dueRows("home")) {
       if (ctx?.signal.aborted || work.halted) break;
@@ -660,7 +690,8 @@ export class DisputeLane {
    * locator), once the ForeignGateway shows the dispute relayed: a delivery for a dispute it has not relayed did not
    * come from it. A log with no row: relayed on the foreign chain means the probe is behind, so the scan
    * stops before it and reads it again later (moving on would lose the message), unless the row of its foreign ID
-   * holds another hash (a reorg: that row starts over); not relayed is an unknown delivery.
+   * holds another hash (a reorg: that row starts over); not relayed is an unknown delivery. A chunk answered without
+   * an error is taken as read: one a lagging `getLogs` backend answered short is found afterwards by `recoverMissed`.
    */
   private async scanLogs(memory: HomeMemory, work: Work): Promise<void> {
     const { journal } = this.ports;
@@ -769,6 +800,113 @@ export class DisputeLane {
         action:
           "If the oracles were not investigated yet, compare the delivered message (templateUri, externalDisputeID) " +
           "with the arbitrable's relayDispute call on the foreign chain.",
+      });
+    }
+  }
+
+  /**
+   * A delivery the scan passed without reading it: a received row (`receivedAt` set, neither created nor failed) with
+   * no stored message, while the block before the `home-log` cursor is later than `receivedAt`, the time of the
+   * delivery's block. A load-balanced home RPC whose `getLogs` backend lags the one that answered the head returns a
+   * range short with no error (`ChainClient.getLogs`), and the scan moved past it. The scan is moved back to the first
+   * block of that time, found by a binary search over block timestamps from `homeStartBlock`, and reads the log again
+   * (it skips the logs it has stored), with one warning per dispute. A delivery before `homeStartBlock` stays where it
+   * is: no block from there has its time.
+   *
+   * Only strictly later counts: several blocks may share one timestamp, and a block of the delivery's own second may
+   * still be ahead of the cursor. One timestamp read per tick while a row is due a search; one search per tick, for
+   * the earliest delivery. A dispute is searched again only `backoff.initialMs` after a search, and `backoff.maxMs`
+   * after one that moved the scan back or found no block of its time, so a backend that keeps lagging cannot keep
+   * the scan reading the same blocks. When the node does not know the block before the cursor (its block reads lag
+   * the head too), the check steps back from it in doubling steps, up to `MISSED_STEP_BACK_BLOCKS`, to the nearest
+   * block it knows and compares that block's time instead. A block the search meets that the node does not know
+   * (null), or a read that fails, moves nothing.
+   */
+  private async recoverMissed(memory: HomeMemory, work: Work): Promise<void> {
+    const { journal } = this.ports;
+    const rows = (
+      await journal.listDisputes({ pairId: this.pairId, stage: ["received", "waiting-funds", "failure-due"] })
+    ).filter((row) => row.message === null && row.receivedAt !== 0n && !row.homeCreated && !row.homeCreationFailed);
+    for (const key of Object.keys(memory.missed)) {
+      if (!rows.some((row) => row.hash.toLowerCase() === key)) delete memory.missed[key];
+    }
+    const nowMs = this.now().getTime();
+    const due = rows.filter((row) => {
+      const next = Date.parse(memory.missed[row.hash.toLowerCase()]?.nextSearchAt ?? "");
+      return !(next > nowMs); // a time that does not parse is due
+    });
+    if (due.length === 0) return;
+    const start = BigInt(this.config.homeStartBlock ?? 0);
+    const cursor = await journal.getDisputeCursor(this.pairId, "home-log");
+    if (cursor === undefined || cursor - 1n < start) return;
+    // The last block scanned, else the nearest one before it the node knows: block reads can reach a backend that
+    // lags the head as the getLogs one does. An earlier block's time is never later, so it never shows a miss that
+    // did not happen.
+    const tip = cursor - 1n;
+    let last = tip;
+    let scannedTo = await this.deps.homeChain.getBlockTimestamp(last);
+    for (let back = 1n; scannedTo === null && back <= MISSED_STEP_BACK_BLOCKS && tip - back >= start; back *= 2n) {
+      last = tip - back;
+      scannedTo = await this.deps.homeChain.getBlockTimestamp(last);
+    }
+    if (scannedTo === null) return;
+    const missed = due
+      .filter((row) => row.receivedAt < scannedTo)
+      .sort((a, b) => (a.receivedAt < b.receivedAt ? -1 : a.receivedAt > b.receivedAt ? 1 : 0));
+    if (missed.length === 0) return;
+    const { initialMs, maxMs } = this.config.backoff;
+    const mark = (row: DisputeRecord, waitMs: number): MissedEntry => {
+      const key = row.hash.toLowerCase();
+      const entry = memory.missed[key] ?? { foreignId: row.foreignId, nextSearchAt: "", warned: false };
+      entry.nextSearchAt = new Date(nowMs + waitMs).toISOString();
+      memory.missed[key] = entry;
+      return entry;
+    };
+    const first = missed[0]!;
+    // Marked before the search, so a read that throws still waits the backoff.
+    mark(first, initialMs);
+    const found = await firstBlockAtOrAfter(this.deps.homeChain, first.receivedAt, start, last);
+    if (found.status === "unknown") {
+      work.notes.push(`missed delivery check: block ${found.block} unknown to the home RPC`);
+      return;
+    }
+    if (found.status === "none") return;
+    if (found.timestamp !== first.receivedAt) {
+      // No block from `homeStartBlock` has the delivery's time: delivered before it (or the node's answers disagree).
+      mark(first, maxMs);
+      this.ports.logger.info("dispute delivered before the scanned blocks", {
+        pairId: this.pairId,
+        foreignId: first.foreignId,
+        receivedAt: first.receivedAt,
+        homeStartBlock: start,
+      });
+      return;
+    }
+    const current = await journal.getDisputeCursor(this.pairId, "home-log");
+    if (current === undefined || current > found.block) {
+      await journal.setDisputeCursor(this.pairId, "home-log", found.block);
+    }
+    work.acted += 1;
+    work.notes.push(`scan moved back to block ${found.block} for a missed delivery`);
+    // Every missed delivery is at or after that block: each is read again, and waits `maxMs` before another move.
+    for (const row of missed) {
+      const entry = mark(row, maxMs);
+      if (entry.warned) continue;
+      entry.warned = true;
+      await this.notify({
+        severity: "warning",
+        title: `Dispute #${row.foreignId} of ${this.pairId}: the log scan missed its delivery`,
+        body:
+          `The HomeGateway shows dispute #${row.foreignId} (${row.hash}) delivered at ` +
+          `${new Date(Number(row.receivedAt) * 1000).toISOString()} (receivedAt ${row.receivedAt}), but the ` +
+          "DisputeReceived scan passed later blocks without reading its log: the home RPC answered " +
+          "getLogs short of the range with no error (a load-balanced provider whose getLogs backend lags the one " +
+          `that answered the head). The bot moves the scan back to home block ${found.block} and reads it again, ` +
+          `at most once per dispute every ${maxMs} ms.`,
+        dedupKey: `dispute:${this.pairId}:missed:${row.hash}`,
+        action:
+          "Check the home RPC: use a provider, or one pinned backend, whose eth_getLogs fails rather than answering " +
+          "short of the range.",
       });
     }
   }
@@ -1804,6 +1942,17 @@ export class DisputeLane {
         held[key] = { ...entry, notified: Array.isArray(entry.notified) ? [...entry.notified] : [] };
       }
     }
+    const missed: Record<string, MissedEntry> = {};
+    if (value.missed && typeof value.missed === "object") {
+      for (const [key, entry] of Object.entries(value.missed)) {
+        if (!entry || typeof entry !== "object") continue;
+        missed[key] = {
+          foreignId: entry.foreignId,
+          nextSearchAt: typeof entry.nextSearchAt === "string" ? entry.nextSearchAt : "",
+          warned: entry.warned === true,
+        };
+      }
+    }
     return {
       waiting: value.waiting && typeof value.waiting === "object" ? { ...value.waiting } : {},
       waitingWarned: value.waitingWarned === true,
@@ -1815,6 +1964,7 @@ export class DisputeLane {
       lastScan: value.lastScan ?? null,
       held,
       heldAlertAt: typeof value.heldAlertAt === "string" ? value.heldAlertAt : null,
+      missed,
     };
   }
 

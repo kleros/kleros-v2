@@ -47,6 +47,13 @@ export interface ChainLog<TArgs = Record<string, unknown>> {
 export interface ChainClient {
   readonly chainId: ChainId;
   getBlockNumber(): Promise<bigint>;
+  /**
+   * The timestamp of block `blockNumber`, in seconds (what `block.timestamp` reads in that block). Null when the node
+   * does not know that block (past its own head: a load-balanced provider's backend may lag the one that answered
+   * `getBlockNumber`); never a guess. Block timestamps never decrease with the block number, but several blocks may
+   * share one (Arbitrum makes several blocks a second).
+   */
+  getBlockTimestamp(blockNumber: bigint): Promise<bigint | null>;
   getNativeBalance(address: Address): Promise<bigint>;
   getErc20Balance(token: Address, holder: Address): Promise<bigint>;
   /** "0x" when the address has no code. */

@@ -44,6 +44,13 @@ export class FakeChainClient implements ChainClient {
    * load-balanced provider); undefined serves logs up to `blockNumber`.
    */
   logsHead: bigint | undefined = undefined;
+  /**
+   * The timestamp `getBlockTimestamp` serves for a block, in seconds; null is a block the node does not know. Unset,
+   * the fake knows no block's timestamp, and a block past `blockNumber` is never known.
+   */
+  timestampOf: (blockNumber: bigint) => bigint | null = () => null;
+  /** Every `getBlockTimestamp` call, in order. */
+  readonly timestampQueries: bigint[] = [];
   estimate: (request: TxRequest, from: Address) => bigint = () => 21_000n;
 
   constructor(readonly chainId: ChainId) {}
@@ -112,6 +119,12 @@ export class FakeChainClient implements ChainClient {
 
   async getBlockNumber(): Promise<bigint> {
     return this.blockNumber;
+  }
+
+  async getBlockTimestamp(blockNumber: bigint): Promise<bigint | null> {
+    this.timestampQueries.push(blockNumber);
+    if (blockNumber < 0n || blockNumber > this.blockNumber) return null;
+    return this.timestampOf(blockNumber);
   }
 
   async getNativeBalance(address: Address): Promise<bigint> {
