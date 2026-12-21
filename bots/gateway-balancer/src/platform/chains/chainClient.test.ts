@@ -1,16 +1,18 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { BaseError, http, parseAbi, parseAbiItem } from "viem";
+import { BaseError, createPublicClient, encodeErrorResult, http, parseAbi, parseAbiItem } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Address, Hex } from "../../domain";
 import type { ChainClient } from "../../ports";
 import { Redactor } from "../redact";
 import { ANVIL_ACCOUNTS, REVERTING_RUNTIME, REVERT_SELECTOR, startAnvil, type AnvilInstance } from "../testkit/anvil";
 import { RpcFailure, ViemExecutorRpc } from "../executor/rpc";
-import { ViemChainClient } from "./chainClient";
+import { chainDefinition, ViemChainClient } from "./chainClient";
 
 const REVERTER: Address = "0x00000000000000000000000000000000000000ee";
 const EMPTY: Address = "0x00000000000000000000000000000000000000ef";
+/** Reverts every call with an EIP-3668 `OffchainLookup` naming itself as the sender. */
+const LOOKUP: Address = "0x00000000000000000000000000000000000000ec";
 /** A contract with no `feeToken()`, no `receive()` and no fallback: every call reverts with empty data. */
 const NO_FUNCTIONS: Address = "0x00000000000000000000000000000000000000ed";
 const EMPTY_REVERT_RUNTIME: Hex = "0x60006000fd";
@@ -286,6 +288,60 @@ describe("ViemChainClient", () => {
       await expect(dead.getLogs(REVERTER, transferEvent, from, to)).rejects.toThrow(
         `getLogs: invalid block range ${from}..${to}`
       );
+    }
+  });
+
+  it("never follows an OffchainLookup revert: no request goes to the URL the contract names", async () => {
+    const hits: string[] = [];
+    const server: Server = createServer((request, response) => {
+      hits.push(`${request.method} ${request.url}`);
+      // An error answer ends viem's lookup after one request (a valid answer would call back into the contract,
+      // which reverts with the same lookup again).
+      response.writeHead(500).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const lookupUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/{sender}/{data}`;
+    // A contract whose every call reverts with OffchainLookup(sender = itself, [lookupUrl], ...): the shape viem
+    // follows when CCIP-read is on.
+    const payload = encodeErrorResult({
+      abi: parseAbi([
+        "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)",
+      ]),
+      errorName: "OffchainLookup",
+      args: [LOOKUP, [lookupUrl], "0xdeadbeef", "0x12345678", "0x"],
+    });
+    const size = ((payload.length - 2) / 2).toString(16).padStart(4, "0");
+    // PUSH2 size, PUSH1 14 (where the payload starts), PUSH1 0, CODECOPY, PUSH2 size, PUSH1 0, REVERT, payload.
+    await anvil.rpc("anvil_setCode", [LOOKUP, `0x61${size}600e60003961${size}6000fd${payload.slice(2)}`]);
+    const signer = ANVIL_ACCOUNTS[0]!.address;
+    try {
+      // The contract does trigger the lookup: a client with viem's default (CCIP-read on) fetches the URL.
+      const followed = createPublicClient({ chain: chainDefinition(31337), transport: http(anvil.url) });
+      await followed.call({ account: signer, to: LOOKUP, data: "0x12" }).catch(() => undefined);
+      expect(hits.length).toBeGreaterThan(0);
+      hits.length = 0;
+
+      const readError = await client
+        .readContract({ address: LOOKUP, abi, functionName: "balanceOf", args: [signer] })
+        .then(
+          () => undefined,
+          (e: unknown) => e as Error
+        );
+      expect(readError?.message).toContain("revertData=0x556f1830");
+      const rpc = new ViemExecutorRpc(http(anvil.url, { retryCount: 0 }), identity, 31337);
+      const callError = await rpc.call({ chainId: 31337, to: LOOKUP, value: 0n, data: "0x12" }, signer).then(
+        () => undefined,
+        (e: unknown) => e
+      );
+      expect(callError).toBeInstanceOf(RpcFailure);
+      expect((callError as RpcFailure).revert).toBe(true);
+      expect((callError as RpcFailure).revertData?.startsWith("0x556f1830")).toBe(true);
+      expect(hits).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      });
     }
   });
 

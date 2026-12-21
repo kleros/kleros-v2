@@ -31,8 +31,13 @@ export function chainDefinition(chainId: ChainId, name = `chain-${chainId}`): Ch
   });
 }
 
+/**
+ * CCIP-read (EIP-3668) is off: with it on, viem answers an `OffchainLookup` revert by fetching the URLs the reverting
+ * contract names, so any arbitrable whose call the bot simulates could make the keeper host download from an address
+ * of its choosing, without a timeout or a size limit. Off, that revert is an ordinary revert.
+ */
 export function makePublicClient(chainId: ChainId, transport: Transport): PublicClient<Transport, Chain> {
-  return createPublicClient({ chain: chainDefinition(chainId), transport });
+  return createPublicClient({ chain: chainDefinition(chainId), transport, ccipRead: false });
 }
 
 /**
