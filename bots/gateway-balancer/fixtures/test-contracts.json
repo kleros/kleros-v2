@@ -10,7 +10,7 @@
       "@openzeppelin/contracts": "5.4.0"
     }
   },
-  "sourceHash": "3cf63582bdaca8429d27516c0b5564be49ccb48bb56929c7b062978a98bc9a8f",
+  "sourceHash": "37da408d6c9bac8bb85bebb72c6fc2a1bde09fa104e804a817f0c7f82074cbf8",
   "contracts": {
     "GatewayLightbulb": {
       "source": "src/gateway/mock/GatewayLightbulb.sol",

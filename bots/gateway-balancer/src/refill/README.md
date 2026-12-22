@@ -33,7 +33,7 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
 
 - **Probe caught up.** When `disputeIDtoHash(cursor)` is not zero at the block, a dispute exists that the probe has not
   indexed ("refund index behind"): the loop sweeps nothing this tick and fails nothing. The probe is the pair's
-  `dispute:<pair>:foreign` loop, so the dispute lane must be enabled for a 0.9.0 pair to sweep at all once its first
+  `dispute:<pair>:foreign` loop, so the dispute lane must be enabled for a two-step pair to sweep at all once its first
   dispute exists (a warning at once when it is off; after an hour behind when it is on).
 - **Fail closed only at planning and at the claim.** Any reading that is not usable (the index behind, an
   unsupported or unreadable version, a read error) blocks the pair's planning (no new operation; `deferred`, or
@@ -45,11 +45,12 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
   `jurorFees` at its own block when that is lower (a load-balanced RPC may answer `latest` from a node behind that
   block). Planning sweeps `base − held − open claims` per asset; the claim step claims against `base − held` of the
   same tick; and before a withdrawal is first submitted under its key (right after the claim, on the retry after an
-  `aborted:` refusal, or on a resume after a crash), it is checked against the same tick's `base − held − the open
-  claims of other operations`. An item that no longer fits is skipped and its claim released (the next operation
-  sweeps what the hold-back leaves), so an operation planned or claimed before a refund became owed cannot take it.
-  A withdrawal with a record under its key (signed, in flight or settled) is resolved as before, never re-checked,
-  even while the reserve cannot be read; one with no record waits for a usable reading, never goes on unchecked.
+  `aborted:` refusal, or on a resume after a crash), it is checked against the same tick's
+  `base − held − the open claims of other operations`. An item that no longer fits is skipped and its claim released
+  (the next operation sweeps what the hold-back leaves), so an operation planned or claimed before a refund became owed
+  cannot take it. A withdrawal with a record under its key (signed, in flight or settled) is resolved as before, never
+  re-checked, even while the reserve cannot be read; one with no record waits for a usable reading, never goes on
+  unchecked.
 - **Aging.** `owedSince` on the dispute row is the bot-clock time the refill first saw the refund owed (set once, never
   reset by an update; a row that is missing or holds another hash gets none, and its refund stays held). After
   `refund.holdDays` days the refund is **released**: it no longer holds the sweep back, with one info notification
@@ -57,12 +58,14 @@ zero at the block owes nothing by itself and blocks nothing. The rows only give 
 - **Underfunded.** When the held (unreleased) refunds exceed `availableFees(token).jurorFees` at the block, a critical
   names `contracts/scripts/veashi/seedJurorFees.ts`; it is raised again daily while it lasts.
 - **Versions.** Both gateways' `version()` is read on every reading. Both `0.8.0` (the one-step pair, no refund
-  path, even when listed as supported): nothing is owed. Any other version that is not in `dispute.supportedGatewayVersions`, or no version: no sweep
-  for the pair, and one warning. `version()` unreadable: the same, its own warning.
+  path, even when listed as supported): nothing is owed. Any other version that the dispute lane's version gate does
+  not accept (`dispute.supportedGatewayVersions`, and `dispute.supportedHomeGatewayVersions` for the HomeGateway; a
+  `0.8.0` gateway paired with another version, even when both are listed), or no version: no sweep for the pair, and
+  one warning. `version()` unreadable: the same, its own warning.
 
-- **Read errors.** A reading that throws (an RPC error, a broken read) is logged each tick and recorded (`status:
-  "error"`, the message in `detail`); once every reading has thrown for an hour, one warning, again only after a
-  reading succeeds.
+- **Read errors.** A reading that throws (an RPC error, a broken read) is logged each tick and recorded
+  (`status: "error"`, the message in `detail`); once every reading has thrown for an hour, one warning, again only
+  after a reading succeeds.
 
 The notifications that fire once (a release, the version, index and read-error warnings, the daily critical) keep their
 state in the `refund:<pair>` and `refund:<pair>:<symbol>` observations, so a restart repeats none of them. The four
@@ -126,24 +129,24 @@ A `replaced`, `reverted` or `unknown` deposit or withdrawal is `attention`, neve
 
 `"refill": {}` parses. See `example-config.json`.
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `referenceCaseCostEth` | none | ETH per reference case (three jurors). **Launch gate**: a pair without it never refills; its loop only records observations. |
-| `lowWaterCases` | 20 | Trigger strictly below this many cases of available native ETH. |
-| `targetCases` | 100 | Nominal capacity. A sweep expected to stay under the target is a *partial refill*: it proceeds and notifies. While the HomeGateway's demand is higher than low water, the target is raised to `demandWei + (target − lowWater)` (see HomeGateway demand). |
-| `economicMinimums` | `{ "ETH": "0.002", "USDC": "5" }` | Per collected-asset symbol, whole units: smaller withdrawable amounts are deferred. |
-| `depositMethod` | `"nativeTransfer"` | The only accepted value: the HomeGateway is funded by a plain native transfer to its `receive()` (it has no deposit function). Any other value is a configuration error. |
-| `maxAmbiguousDeferrals` | 10 | An ambiguous transfer deferral (`insufficient-holding:` or an unrecognised reason) is retried at most this many consecutive times, then the operation is `attention`. |
-| `ambiguousDeferralMaxAgeSeconds` | 3600 | ...or for at most this long after the first such deferral, whichever comes first. |
-| `pairs.<pairId>` | `{}` | Per-pair overrides of every field above, plus `enabled` (default `true`). |
+| Field                            | Default                           | Meaning                                                                                                                                                                                                                                                   |
+| -------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `referenceCaseCostEth`           | none                              | ETH per reference case (three jurors). **Launch gate**: a pair without it never refills; its loop only records observations.                                                                                                                              |
+| `lowWaterCases`                  | 20                                | Trigger strictly below this many cases of available native ETH.                                                                                                                                                                                           |
+| `targetCases`                    | 100                               | Nominal capacity. A sweep expected to stay under the target is a _partial refill_: it proceeds and notifies. While the HomeGateway's demand is higher than low water, the target is raised to `demandWei + (target − lowWater)` (see HomeGateway demand). |
+| `economicMinimums`               | `{ "ETH": "0.002", "USDC": "5" }` | Per collected-asset symbol, whole units: smaller withdrawable amounts are deferred.                                                                                                                                                                       |
+| `depositMethod`                  | `"nativeTransfer"`                | The only accepted value: the HomeGateway is funded by a plain native transfer to its `receive()` (it has no deposit function). Any other value is a configuration error.                                                                                  |
+| `maxAmbiguousDeferrals`          | 10                                | An ambiguous transfer deferral (`insufficient-holding:` or an unrecognised reason) is retried at most this many consecutive times, then the operation is `attention`.                                                                                     |
+| `ambiguousDeferralMaxAgeSeconds` | 3600                              | ...or for at most this long after the first such deferral, whichever comes first.                                                                                                                                                                         |
+| `pairs.<pairId>`                 | `{}`                              | Per-pair overrides of every field above, plus `enabled` (default `true`).                                                                                                                                                                                 |
 
 ## Configuration (`refund` section)
 
 `"refund": {}` (or no section) parses to the defaults.
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `holdDays` | 30 | Whole days an owed refund is held back from the sweep after the bot first saw it owed; then it is released (one info notification). |
+| Field      | Default | Meaning                                                                                                                             |
+| ---------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `holdDays` | 30      | Whole days an owed refund is held back from the sweep after the bot first saw it owed; then it is released (one info notification). |
 
 ## Observations
 
@@ -172,13 +175,13 @@ nothing is open) when:
 
 `Transfers` deferral reasons carry one of five codes (`src/lifi/README.md`); the loop decides by prefix:
 
-| Code | Handling |
-| --- | --- |
-| `no-route:` | warning (once per operation and asset), retried every tick |
-| `policy-rejected:` | policy suspension (above), retried every tick |
-| `price-unavailable:` | warning (once per operation), retried every tick, never `attention` by count |
+| Code                                              | Handling                                                                                                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no-route:`                                       | warning (once per operation and asset), retried every tick                                                                                           |
+| `policy-rejected:`                                | policy suspension (above), retried every tick                                                                                                        |
+| `price-unavailable:`                              | warning (once per operation), retried every tick, never `attention` by count                                                                         |
 | `insufficient-holding:` or an unrecognised reason | warning (once per operation and asset), retried; `attention` after `maxAmbiguousDeferrals` consecutive deferrals or `ambiguousDeferralMaxAgeSeconds` |
-| `allocations-mismatch:` | `attention` at once (a programming error) |
+| `allocations-mismatch:`                           | `attention` at once (a programming error)                                                                                                            |
 
 A LI.FI request that throws (an HTTP error other than "no route", a 30 s `ports.fetch` timeout) when a transfer is
 first quoted is not a deferral: the tick fails and the scheduler backs off; the operation stays at `transfer` and the
@@ -186,25 +189,25 @@ next tick retries. A requote of an open transfer maps the same error to an `awai
 
 ## Notifications and operator actions
 
-| Notification | Severity | Operator action |
-| --- | --- | --- |
-| `Refill <pair> needs attention` | critical | Inspect the operation's transactions and holdings (`status`), settle the funds by hand (where they are: foreign EOA, in transit, home EOA), then mark the operation resolved in the journal. The loop stays suspended until no refill operation of the pair is in attention. |
-| `Refill <pair> suspended` | critical | For a policy violation: run `lifi-probe` and review the violation. A transient one (daily limit, budget, fee, prices) clears on its own once a later quote passes; otherwise adjust the `lifi` allowlists or limits and restart, only if the route is acceptable. For attention operations: see above. |
-| `Refill <pair> resumed` | info | None. |
-| `Partial refill of HomeGateway <pair>` | warning | None required; the bot refills what the ForeignGateway holds. Top up the HomeGateway manually if cases run short. The body gives the target in wei and cases, and names the HomeGateway's demand when it raised the target. |
-| `HomeGateway <pair> below low water, nothing to sweep` (`below its demand` when the HomeGateway's demand set the trigger) | warning (daily) | None unless cases keep draining; the sweep starts as soon as arbitration fees accumulate. The body names the demand and the refunds held back. |
-| `Refund of dispute #<id> of <pair> released to the sweep` | info (once per refund) | None, unless the refund must stay payable: then have the arbitrable claim it before the next sweep. |
-| `Owed refunds of <pair> exceed its <symbol> juror fees` | critical (daily while it lasts) | Add juror fees to the ForeignGateway: an overpaid dispute that is never relayed adds them (`contracts/scripts/veashi/seedJurorFees.ts`). |
-| `Refill <pair> holds its sweep: unsupported gateway version` | warning (once until it reads again) | Point the pair at gateways of a supported version, or at the one-step 0.8.0 pair, whose reserve is 0. |
-| `Refill <pair> holds its sweep: gateway version unreadable` | warning (once until it reads again) | Check the RPCs of the pair's chains. |
-| `Refill <pair> holds its sweep: the refund index is behind` | warning (once until it reads again) | Enable `dispute.pairs.<pair>` when the lane is off; when it is on and an hour behind, check its `dispute:<pair>:foreign` loop. |
-| `Refill <pair> holds its sweep: the refund reserve cannot be read` | warning (once every reading has thrown for an hour; once until it reads again) | Check the RPCs of the pair's chains (block-tagged `eth_call` at the head and a few blocks back); the error is in the `refund:<pair>:<symbol>` observation and the logs. |
-| `No approved LI.FI route for <asset> -> ETH (<pair>)` | warning (once per operation and asset) | Run `lifi-probe` for that route class; approve a route in the `lifi` allowlists if one is acceptable. The withdrawn funds wait in the EOA under `arbitration:<pair>`. |
-| `Refill <pair> waits for prices` | warning (once per operation) | Check the price providers (`price:*` observations in `status`); nothing to do once they recover, the transfer is retried every tick. |
-| `Refill <pair>: transfer deferred` | warning (once per operation and asset) | The ledger holds less under `arbitration:<pair>` on the foreign chain than the withdrawn amount (typically after a crash inside a ledger bracket). Compare the holding with the EOA balance; the operation goes to `attention` after the configured bound. |
-| `Refill <pair>: deposit spend row may be missing` | warning (once per operation) | None for the funds: the deposit is confirmed and counted. The `deposit` spend history may lack that one row (deposit statistics under-report it). |
-| `Refill <pair>: deposit exceeds the holding` | warning | Reconcile `arbitration:<pair>` with the EOA's home-chain balance; the deposit is retried every tick. |
-| `HomeGateway <pair> refilled` | info | None. |
+| Notification                                                                                                              | Severity                                                                       | Operator action                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Refill <pair> needs attention`                                                                                           | critical                                                                       | Inspect the operation's transactions and holdings (`status`), settle the funds by hand (where they are: foreign EOA, in transit, home EOA), then mark the operation resolved in the journal. The loop stays suspended until no refill operation of the pair is in attention.                           |
+| `Refill <pair> suspended`                                                                                                 | critical                                                                       | For a policy violation: run `lifi-probe` and review the violation. A transient one (daily limit, budget, fee, prices) clears on its own once a later quote passes; otherwise adjust the `lifi` allowlists or limits and restart, only if the route is acceptable. For attention operations: see above. |
+| `Refill <pair> resumed`                                                                                                   | info                                                                           | None.                                                                                                                                                                                                                                                                                                  |
+| `Partial refill of HomeGateway <pair>`                                                                                    | warning                                                                        | None required; the bot refills what the ForeignGateway holds. Top up the HomeGateway manually if cases run short. The body gives the target in wei and cases, and names the HomeGateway's demand when it raised the target.                                                                            |
+| `HomeGateway <pair> below low water, nothing to sweep` (`below its demand` when the HomeGateway's demand set the trigger) | warning (daily)                                                                | None unless cases keep draining; the sweep starts as soon as arbitration fees accumulate. The body names the demand and the refunds held back.                                                                                                                                                         |
+| `Refund of dispute #<id> of <pair> released to the sweep`                                                                 | info (once per refund)                                                         | None, unless the refund must stay payable: then have the arbitrable claim it before the next sweep.                                                                                                                                                                                                    |
+| `Owed refunds of <pair> exceed its <symbol> juror fees`                                                                   | critical (daily while it lasts)                                                | Add juror fees to the ForeignGateway: an overpaid dispute that is never relayed adds them (`contracts/scripts/veashi/seedJurorFees.ts`).                                                                                                                                                               |
+| `Refill <pair> holds its sweep: unsupported gateway version`                                                              | warning (once until it reads again)                                            | Point the pair at gateways of a supported version, or at the one-step 0.8.0 pair, whose reserve is 0.                                                                                                                                                                                                  |
+| `Refill <pair> holds its sweep: gateway version unreadable`                                                               | warning (once until it reads again)                                            | Check the RPCs of the pair's chains.                                                                                                                                                                                                                                                                   |
+| `Refill <pair> holds its sweep: the refund index is behind`                                                               | warning (once until it reads again)                                            | Enable `dispute.pairs.<pair>` when the lane is off; when it is on and an hour behind, check its `dispute:<pair>:foreign` loop.                                                                                                                                                                         |
+| `Refill <pair> holds its sweep: the refund reserve cannot be read`                                                        | warning (once every reading has thrown for an hour; once until it reads again) | Check the RPCs of the pair's chains (block-tagged `eth_call` at the head and a few blocks back); the error is in the `refund:<pair>:<symbol>` observation and the logs.                                                                                                                                |
+| `No approved LI.FI route for <asset> -> ETH (<pair>)`                                                                     | warning (once per operation and asset)                                         | Run `lifi-probe` for that route class; approve a route in the `lifi` allowlists if one is acceptable. The withdrawn funds wait in the EOA under `arbitration:<pair>`.                                                                                                                                  |
+| `Refill <pair> waits for prices`                                                                                          | warning (once per operation)                                                   | Check the price providers (`price:*` observations in `status`); nothing to do once they recover, the transfer is retried every tick.                                                                                                                                                                   |
+| `Refill <pair>: transfer deferred`                                                                                        | warning (once per operation and asset)                                         | The ledger holds less under `arbitration:<pair>` on the foreign chain than the withdrawn amount (typically after a crash inside a ledger bracket). Compare the holding with the EOA balance; the operation goes to `attention` after the configured bound.                                             |
+| `Refill <pair>: deposit spend row may be missing`                                                                         | warning (once per operation)                                                   | None for the funds: the deposit is confirmed and counted. The `deposit` spend history may lack that one row (deposit statistics under-report it).                                                                                                                                                      |
+| `Refill <pair>: deposit exceeds the holding`                                                                              | warning                                                                        | Reconcile `arbitration:<pair>` with the EOA's home-chain balance; the deposit is retried every tick.                                                                                                                                                                                                   |
+| `HomeGateway <pair> refilled`                                                                                             | info                                                                           | None.                                                                                                                                                                                                                                                                                                  |
 
 A transfer's own warnings (a delivery not yet visible in the EOA balance, a transfer waiting for the inbound slot of
 its destination chain and asset, a pending transfer past its timeout) and its `attention` reasons (for example

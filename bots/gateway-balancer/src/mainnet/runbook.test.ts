@@ -296,7 +296,15 @@ describe("RUNBOOK, the two-step gateways", () => {
       "a re-run sets every value the steps send back to `deploy/utils/veashi/parameters.ts`, `minThreshold` " +
         "(steps 1 and 2) and `creationTimeout` (step 2) included"
     );
-    expect(FLAT).toContain("The two-step gateways (`0.9.0`) are never upgraded in place from the one-step `0.8.0`");
+    expect(FLAT).toContain(
+      "The two-step gateways (ForeignGateway `0.9.0`, HomeGateway `0.9.3`) are never upgraded in place from the " +
+        "one-step `0.8.0`"
+    );
+    expect(FLAT).toContain("(ForeignGateway `0.9.0`; HomeGateway `0.9.3`, or `0.9.0` in step 2)");
+    expect(FLAT).toContain("so it may be upgraded in place, but not by step 2: hardhat-deploy deploys the `0.9.3`");
+    expect(FLAT).toContain("Step 3 fails unless the ForeignGateway answers `0.9.0` and the HomeGateway `0.9.3`");
+    expect(SECTION).toContain('$H "version()(string)"             # "0.9.3"');
+    expect(FLAT).not.toContain("both gateways answer `0.9.0`");
     expect(FLAT).toContain("Never select `VeashiMock` with these tags");
     expect(FLAT).toContain("step 2 also reads the ForeignGateway through it (`version()` and `minThreshold`");
     expect(FLAT).toContain("its `arbitrationCost(<Lightbulb extraData>)` does not revert and equals the juror fees");

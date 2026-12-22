@@ -1,7 +1,7 @@
 import { Contract, getAddress, Interface, isHexString, Provider } from "ethers";
 import { GatewayLightbulb__factory } from "../../../typechain-types";
 import type { ForeignGateway, HomeGateway, KlerosCoreRuler } from "../../../typechain-types";
-import { lightbulbExtraData } from "./network";
+import { DEPLOYMENT_NAMES, lightbulbExtraData, VEASHI_TAGS } from "./network";
 import type { VeashiParameters } from "./parameters";
 
 /**
@@ -56,20 +56,54 @@ export interface HomeSnapshot {
 
 const same = (a: string, b: string) => getAddress(a) === getAddress(b);
 
+export type GatewayName = "ForeignGateway" | "HomeGateway";
+
 /**
- * The gateway versions these scripts deploy and configure: the two-step gateways (`version` in ForeignGateway.sol and
- * HomeGateway.sol). The live one-step gateways answer "0.8.0": the scripts never send them a transaction, and a proxy
- * is never upgraded in place from them (contracts/README.md, "Veashi gateways").
+ * The `version()` of each gateway these scripts deploy (`version` in ForeignGateway.sol and HomeGateway.sol). A step
+ * reads it back from the gateway it deployed, and step 3 requires it from both gateways before any transaction.
  */
-export const SUPPORTED_GATEWAY_VERSIONS: readonly string[] = ["0.9.0"];
+export const FOREIGN_GATEWAY_VERSION = "0.9.0";
+export const HOME_GATEWAY_VERSION = "0.9.3";
+const DEPLOYED_VERSIONS: Readonly<Record<GatewayName, string>> = {
+  ForeignGateway: FOREIGN_GATEWAY_VERSION,
+  HomeGateway: HOME_GATEWAY_VERSION,
+};
+const RECORD_NAMES: Readonly<Record<GatewayName, string>> = {
+  ForeignGateway: DEPLOYMENT_NAMES.foreignGateway,
+  HomeGateway: DEPLOYMENT_NAMES.homeGateway,
+};
+const DEPLOY_STEPS: Readonly<Record<GatewayName, string>> = {
+  ForeignGateway: `step 1 (${VEASHI_TAGS.foreign})`,
+  HomeGateway: `step 2 (${VEASHI_TAGS.home})`,
+};
+/**
+ * A getter each gateway has and the other has not. Both answer `version()` "0.9.0", so a record of one that points at
+ * the other passes the version check: it is refused here, before a transaction or an upgrade in place is proposed.
+ */
+const OWN_GETTERS: Readonly<Record<GatewayName, string>> = {
+  ForeignGateway: "homeChainID",
+  HomeGateway: "foreignChainID",
+};
+
+/**
+ * The versions of a recorded gateway these scripts accept before any transaction: the two-step gateways. The 0.9.0
+ * HomeGateway has the storage layout, functions and messages of the 0.9.3 one (0.9.3 changes only the events of a
+ * dispute creation), so it may be upgraded in place to it. The live one-step gateways answer "0.8.0": the scripts never
+ * send them a transaction, and a proxy is never upgraded in place from them (contracts/README.md, "Veashi gateways").
+ */
+export const SUPPORTED_GATEWAY_VERSIONS: Readonly<Record<GatewayName, readonly string[]>> = {
+  ForeignGateway: [FOREIGN_GATEWAY_VERSION],
+  HomeGateway: ["0.9.0", HOME_GATEWAY_VERSION],
+};
 
 const VERSION_ABI = ["function version() view returns (string)"];
 
-/**
- * Why the gateway at `address` is not one these scripts may touch, or nothing: its `version()` must be in
- * `SUPPORTED_GATEWAY_VERSIONS`. Fails closed: no code, or a `version()` that reverts or does not decode, is a problem.
- */
-export async function gatewayVersionProblems(name: string, address: string, provider: Provider): Promise<string[]> {
+async function versionProblems(
+  name: GatewayName,
+  address: string,
+  provider: Provider,
+  deployed: boolean
+): Promise<string[]> {
   if ((await provider.getCode(address)) === "0x") return [`${name} ${address} has no code`];
   let version: string;
   try {
@@ -77,11 +111,59 @@ export async function gatewayVersionProblems(name: string, address: string, prov
   } catch (error) {
     return [`${name} ${address}: version() fails (${(error as { shortMessage?: string }).shortMessage ?? error})`];
   }
-  if (SUPPORTED_GATEWAY_VERSIONS.includes(version)) return [];
+  const supported = SUPPORTED_GATEWAY_VERSIONS[name];
+  if (!supported.includes(version)) {
+    return [
+      `${name} ${address} is version ${version}, expected ${supported.join(" or ")}: a gateway of another version is ` +
+        "never upgraded in place or configured by these scripts; move its records out of deployments/",
+    ];
+  }
+  const getter = OWN_GETTERS[name];
+  try {
+    await new Contract(address, [`function ${getter}() view returns (uint256)`], provider)[getter]();
+  } catch (error) {
+    const reason = (error as { shortMessage?: string }).shortMessage ?? error;
+    return [
+      `${name} ${address} answers version() ${version} but not ${getter}(): it is no ${name}; move its records out ` +
+        `of deployments/ (${getter}() fails: ${reason}; after an RPC error, run the step again instead)`,
+    ];
+  }
+  const expected = DEPLOYED_VERSIONS[name];
+  if (!deployed || version === expected) return [];
+  // Only a recorded HomeGateway gets here (0.9.0): until step 2 of this build has run, its recorded implementation is
+  // the 0.9.0 one, and an upgrade to it would change nothing.
   return [
-    `${name} ${address} is version ${version}, expected ${SUPPORTED_GATEWAY_VERSIONS.join(" or ")}: an older ` +
-      "gateway is never upgraded in place or configured by these scripts; move its records out of deployments/",
+    `${name} ${address} is version ${version}, expected ${expected}: its proxy still runs an earlier implementation, ` +
+      "which hardhat-deploy cannot upgrade (its upgradeToAndCall calls initialize, which reverts once the proxy is " +
+      `initialized). Run ${DEPLOY_STEPS[name]} of this build until the ${RECORD_NAMES[name]}_Implementation record ` +
+      `answers version() ${expected} (the step deploys and records it, then its upgrade reverts); the governor then ` +
+      "calls upgradeToAndCall(<that address>, 0x) on this proxy, and the steps run again",
   ];
+}
+
+/**
+ * Why the recorded gateway at `address` is not one these scripts may touch, or nothing: its `version()` must be one of
+ * `SUPPORTED_GATEWAY_VERSIONS` for its contract, and it must answer its own getter (`OWN_GETTERS`). Fails closed: no
+ * code, or a `version()` or getter that reverts or does not decode, is a problem.
+ */
+export async function gatewayVersionProblems(
+  name: GatewayName,
+  address: string,
+  provider: Provider
+): Promise<string[]> {
+  return versionProblems(name, address, provider, false);
+}
+
+/**
+ * `gatewayVersionProblems`, and then the version these scripts deploy for its contract (`FOREIGN_GATEWAY_VERSION`,
+ * `HOME_GATEWAY_VERSION`): the read-back of a gateway a step deployed or upgraded, and step 3's check of both gateways.
+ */
+export async function deployedGatewayVersionProblems(
+  name: GatewayName,
+  address: string,
+  provider: Provider
+): Promise<string[]> {
+  return versionProblems(name, address, provider, true);
 }
 
 /** What the deployed GatewayLightbulb was built with; all of it is fixed at construction. */

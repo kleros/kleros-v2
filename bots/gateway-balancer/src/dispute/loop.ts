@@ -17,10 +17,10 @@ import {
   type TickResult,
   type TxRequest,
 } from "../domain";
-import { ONE_STEP_GATEWAY_VERSION } from "../gateway/refundReserve";
-import { checkGatewayVersions } from "../gateway/versionGate";
+import { checkGatewayVersions, ONE_STEP_GATEWAY_VERSION } from "../gateway/versionGate";
 import {
   DuplicateDispute,
+  type AcceptedGatewayVersions,
   type ChainClient,
   type CorePorts,
   type ForeignDisputeGateway,
@@ -265,7 +265,8 @@ interface SettleContext {
 export interface DisputeLaneDeps {
   pair: PairConfig;
   config: PairDisputeConfig;
-  supportedVersions: readonly string[];
+  /** What the version gate accepts from each gateway (`acceptedGatewayVersions`). */
+  supportedVersions: AcceptedGatewayVersions;
   /** How long a supported version answer holds before the gate is read again (`dispute.versionRecheckMs`). */
   versionRecheckMs: number;
   /**
@@ -577,10 +578,11 @@ export class DisputeLane {
   }
 
   /**
-   * Both gateways' `version()` in `supportedGatewayVersions`. A supported answer holds for `versionRecheckMs` (bot
-   * clock), then both are read again; `fresh` reads them now (before every `sendCreationFailure` submit). An
-   * unreadable answer changes nothing and is read again next time: the caller does nothing more for the pair this
-   * tick. An unsupported one turns the pair's lane off for the rest of the process, with one critical.
+   * Each gateway's `version()` accepted from it (`acceptedGatewayVersions`). A supported answer holds for
+   * `versionRecheckMs` (bot clock), then both are read again; `fresh` reads them now (before every
+   * `sendCreationFailure` submit). An unreadable answer changes nothing and is read again next time: the caller does
+   * nothing more for the pair this tick. An unsupported one turns the pair's lane off for the rest of the process, with
+   * one critical.
    */
   private async gate(fresh = false): Promise<GatewayVersionGate> {
     const cached = this.gateResult;

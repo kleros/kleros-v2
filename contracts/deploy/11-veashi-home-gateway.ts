@@ -9,6 +9,7 @@ import {
   counterpartDeployment,
   counterpartProvider,
   DEPLOYMENT_NAMES,
+  deployedGatewayVersionProblems,
   deployerAddress,
   deployOrReuseRuler,
   gatewayVersionProblems,
@@ -23,8 +24,12 @@ import {
 // Veashi, step 2 of 3, on Arbitrum: the mock arbitrator (KlerosCoreRuler), the HomeGateway proxy with the
 // ForeignGateway's oracles mirrored, then the ruler's manual mode for the HomeGateway, from the deployer, in this run,
 // then the HomeGateway's minThreshold and creationTimeout. Needs deployments/base/VeashiForeignGateway.json from step 1,
-// a fresh one: the two-step gateways (0.9.0) are never upgraded in place from 0.8.0 proxies. Needs the base RPC
-// (BASE_RPC) too: before any transaction it reads the ForeignGateway's version() and live minThreshold.
+// a fresh one: the two-step gateways (ForeignGateway 0.9.0, HomeGateway 0.9.3) are never upgraded in place from 0.8.0
+// proxies. Needs the base RPC (BASE_RPC) too: before any transaction it reads the ForeignGateway's version() and live
+// minThreshold. A recorded 0.9.0 HomeGateway is accepted (same storage layout as 0.9.3), but this step cannot upgrade it
+// in place: hardhat-deploy deploys the 0.9.3 implementation, then its upgradeToAndCall calls initialize again, which
+// reverts, and the proxy is left as it was. The governor upgrades it to the recorded implementation by hand
+// (upgradeToAndCall with empty data), then this step runs again; the read-back requires version() 0.9.3.
 
 const SCRIPT = "11-veashi-home-gateway";
 
@@ -35,14 +40,14 @@ const deployVeashiHomeGateway: DeployFunction = async (hre: HardhatRuntimeEnviro
   console.log("Veashi %s: %s parameters, deployer %s", SCRIPT, p.set, deployer);
   const foreignGateway = await counterpartDeployment(hre, "home", DEPLOYMENT_NAMES.foreignGateway);
 
-  // Before any transaction. The ForeignGateway on Base must be a two-step gateway, and its live minThreshold at least
-  // the HomeGateway's parameter: a HomeGateway minimum above it makes the delivery of a dispute relayed with a
-  // threshold in between revert. A recorded HomeGateway proxy, which deployUpgradable would upgrade in place, must be a
-  // two-step gateway too.
+  // Before any transaction. The ForeignGateway on Base must be the one step 1 deploys (0.9.0), and its live
+  // minThreshold at least the HomeGateway's parameter: a HomeGateway minimum above it makes the delivery of a dispute
+  // relayed with a threshold in between revert. A recorded HomeGateway proxy, which deployUpgradable would upgrade in
+  // place, must be a two-step gateway too.
   const foreignProvider = await counterpartProvider(hre, "home");
   assertNoProblems(
     "ForeignGateway",
-    await gatewayVersionProblems("ForeignGateway", foreignGateway.address, foreignProvider)
+    await deployedGatewayVersionProblems("ForeignGateway", foreignGateway.address, foreignProvider)
   );
   const foreignMinThreshold = await ForeignGateway__factory.connect(
     foreignGateway.address,
@@ -88,7 +93,10 @@ const deployVeashiHomeGateway: DeployFunction = async (hre: HardhatRuntimeEnviro
     log: true,
   });
 
-  assertNoProblems("HomeGateway", await gatewayVersionProblems("HomeGateway", deployment.address, hre.ethers.provider));
+  assertNoProblems(
+    "HomeGateway",
+    await deployedGatewayVersionProblems("HomeGateway", deployment.address, hre.ethers.provider)
+  );
 
   // The first caller of changeRulingModeToManual becomes the HomeGateway's ruler, and until it is set every
   // createReceivedDispute reverts RulingModeNotSet (a delivery is still recorded): done now, by the deployer, before

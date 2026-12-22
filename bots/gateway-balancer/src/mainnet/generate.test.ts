@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDisputeLoops } from "../dispute";
+import { acceptedGatewayVersions, createDisputeLoops } from "../dispute";
 import { createDisputeGateways, createGatewayAdapters, createRefundReserve } from "../gateway";
 import { assertValidLifiConfig } from "../lifi/validate";
 import { loadConfigFile } from "../platform/config/load";
@@ -154,6 +154,8 @@ describe("mainnet configuration generator", () => {
     expect(FIXTURE_HOME.receipt.blockNumber).toBe(520_000_000);
     expect(config.dispute.pairs[PAIR_ID]).toMatchObject({ enabled: true, homeStartBlock: 520_000_000 });
     expect(config.dispute.supportedGatewayVersions).toEqual(["0.9.0"]);
+    // The pair the deploy scripts leave: ForeignGateway 0.9.0, HomeGateway 0.9.3.
+    expect(acceptedGatewayVersions(config.dispute)).toEqual({ home: ["0.9.0", "0.9.3"], foreign: ["0.9.0"] });
   });
 
   it("collects ETH and USDC on Base, keeps one USDC rate target and no homeNative loop", () => {

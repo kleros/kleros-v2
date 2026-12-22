@@ -8,6 +8,7 @@ import type {
   HomeDisputeGateway,
   HomeGatewayFunding,
 } from "../ports";
+import { acceptedGatewayVersions } from "../dispute/config";
 import { ForeignDisputeGatewayAdapter } from "./foreignDisputes";
 import { ForeignGatewayTreasuryAdapter } from "./foreignGateway";
 import { HomeDisputeGatewayAdapter } from "./homeDisputes";
@@ -27,8 +28,8 @@ export {
   encodeDisputeMessage,
 } from "./disputeMessage";
 export { decodeRevert, describeRevert, readRevertSuffix, type DecodedRevert, type RevertSuffix } from "./revert";
-export { checkGatewayVersions, readGatewayVersion } from "./versionGate";
-export { ONE_STEP_GATEWAY_VERSION, RefundReserveAdapter, type RefundReservePair } from "./refundReserve";
+export { checkGatewayVersions, ONE_STEP_GATEWAY_VERSION, readGatewayVersion } from "./versionGate";
+export { RefundReserveAdapter, type RefundReservePair } from "./refundReserve";
 
 /** Refill lane: ForeignGateway treasury and HomeGateway funding adapters over the compiled contracts. */
 export const createGatewayAdapters: CreateGatewayAdapters = (ports) => {
@@ -87,6 +88,6 @@ export const createRefundReserve: CreateRefundReserve = (ports, { gateways }) =>
   return new RefundReserveAdapter({
     journal: ports.journal,
     pairs,
-    supportedVersions: ports.config.dispute.supportedGatewayVersions,
+    supportedVersions: acceptedGatewayVersions(ports.config.dispute),
   });
 };

@@ -1,8 +1,9 @@
 import type { CreateDisputeLoops } from "../ports";
+import { acceptedGatewayVersions } from "./config";
 import { DisputeLane } from "./loop";
 
 export { classify, DISPUTE_CLASSES, type CallOutcome, type Classification, type DisputeClass } from "./classify";
-export { disputeConfigSchema, type DisputeConfig, type PairDisputeConfig } from "./config";
+export { acceptedGatewayVersions, disputeConfigSchema, type DisputeConfig, type PairDisputeConfig } from "./config";
 export { bufferedGas, DisputeLane, MAX_RECHECKS, submitKey } from "./loop";
 export { factStage, nextStage } from "./stage";
 
@@ -31,7 +32,7 @@ export const createDisputeLoops: CreateDisputeLoops = (ports, { gateways }) => {
     const lane = new DisputeLane(ports, {
       pair,
       config: pairConfig,
-      supportedVersions: config.supportedGatewayVersions,
+      supportedVersions: acceptedGatewayVersions(config),
       versionRecheckMs: config.versionRecheckMs,
       // Creation-failure guard c: the reporter routes that can serve this pair's home reporters (the ruling leg's).
       homeRoutes: ports.config.topology.routes.filter(

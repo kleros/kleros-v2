@@ -60,12 +60,21 @@ export type MessageCheck =
   | { ok: true; request: TxRequest; message: DisputeMessage }
   | { ok: false; reason: MessageCheckFailure; detail: string };
 
+/**
+ * The `version()`s the version gate accepts from each gateway of a pair: `dispute.supportedGatewayVersions` from both,
+ * and `dispute.supportedHomeGatewayVersions` from the HomeGateway only (`acceptedGatewayVersions`).
+ */
+export interface AcceptedGatewayVersions {
+  home: readonly string[];
+  foreign: readonly string[];
+}
+
 /** The version gate of one pair. */
 export type GatewayVersionGate =
   | { status: "supported"; home: string; foreign: string }
   /**
-   * A gateway answered with a version not in the list, or has none (null: `version()` reverts, there is no contract,
-   * or the answer is no data or no string).
+   * A gateway answered with a version not accepted from it, or has none (null: `version()` reverts, there is no
+   * contract, or the answer is no data or no string), or a one-step `0.8.0` gateway is paired with another version.
    */
   | { status: "unsupported"; home: string | null; foreign: string | null; detail: string }
   /** A read failed (RPC error): nothing is known, so neither enable nor disable the lane on it. */

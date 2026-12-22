@@ -8,6 +8,7 @@ import {
   assertNoProblems,
   assertNoVeashiMock,
   DEPLOYMENT_NAMES,
+  deployedGatewayVersionProblems,
   deployerAddress,
   gatewayVersionProblems,
   lightbulbExtraData,
@@ -21,10 +22,11 @@ import {
 // Veashi, step 1 of 3, on Base: the ForeignGateway proxy (home gateway left as a placeholder), its minThreshold and
 // the GatewayLightbulb. Then 11-veashi-home-gateway on Arbitrum, then 12-veashi-foreign-configure on Base.
 // Parameters: deploy/utils/veashi/parameters.ts. Requires VEASHI_KEEPER_ADDRESS (the bot's address) on a live network.
-// The two-step gateways (0.9.0) need fresh proxies: never upgrade a 0.8.0 VeashiForeignGateway or VeashiHomeGateway in
-// place (new storage and a changed ReceivedDispute layout). Move every old Veashi* record out of deployments/ first,
-// the GatewayLightbulb's included: before any transaction this step refuses a ForeignGateway record whose version() is
-// not a two-step one, and a Lightbulb record (reused as is) not bound to the ForeignGateway the run keeps.
+// The two-step gateways (ForeignGateway 0.9.0, HomeGateway 0.9.3) need fresh proxies: never upgrade a 0.8.0
+// VeashiForeignGateway or VeashiHomeGateway in place (new storage and a changed ReceivedDispute layout). Move every old
+// Veashi* record out of deployments/ first, the GatewayLightbulb's included: before any transaction this step refuses a
+// ForeignGateway record whose version() is not a two-step one, and a Lightbulb record (reused as is) not bound to the
+// ForeignGateway the run keeps. After the deploy it reads back version() 0.9.0.
 
 const SCRIPT = "10-veashi-foreign-gateway";
 
@@ -88,7 +90,7 @@ const deployVeashiForeignGateway: DeployFunction = async (hre: HardhatRuntimeEnv
 
   // Before the HomeGateway exists (step 2 sets its own, at most this one), and while the default selection set by
   // `initialize` meets it: changeMinThreshold refuses a minimum above the default threshold.
-  assertNoProblems("ForeignGateway", await gatewayVersionProblems("ForeignGateway", gateway.address, provider));
+  assertNoProblems("ForeignGateway", await deployedGatewayVersionProblems("ForeignGateway", gateway.address, provider));
   const foreignGateway = ForeignGateway__factory.connect(gateway.address, await hre.ethers.getSigner(deployer));
   if ((await foreignGateway.minThreshold()) !== BigInt(p.minThreshold.foreign)) {
     await (await foreignGateway.changeMinThreshold(p.minThreshold.foreign)).wait();

@@ -60,6 +60,7 @@ export interface FakeDisputeInput {
  * at its ID); `describeDisputeGatewayContract` runs the same cases on both.
  */
 export class FakeForeignDisputeGateway implements ForeignDisputeGateway {
+  /** `version()`: the ForeignGateway of `contracts/` answers 0.9.0. */
   versionValue: string | null = "0.9.0";
   failReads: Error | null = null;
   readonly disputes = new Map<bigint, FakeForeignDispute>();
@@ -218,7 +219,8 @@ export class FakeForeignDisputeGateway implements ForeignDisputeGateway {
  * refuses a hash that is no bytes32, and it records each read with the block it asked for.
  */
 export class FakeHomeDisputeGateway implements HomeDisputeGateway {
-  versionValue: string | null = "0.9.0";
+  /** `version()`: the HomeGateway of `contracts/` answers 0.9.3 (a 0.9.0 one is accepted too). */
+  versionValue: string | null = "0.9.3";
   failReads: Error | null = null;
   creationTimeoutValue = 7n * 24n * 3600n;
   readonly reporters = new Map<bigint, Address>();

@@ -4,6 +4,7 @@ import { homeGatewayAbi } from "../contracts/abi";
 import { testContract } from "../contracts/testContracts";
 import type { TxRequest } from "../domain";
 import { classify, type CallOutcome, type HomeStateView } from "../dispute/classify";
+import { acceptedGatewayVersions, disputeConfigSchema } from "../dispute/config";
 import { ViemChainClient } from "../platform/chains/chainClient";
 import { Redactor } from "../platform/redact";
 import { startAnvil, type AnvilInstance } from "../platform/testkit/anvil";
@@ -449,15 +450,22 @@ describe("two-step dispute adapters on Anvil", () => {
     expect(executed!.refundPending).toBe(true);
   });
 
-  it("gates on version() of both gateways", async () => {
-    expect(await checkGatewayVersions(home, foreign, ["0.9.0"])).toEqual({
+  it("gates on version() of both gateways: the deployed HomeGateway is 0.9.3, the ForeignGateway 0.9.0", async () => {
+    const defaults = acceptedGatewayVersions(disputeConfigSchema.parse({}));
+    expect(await checkGatewayVersions(home, foreign, defaults)).toEqual({
       status: "supported",
-      home: "0.9.0",
+      home: "0.9.3",
       foreign: "0.9.0",
     });
-    expect(await checkGatewayVersions(home, foreign, ["0.8.0"])).toMatchObject({
+    // A configuration that accepts 0.9.0 alone, from both, refuses this HomeGateway.
+    expect(await checkGatewayVersions(home, foreign, { home: ["0.9.0"], foreign: ["0.9.0"] })).toMatchObject({
       status: "unsupported",
-      home: "0.9.0",
+      home: "0.9.3",
+      foreign: "0.9.0",
+    });
+    expect(await checkGatewayVersions(home, foreign, { home: ["0.8.0"], foreign: ["0.8.0"] })).toMatchObject({
+      status: "unsupported",
+      home: "0.9.3",
       foreign: "0.9.0",
     });
     // A contract without version() (a Yaho), and an address with no contract.
@@ -469,7 +477,7 @@ describe("two-step dispute adapters on Anvil", () => {
       "0x000000000000000000000000000000000000dEaD"
     );
     expect(await noContract.version()).toBeNull();
-    expect(await checkGatewayVersions(noVersion, noContract, ["0.9.0"])).toMatchObject({
+    expect(await checkGatewayVersions(noVersion, noContract, defaults)).toMatchObject({
       status: "unsupported",
       home: null,
       foreign: null,
@@ -481,7 +489,7 @@ describe("two-step dispute adapters on Anvil", () => {
     expect(await homeChain.getCode(silent)).toBe("0x00");
     const silentHome = new HomeDisputeGatewayAdapter(PAIR, homeChain, silent);
     expect(await silentHome.version()).toBeNull();
-    expect(await checkGatewayVersions(silentHome, foreign, ["0.9.0"])).toMatchObject({
+    expect(await checkGatewayVersions(silentHome, foreign, defaults)).toMatchObject({
       status: "unsupported",
       home: null,
       foreign: "0.9.0",

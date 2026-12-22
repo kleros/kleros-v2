@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AcceptedGatewayVersions } from "../ports";
 
 /**
  * Owned by the dispute lane: which pairs it services and how. `"dispute": {}` parses to the defaults with
@@ -131,10 +132,17 @@ export const pairDisputeConfigSchema = z
 export const disputeConfigSchema = z
   .object({
     /**
-     * The version gate: both gateways of a pair must report one of these `version()`s, or the pair's dispute lane
-     * stays off.
+     * The version gate: both gateways of a pair must report one of these `version()`s (the HomeGateway may also report
+     * one of `supportedHomeGatewayVersions`), or the pair's dispute lane stays off.
      */
     supportedGatewayVersions: z.array(z.string().min(1)).min(1).default(["0.9.0"]),
+    /**
+     * More `version()`s the version gate accepts from the HomeGateway only. The 0.9.3 HomeGateway differs from the
+     * 0.9.0 one only in the events of a dispute creation (its `DisputeRequest` carries the external dispute ID hashed
+     * with the foreign chain ID and the arbitrable): same storage, functions and messages, so it pairs with the 0.9.0
+     * ForeignGateway. No ForeignGateway answers 0.9.3, and one that did would stay refused.
+     */
+    supportedHomeGatewayVersions: z.array(z.string().min(1)).default(["0.9.3"]),
     /**
      * How long a supported answer of the version gate holds before the lane reads both `version()`s again (a gateway
      * upgraded in place while the bot runs). The gate is also read again before every `sendCreationFailure` submit.
@@ -148,3 +156,16 @@ export const disputeConfigSchema = z
 
 export type DisputeConfig = z.infer<typeof disputeConfigSchema>;
 export type PairDisputeConfig = z.infer<typeof pairDisputeConfigSchema>;
+
+/**
+ * What the version gate accepts from each gateway: `supportedGatewayVersions` from both, and
+ * `supportedHomeGatewayVersions` from the HomeGateway too. The dispute lane and the refund reserve both read it.
+ */
+export function acceptedGatewayVersions(
+  config: Pick<DisputeConfig, "supportedGatewayVersions" | "supportedHomeGatewayVersions">
+): AcceptedGatewayVersions {
+  return {
+    home: [...new Set([...config.supportedGatewayVersions, ...config.supportedHomeGatewayVersions])],
+    foreign: config.supportedGatewayVersions,
+  };
+}

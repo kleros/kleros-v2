@@ -6,6 +6,7 @@ import { ViemChainClient } from "../platform/chains/chainClient";
 import type { DisputeMessage } from "../ports";
 import { EXAMPLE_ADDRESSES, EXAMPLE_CHAINS, FakeChainClient, makeFakePorts, type ReadCall } from "../testing";
 import { describeDisputeGatewayContract } from "../testing/disputeGatewayContract";
+import { acceptedGatewayVersions, disputeConfigSchema } from "../dispute/config";
 import { createDisputeGateways } from ".";
 import {
   CREATE_RECEIVED_DISPUTE_SELECTOR,
@@ -318,6 +319,10 @@ describe("the version gate", () => {
       return value;
     },
   });
+  /** One list for both gateways, as a configuration with no HomeGateway-only version. */
+  const both = (versions: string[]) => ({ home: versions, foreign: versions });
+  /** What the default configuration accepts. */
+  const DEFAULTS = acceptedGatewayVersions(disputeConfigSchema.parse({}));
 
   it("reads version(); a revert or no contract is no version, an RPC error is thrown", async () => {
     const chain = new FakeChainClient(EXAMPLE_CHAINS.home);
@@ -384,7 +389,7 @@ describe("the version gate", () => {
       expect(await read()).toBeNull();
     }
     expect(
-      await checkGatewayVersions(new HomeDisputeGatewayAdapter("eth-home", chain, HOME), versionOf("0.9.0"), ["0.9.0"])
+      await checkGatewayVersions(new HomeDisputeGatewayAdapter("eth-home", chain, HOME), versionOf("0.9.0"), DEFAULTS)
     ).toMatchObject({ status: "unsupported", home: null, detail: expect.stringContaining("HomeGateway version none") });
 
     // A node error that is no answer stays thrown: unreadable, never unsupported.
@@ -393,47 +398,107 @@ describe("the version gate", () => {
     };
     await expect(read()).rejects.toThrow();
     expect(
-      (
-        await checkGatewayVersions(new HomeDisputeGatewayAdapter("eth-home", chain, HOME), versionOf("0.9.0"), [
-          "0.9.0",
-        ])
-      ).status
+      (await checkGatewayVersions(new HomeDisputeGatewayAdapter("eth-home", chain, HOME), versionOf("0.9.0"), DEFAULTS))
+        .status
     ).toBe("unreadable");
     // The same failure where there is no contract is no version, as before.
     code = "0x";
     expect(await read()).toBeNull();
   });
 
-  it("supports a pair only when both versions are listed", async () => {
-    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), ["0.9.0"])).toEqual({
+  it("supports a pair only when each version is accepted from its gateway", async () => {
+    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), both(["0.9.0"]))).toEqual({
       status: "supported",
       home: "0.9.0",
       foreign: "0.9.0",
     });
-    expect(await checkGatewayVersions(versionOf("0.9.1"), versionOf("0.9.0"), ["0.9.0", "0.9.1"])).toMatchObject({
+    expect(await checkGatewayVersions(versionOf("0.9.1"), versionOf("0.9.0"), both(["0.9.0", "0.9.1"]))).toMatchObject({
       status: "supported",
     });
-    expect(await checkGatewayVersions(versionOf("0.8.0"), versionOf("0.9.0"), ["0.9.0"])).toEqual({
+    expect(await checkGatewayVersions(versionOf("0.8.0"), versionOf("0.9.0"), both(["0.9.0"]))).toEqual({
       status: "unsupported",
       home: "0.8.0",
       foreign: "0.9.0",
-      detail: 'HomeGateway version "0.8.0", ForeignGateway version "0.9.0"; supported: "0.9.0"',
+      detail:
+        'HomeGateway version "0.8.0", ForeignGateway version "0.9.0"; supported: HomeGateway "0.9.0", ' +
+        'ForeignGateway "0.9.0"',
     });
-    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf(null), ["0.9.0"])).toMatchObject({
+    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf(null), both(["0.9.0"]))).toMatchObject({
       status: "unsupported",
       foreign: null,
       detail: expect.stringContaining("ForeignGateway version none"),
     });
-    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), [])).toMatchObject({
+    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), both([]))).toMatchObject({
       status: "unsupported",
-      detail: expect.stringContaining("supported: none"),
+      detail: expect.stringContaining("supported: HomeGateway none, ForeignGateway none"),
     });
   });
 
+  it("accepts by default the 0.9.3 or 0.9.0 HomeGateway with the 0.9.0 ForeignGateway, and no other pair", async () => {
+    expect(DEFAULTS).toEqual({ home: ["0.9.0", "0.9.3"], foreign: ["0.9.0"] });
+    expect(await checkGatewayVersions(versionOf("0.9.3"), versionOf("0.9.0"), DEFAULTS)).toEqual({
+      status: "supported",
+      home: "0.9.3",
+      foreign: "0.9.0",
+    });
+    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), DEFAULTS)).toMatchObject({
+      status: "supported",
+    });
+    // 0.9.3 is accepted from the HomeGateway only.
+    expect(await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.3"), DEFAULTS)).toEqual({
+      status: "unsupported",
+      home: "0.9.0",
+      foreign: "0.9.3",
+      detail:
+        'HomeGateway version "0.9.0", ForeignGateway version "0.9.3"; supported: HomeGateway "0.9.0" or "0.9.3", ' +
+        'ForeignGateway "0.9.0"',
+    });
+    const refused: Array<[string | null, string | null]> = [
+      ["0.9.3", "0.9.3"],
+      ["0.9.2", "0.9.0"],
+      ["0.8.0", "0.8.0"],
+      ["0.9.3", "0.8.0"],
+      ["0.8.0", "0.9.0"],
+      ["0.9.3", null],
+    ];
+    for (const [home, foreign] of refused) {
+      expect(
+        (await checkGatewayVersions(versionOf(home), versionOf(foreign), DEFAULTS)).status,
+        `${home}/${foreign}`
+      ).toBe("unsupported");
+    }
+  });
+
+  it("never pairs a one-step 0.8.0 gateway with a gateway of another version, whatever the lists accept", async () => {
+    // A file listing 0.8.0 alone still gains the HomeGateway-only 0.9.3 by default.
+    const listed = acceptedGatewayVersions(disputeConfigSchema.parse({ supportedGatewayVersions: ["0.8.0"] }));
+    expect(listed).toEqual({ home: ["0.8.0", "0.9.3"], foreign: ["0.8.0"] });
+    expect(await checkGatewayVersions(versionOf("0.9.3"), versionOf("0.8.0"), listed)).toEqual({
+      status: "unsupported",
+      home: "0.9.3",
+      foreign: "0.8.0",
+      detail:
+        'HomeGateway version "0.9.3", ForeignGateway version "0.8.0"; supported: HomeGateway "0.8.0" or "0.9.3", ' +
+        'ForeignGateway "0.8.0"; a "0.8.0" gateway pairs only with another "0.8.0" one',
+    });
+    const both08And09 = both(["0.8.0", "0.9.0"]);
+    for (const [home, foreign] of [
+      ["0.8.0", "0.9.0"],
+      ["0.9.0", "0.8.0"],
+    ]) {
+      expect(
+        (await checkGatewayVersions(versionOf(home), versionOf(foreign), both08And09)).status,
+        `${home}/${foreign}`
+      ).toBe("unsupported");
+    }
+    // The two-step pair of those lists still passes.
+    expect((await checkGatewayVersions(versionOf("0.9.0"), versionOf("0.9.0"), both08And09)).status).toBe("supported");
+  });
+
   it("calls a failed read unreadable, never unsupported", async () => {
-    const gate = await checkGatewayVersions(versionOf(new Error("HTTP request failed")), versionOf("0.8.0"), ["0.9.0"]);
+    const gate = await checkGatewayVersions(versionOf(new Error("HTTP request failed")), versionOf("0.8.0"), DEFAULTS);
     expect(gate).toEqual({ status: "unreadable", detail: "version() could not be read: HTTP request failed" });
-    expect((await checkGatewayVersions(versionOf("0.9.0"), versionOf(new Error("timeout")), ["0.9.0"])).status).toBe(
+    expect((await checkGatewayVersions(versionOf("0.9.0"), versionOf(new Error("timeout")), DEFAULTS)).status).toBe(
       "unreadable"
     );
   });

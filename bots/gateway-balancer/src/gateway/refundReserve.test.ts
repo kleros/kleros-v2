@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NATIVE, type Address, type Asset, type Hex } from "../domain";
-import type { ReadContractCall } from "../ports";
+import { acceptedGatewayVersions, disputeConfigSchema } from "../dispute/config";
+import type { AcceptedGatewayVersions, ReadContractCall } from "../ports";
 import {
   EXAMPLE_ADDRESSES,
   EXAMPLE_CHAINS,
@@ -30,7 +31,7 @@ const JUROR_FEES = 5n * 10n ** 17n;
  * A two-chain pair (foreign 1002, home 1003): the dispute fakes, a chain client scripting `availableFees` per token and
  * recording each call's block, and a journal for the probe cursor.
  */
-function setup(options: { sameChain?: boolean; supported?: string[]; confirmations?: number } = {}) {
+function setup(options: { sameChain?: boolean; supported?: AcceptedGatewayVersions; confirmations?: number } = {}) {
   const foreignChainId = EXAMPLE_CHAINS.foreignEth;
   const homeChainId = options.sameChain ? foreignChainId : EXAMPLE_CHAINS.home;
   const foreignAddress = EXAMPLE_ADDRESSES.foreignGatewayEth;
@@ -69,7 +70,7 @@ function setup(options: { sameChain?: boolean; supported?: string[]; confirmatio
         },
       ],
     ]),
-    supportedVersions: options.supported ?? ["0.9.0"],
+    supportedVersions: options.supported ?? acceptedGatewayVersions(disputeConfigSchema.parse({})),
   });
   /** A dispute created and relayed (in ETH unless `feeToken`), and delivered at home. */
   const dispute = (feesForJurors: bigint, feeToken?: Address) => {
@@ -244,10 +245,21 @@ describe("refund reserve: the version gate", () => {
     expect(env.feeReads).toEqual([]);
   });
 
+  it("counts what is owed with the 0.9.0 ForeignGateway and a 0.9.3 or 0.9.0 HomeGateway", async () => {
+    for (const homeVersion of ["0.9.3", "0.9.0"]) {
+      const env = setup();
+      env.home.versionValue = homeVersion;
+      expect(await env.reserve.owed(PAIR, ETH, AT), homeVersion).toMatchObject({ status: "owed", total: 0n });
+    }
+  });
+
   it("is unsupported for any other version, a mixed pair or none, and unreadable when version() fails", async () => {
     const cases: Array<[string | null, string | null]> = [
       ["0.8.0", "0.9.0"],
       ["0.9.0", "0.8.0"],
+      ["0.9.3", "0.8.0"],
+      ["0.9.0", "0.9.3"],
+      ["0.9.3", "0.9.3"],
       ["1.0.0", "1.0.0"],
       [null, null],
     ];
@@ -275,18 +287,42 @@ describe("refund reserve: the version gate", () => {
     expect(env.foreign.reads.filter((read) => read.method === "version")).toHaveLength(3);
   });
 
-  it("follows dispute.supportedGatewayVersions", async () => {
-    const env = setup({ supported: ["0.9.1"] });
+  it("follows the versions the configuration accepts from each gateway", async () => {
+    const env = setup({ supported: { home: ["0.9.1"], foreign: ["0.9.1"] } });
     expect(await env.reserve.owed(PAIR, ETH, AT)).toMatchObject({ status: "unsupported" });
+    // The HomeGateway answers 0.9.3: accepted from it only through the HomeGateway's own list.
+    const homeOnly = setup({ supported: { home: ["0.9.0"], foreign: ["0.9.0"] } });
+    expect(await homeOnly.reserve.owed(PAIR, ETH, AT)).toMatchObject({ status: "unsupported" });
   });
 
   it("is one-step for the 0.8.0 pair even when 0.8.0 is listed as supported", async () => {
-    const env = setup({ supported: ["0.8.0", "0.9.0"] });
+    const env = setup({ supported: { home: ["0.8.0", "0.9.0"], foreign: ["0.8.0", "0.9.0"] } });
     env.dispute(100n);
     env.foreign.versionValue = "0.8.0";
     env.home.versionValue = "0.8.0";
     expect(await env.reserve.owed(PAIR, ETH, AT)).toMatchObject({ status: "one-step" });
     expect(env.foreign.reads.map((read) => read.method)).toEqual(["version"]);
+  });
+
+  it("is unsupported, reading nothing past version(), for a 0.8.0 gateway paired with another version", async () => {
+    // Lists that name 0.8.0 accept each answer on its own; a mixed pair still has no two-step reads to make.
+    const listed = acceptedGatewayVersions(disputeConfigSchema.parse({ supportedGatewayVersions: ["0.8.0", "0.9.0"] }));
+    const cases: Array<[string, string]> = [
+      ["0.9.3", "0.8.0"],
+      ["0.9.0", "0.8.0"],
+      ["0.8.0", "0.9.0"],
+    ];
+    for (const [homeVersion, foreignVersion] of cases) {
+      const env = setup({ supported: listed });
+      env.dispute(100n);
+      env.home.versionValue = homeVersion;
+      env.foreign.versionValue = foreignVersion;
+      expect(await env.reserve.owed(PAIR, ETH, AT), `${homeVersion}/${foreignVersion}`).toMatchObject({
+        status: "unsupported",
+      });
+      expect(env.foreign.reads.map((read) => read.method)).toEqual(["version"]);
+      expect(env.feeReads).toEqual([]);
+    }
   });
 });
 

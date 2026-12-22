@@ -1,7 +1,10 @@
 import type { Abi } from "viem";
 import type { Address } from "../domain";
-import type { ChainClient, GatewayVersionGate } from "../ports";
+import type { AcceptedGatewayVersions, ChainClient, GatewayVersionGate } from "../ports";
 import { errorText, readRevertSuffix } from "./revert";
+
+/** The one-step gateways' `version()`: they have no `pendingRefunds` and no refund path, so nothing is owed. */
+export const ONE_STEP_GATEWAY_VERSION = "0.8.0";
 
 /**
  * What viem's `readContract` throws when the node answered `version()` without a revert but the answer is no
@@ -40,14 +43,17 @@ export async function readGatewayVersion(chain: ChainClient, address: Address, a
 }
 
 /**
- * The version gate of a pair: both gateways must report a version in `supported` (`dispute.supportedGatewayVersions`).
- * A read that fails is `unreadable`, never `unsupported`: an RPC outage must not disable the lane and raise the
- * mismatch alert. The home gateway is read first, then the foreign one.
+ * The version gate of a pair: each gateway must report a version accepted from it (`acceptedGatewayVersions`:
+ * `dispute.supportedGatewayVersions` from both, `dispute.supportedHomeGatewayVersions` from the HomeGateway only).
+ * A one-step `ONE_STEP_GATEWAY_VERSION` gateway pairs only with another one, whatever the lists accept: its
+ * counterpart of another version has none of the one-step contract's functions. A read that fails is `unreadable`,
+ * never `unsupported`: an RPC outage must not disable the lane and raise the mismatch alert. The home gateway is read
+ * first, then the foreign one.
  */
 export async function checkGatewayVersions(
   home: { version(): Promise<string | null> },
   foreign: { version(): Promise<string | null> },
-  supported: readonly string[]
+  accepted: AcceptedGatewayVersions
 ): Promise<GatewayVersionGate> {
   let homeVersion: string | null;
   let foreignVersion: string | null;
@@ -57,17 +63,20 @@ export async function checkGatewayVersions(
   } catch (error) {
     return { status: "unreadable", detail: `version() could not be read: ${errorText(error)}` };
   }
-  const known = (version: string | null) => version !== null && supported.includes(version);
-  if (known(homeVersion) && known(foreignVersion)) {
-    return { status: "supported", home: homeVersion!, foreign: foreignVersion! };
-  }
+  const known = (version: string | null, list: readonly string[]) => version !== null && list.includes(version);
+  const listedEach = known(homeVersion, accepted.home) && known(foreignVersion, accepted.foreign);
+  const mixesOneStep = (homeVersion === ONE_STEP_GATEWAY_VERSION) !== (foreignVersion === ONE_STEP_GATEWAY_VERSION);
+  if (listedEach && !mixesOneStep) return { status: "supported", home: homeVersion!, foreign: foreignVersion! };
   const shown = (version: string | null) => (version === null ? "none" : JSON.stringify(version));
+  const listed = (list: readonly string[]) => list.map((version) => JSON.stringify(version)).join(" or ") || "none";
+  const oneStep = JSON.stringify(ONE_STEP_GATEWAY_VERSION);
   return {
     status: "unsupported",
     home: homeVersion,
     foreign: foreignVersion,
     detail:
       `HomeGateway version ${shown(homeVersion)}, ForeignGateway version ${shown(foreignVersion)}; ` +
-      `supported: ${supported.map((version) => JSON.stringify(version)).join(", ") || "none"}`,
+      `supported: HomeGateway ${listed(accepted.home)}, ForeignGateway ${listed(accepted.foreign)}` +
+      (listedEach ? `; a ${oneStep} gateway pairs only with another ${oneStep} one` : ""),
   };
 }

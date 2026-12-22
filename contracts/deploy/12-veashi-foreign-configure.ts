@@ -8,9 +8,9 @@ import {
   counterpartDeployment,
   counterpartProvider,
   DEPLOYMENT_NAMES,
+  deployedGatewayVersionProblems,
   deployerAddress,
   foreignProblems,
-  gatewayVersionProblems,
   lightbulbProblems,
   mirrorProblems,
   readForeignGateway,
@@ -25,9 +25,9 @@ import {
 // court, the bridging cost of every oracle, accept USDC at a non-zero rate, then read both gateways back (including
 // minThreshold, home at most foreign, and the Lightbulb's arbitrationCost, which must not revert).
 // Needs deployments/arbitrum/VeashiHomeGateway.json from step 2 and the arbitrum RPC (ARBITRUM_RPC) for the checks.
-// Before any transaction it refuses a gateway whose version() is not a two-step one (a leftover 0.8.0 record would
-// otherwise have the live one-step ForeignGateway repointed by changeHomeGateway) and a GatewayLightbulb not bound to
-// this ForeignGateway with the parameters' court and template.
+// Before any transaction it refuses a gateway whose version() is not the one steps 1 and 2 deploy (ForeignGateway 0.9.0,
+// HomeGateway 0.9.3; a leftover 0.8.0 record would otherwise have the live one-step ForeignGateway repointed by
+// changeHomeGateway) and a GatewayLightbulb not bound to this ForeignGateway with the parameters' court and template.
 // Every call is made by the governor (the deployer) and skipped when the value is already set: re-running is safe.
 // The USDC rate is the exception: the keeper (the bot) maintains it after launch, so the parameter is only its initial
 // value, set while the rate is still 0; a re-run keeps whatever rate the gateway holds and only reports the difference.
@@ -45,14 +45,17 @@ const configureVeashiForeignGateway: DeployFunction = async (hre: HardhatRuntime
   console.log("Veashi %s: %s parameters, deployer %s", SCRIPT, p.set, deployer);
   const foreignDeployment = await hre.deployments.get(DEPLOYMENT_NAMES.foreignGateway);
   const homeDeployment = await counterpartDeployment(hre, "foreign", DEPLOYMENT_NAMES.homeGateway);
-  // Before any transaction: both gateways are two-step ones, and the Lightbulb (fixed at construction) is bound to this
-  // ForeignGateway with the parameters' court and template.
+  // Before any transaction: both gateways are the versions steps 1 and 2 deploy, and the Lightbulb (fixed at
+  // construction) is bound to this ForeignGateway with the parameters' court and template.
   const homeProvider = await counterpartProvider(hre, "foreign");
   assertNoProblems(
     "ForeignGateway",
-    await gatewayVersionProblems("ForeignGateway", foreignDeployment.address, hre.ethers.provider)
+    await deployedGatewayVersionProblems("ForeignGateway", foreignDeployment.address, hre.ethers.provider)
   );
-  assertNoProblems("HomeGateway", await gatewayVersionProblems("HomeGateway", homeDeployment.address, homeProvider));
+  assertNoProblems(
+    "HomeGateway",
+    await deployedGatewayVersionProblems("HomeGateway", homeDeployment.address, homeProvider)
+  );
   const lightbulb = await readLightbulb(
     (await hre.deployments.get(DEPLOYMENT_NAMES.lightbulb)).address,
     hre.ethers.provider

@@ -2919,6 +2919,38 @@ describe("dispute lane: executeRuling", () => {
 });
 
 describe("dispute lane: the version gate", () => {
+  it("services the 0.9.0 ForeignGateway with a 0.9.3 or 0.9.0 HomeGateway, by default", async () => {
+    for (const home of ["0.9.3", "0.9.0"]) {
+      const h = setup();
+      h.home.versionValue = home;
+      h.dispute();
+      await h.tick();
+      expect(callsTo(h, "createReceivedDispute"), home).toHaveLength(1);
+      expect((await h.summary()).versionGate, home).toEqual({
+        status: "supported",
+        home,
+        foreign: "0.9.0",
+        detail: null,
+      });
+      expect(h.ports.notifier.bySeverity("critical"), home).toEqual([]);
+    }
+  });
+
+  it("accepts 0.9.3 from the HomeGateway only through dispute.supportedHomeGatewayVersions", async () => {
+    const off = setup({}, { supportedHomeGatewayVersions: [] });
+    off.dispute();
+    expect((await off.tickHome()).status).toBe("suspended");
+    expect(off.ports.notifier.bySeverity("critical")[0]!.body).toContain(
+      'HomeGateway version "0.9.3", ForeignGateway version "0.9.0"; supported: HomeGateway "0.9.0", ' +
+        'ForeignGateway "0.9.0"'
+    );
+    const listed = setup({}, { supportedGatewayVersions: ["0.9.0", "0.9.2"] });
+    listed.home.versionValue = "0.9.2";
+    listed.dispute();
+    await listed.tick();
+    expect(callsTo(listed, "createReceivedDispute")).toHaveLength(1);
+  });
+
   it("turns the pair's lane off on an unsupported version, with one critical across ticks and restarts", async () => {
     const h = setup();
     h.foreign.versionValue = "0.8.0";
@@ -2950,7 +2982,10 @@ describe("dispute lane: the version gate", () => {
     for (const [home, foreign] of [
       ["0.8.0", "0.9.0"],
       ["0.9.0", "0.8.0"],
+      ["0.9.3", "0.8.0"],
       ["0.9.1", "0.9.0"],
+      ["0.9.0", "0.9.3"],
+      ["0.9.3", "0.9.3"],
     ]) {
       const other = await critical(home, foreign);
       expect(other.body, `${home}/${foreign}`).toContain("the refill holds the pair's sweep");

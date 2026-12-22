@@ -49,7 +49,7 @@ export type RefundReading =
    * indexed (`nextId` is its `probe` cursor), so what is owed cannot be known.
    */
   | { status: "index-behind"; atBlock: bigint; nextId: bigint; detail: string }
-  /** A gateway version that is neither supported (`dispute.supportedGatewayVersions`) nor the one-step pair. */
+  /** A gateway version the version gate does not accept (`acceptedGatewayVersions`), and not the one-step pair. */
   | { status: "unsupported"; detail: string }
   /** `version()` could not be read (an RPC error). */
   | { status: "unreadable"; detail: string };

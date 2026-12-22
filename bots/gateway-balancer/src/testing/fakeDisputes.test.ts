@@ -112,10 +112,16 @@ describe("the fake dispute gateways", () => {
 
   it("feed the version gate, failing reads included", async () => {
     const { foreign, home } = pair();
-    expect((await checkGatewayVersions(home, foreign, ["0.9.0"])).status).toBe("supported");
+    const accepted = { home: ["0.9.3"], foreign: ["0.9.0"] };
+    // The fakes answer as the gateways the bot is built against: HomeGateway 0.9.3, ForeignGateway 0.9.0.
+    expect(await checkGatewayVersions(home, foreign, accepted)).toEqual({
+      status: "supported",
+      home: "0.9.3",
+      foreign: "0.9.0",
+    });
     foreign.versionValue = null;
-    expect((await checkGatewayVersions(home, foreign, ["0.9.0"])).status).toBe("unsupported");
+    expect((await checkGatewayVersions(home, foreign, accepted)).status).toBe("unsupported");
     home.failReads = new Error("HTTP request failed");
-    expect((await checkGatewayVersions(home, foreign, ["0.9.0"])).status).toBe("unreadable");
+    expect((await checkGatewayVersions(home, foreign, accepted)).status).toBe("unreadable");
   });
 });

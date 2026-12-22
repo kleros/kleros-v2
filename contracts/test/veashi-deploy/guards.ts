@@ -13,12 +13,15 @@ import {
   counterpartDeployment,
   DEFAULT_CREATION_TIMEOUT,
   DEPLOYMENT_NAMES,
+  FOREIGN_GATEWAY_VERSION,
+  HOME_GATEWAY_VERSION,
   KEEPER_ENV,
   lightbulbExtraData,
   MAINNET_DEFAULTS,
   mainnetParameters,
   MIN_CREATION_TIMEOUT,
   parameterProblems,
+  readHomeGateway,
   resolveKeeper,
   standInParameters,
   SUPPORTED_GATEWAY_VERSIONS,
@@ -48,6 +51,44 @@ const network = (name: string, chainId: number, live = true) =>
     live,
     config: { ...hre.network.config, chainId },
   }) as unknown as Network;
+
+interface StorageVariable {
+  label: string;
+  slot: string;
+  offset: number;
+  type: string;
+}
+interface StorageType {
+  encoding: string;
+  label: string;
+  numberOfBytes: string;
+  key?: string;
+  value?: string;
+  base?: string;
+  members?: StorageVariable[];
+}
+/** solc's `storageLayout` output: each entry also names its AST id and contract, each type id holds AST ids. */
+interface SolcStorageLayout {
+  storage: StorageVariable[];
+  types: Record<string, StorageType> | null;
+}
+
+/** A storage layout without the AST ids, which change with every source edit: what an upgrade in place must keep. */
+function withoutAstIds(layout: SolcStorageLayout) {
+  const id = (type: string) => type.replace(/(t_(?:struct|contract|enum|userDefinedValueType)\([^()]*\))\d+/g, "$1");
+  const variable = ({ label, slot, offset, type }: StorageVariable) => ({ label, slot, offset, type: id(type) });
+  const types: Record<string, StorageType> = {};
+  for (const [typeId, { key, value, base, members, ...rest }] of Object.entries(layout.types ?? {})) {
+    types[id(typeId)] = {
+      ...rest,
+      ...(key === undefined ? {} : { key: id(key) }),
+      ...(value === undefined ? {} : { value: id(value) }),
+      ...(base === undefined ? {} : { base: id(base) }),
+      ...(members === undefined ? {} : { members: members.map(variable) }),
+    };
+  }
+  return { storage: layout.storage.map(variable), types };
+}
 
 /** The SDK's route files, read directly: an oracle independent of the getters the parameters call. */
 const sdkRoute = (source: number, destination: number): Record<string, string> =>
@@ -516,14 +557,55 @@ describe("Veashi deploy scripts: guards", function () {
         await deployments.save(`${name}_Implementation`, implementation);
       };
     };
+    /**
+     * Makes the recorded HomeGateway answer `version()` `version` (five characters, as "0.9.3"): its implementation's
+     * code with the version string replaced, the storage, functions and proxy as deployed. Returns the undo. The
+     * storage is this build's: the layout test below compares it with the real 0.9.0 HomeGateway's.
+     */
+    const homeGatewayAnswering = async (version: string) => {
+      const implementation = (await deployments.get(`${HG}_Implementation`)).address;
+      const code = await ethers.provider.getCode(implementation);
+      const [from, to] = [HOME_GATEWAY_VERSION, version].map((text) =>
+        ethers.hexlify(ethers.toUtf8Bytes(text)).slice(2)
+      );
+      expect(code.split(from)).to.have.lengthOf(2); // the version string occurs once in the code
+      await hre.network.provider.send("hardhat_setCode", [implementation, code.replace(from, to)]);
+      const proxy = HomeGateway__factory.connect((await deployments.get(HG)).address, ethers.provider);
+      expect(await proxy.version()).to.equal(version);
+      return () => hre.network.provider.send("hardhat_setCode", [implementation, code]);
+    };
 
-    it("the scripts deploy gateways of the supported version", async () => {
-      expect(SUPPORTED_GATEWAY_VERSIONS).to.deep.equal(["0.9.0"]);
+    it("the scripts deploy the ForeignGateway 0.9.0 and the HomeGateway 0.9.3; a recorded HomeGateway may be 0.9.0", async () => {
+      expect(FOREIGN_GATEWAY_VERSION).to.equal("0.9.0");
+      expect(HOME_GATEWAY_VERSION).to.equal("0.9.3");
+      expect(SUPPORTED_GATEWAY_VERSIONS).to.deep.equal({
+        ForeignGateway: ["0.9.0"],
+        HomeGateway: ["0.9.0", "0.9.3"],
+      });
       await installStandIn();
       await runTags(ALL_TAGS);
       const [foreign, home] = [(await deployments.get(FG)).address, (await deployments.get(HG)).address];
-      expect(await ForeignGateway__factory.connect(foreign, ethers.provider).version()).to.equal("0.9.0");
-      expect(await HomeGateway__factory.connect(home, ethers.provider).version()).to.equal("0.9.0");
+      expect(await ForeignGateway__factory.connect(foreign, ethers.provider).version()).to.equal(
+        FOREIGN_GATEWAY_VERSION
+      );
+      expect(await HomeGateway__factory.connect(home, ethers.provider).version()).to.equal(HOME_GATEWAY_VERSION);
+    });
+
+    it("keeps the storage layout of the 0.9.0 HomeGateway, so a recorded 0.9.0 proxy may be upgraded in place", async () => {
+      const buildInfo = await hre.artifacts.getBuildInfo("src/gateway/HomeGateway.sol:HomeGateway");
+      const compiled = buildInfo!.output.contracts["src/gateway/HomeGateway.sol"].HomeGateway as unknown as {
+        storageLayout: SolcStorageLayout;
+      };
+      const current = withoutAstIds(compiled.storageLayout);
+      // The layout of the 0.9.0 sources, as solc reported it.
+      const earlier = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "home-gateway-0.9.0-storage.json"), "utf8")
+      ) as ReturnType<typeof withoutAstIds>;
+      expect(earlier.storage).to.have.lengthOf(15);
+      // Every 0.9.0 variable keeps its slot, offset and type (a new one may only follow them), and every type it uses
+      // keeps its description, struct members included.
+      expect(current.storage.slice(0, earlier.storage.length)).to.deep.equal(earlier.storage);
+      for (const [id, type] of Object.entries(earlier.types)) expect(current.types[id], id).to.deep.equal(type);
     });
 
     it("steps 1 to 3 each refuse before any transaction a ForeignGateway record that is not a two-step gateway", async () => {
@@ -532,9 +614,35 @@ describe("Veashi deploy scripts: guards", function () {
       const old = await oldVersionContract();
       let undo = await oldGatewayRecords(FG, old);
       for (const [script] of SCRIPTS) {
-        await refuses(script, new RegExp(`ForeignGateway ${old} is version 0.8.0, expected 0.9.0: an older gateway`));
+        await refuses(
+          script,
+          new RegExp(`ForeignGateway ${old} is version 0.8.0, expected 0.9.0: a gateway of another version is never`)
+        );
       }
       await undo();
+      // A version no ForeignGateway answers: the HomeGateway's 0.9.3.
+      const home = (await deployments.get(HG)).address;
+      undo = await oldGatewayRecords(FG, home);
+      for (const [script] of SCRIPTS) {
+        await refuses(
+          script,
+          new RegExp(`ForeignGateway ${home} is version 0.9.3, expected 0.9.0: a gateway of another version is never`)
+        );
+      }
+      await undo();
+      // The HomeGateway answering 0.9.0, a version a ForeignGateway answers: it is still no ForeignGateway.
+      const restore = await homeGatewayAnswering("0.9.0");
+      undo = await oldGatewayRecords(FG, home);
+      for (const [script] of SCRIPTS) {
+        await refuses(
+          script,
+          new RegExp(
+            `ForeignGateway ${home} answers version\\(\\) 0\\.9\\.0 but not homeChainID\\(\\): it is no Foreign`
+          )
+        );
+      }
+      await undo();
+      await restore();
       const empty = ethers.Wallet.createRandom().address; // fails closed: no code, so no version()
       undo = await oldGatewayRecords(FG, empty);
       for (const [script] of SCRIPTS) await refuses(script, new RegExp(`ForeignGateway ${empty} has no code`));
@@ -550,13 +658,88 @@ describe("Veashi deploy scripts: guards", function () {
       const old = await oldVersionContract();
       const undo = await oldGatewayRecords(HG, old);
       for (const script of ["11-veashi-home-gateway", "12-veashi-foreign-configure"]) {
-        await refuses(script, new RegExp(`HomeGateway ${old} is version 0.8.0, expected 0.9.0`));
+        await refuses(
+          script,
+          new RegExp(
+            `HomeGateway ${old} is version 0.8.0, expected 0.9.0 or 0.9.3: a gateway of another version is never`
+          )
+        );
       }
       // Step 3 never repointed the ForeignGateway at it.
       const foreign = ForeignGateway__factory.connect((await deployments.get(FG)).address, ethers.provider);
       expect(await foreign.homeGateway()).to.equal(real);
-
       await undo();
+
+      // The ForeignGateway answers 0.9.0, a version accepted from a recorded HomeGateway: refused as no HomeGateway,
+      // so no upgrade in place is ever proposed for it.
+      const foreignAddress = await foreign.getAddress();
+      const undoForeign = await oldGatewayRecords(HG, foreignAddress);
+      for (const script of ["11-veashi-home-gateway", "12-veashi-foreign-configure"]) {
+        await refuses(
+          script,
+          new RegExp(
+            `HomeGateway ${foreignAddress} answers version\\(\\) 0\\.9\\.0 but not foreignChainID\\(\\): it is no Home`
+          )
+        );
+      }
+      expect(await foreign.homeGateway()).to.equal(real);
+      await undoForeign();
+
+      // A version that is neither: the interim 0.9.2.
+      const restore = await homeGatewayAnswering("0.9.2");
+      for (const script of ["11-veashi-home-gateway", "12-veashi-foreign-configure"]) {
+        await refuses(
+          script,
+          new RegExp(
+            `HomeGateway ${real} is version 0.9.2, expected 0.9.0 or 0.9.3: a gateway of another version is never`
+          )
+        );
+      }
+      await restore();
+      await STEP["11-veashi-home-gateway"](hre);
+      await STEP["12-veashi-foreign-configure"](hre);
+    });
+
+    it("step 2 accepts a recorded 0.9.0 HomeGateway, cannot upgrade it, and passes once the governor has", async () => {
+      await installStandIn();
+      await runTags(ALL_TAGS);
+      const [deployer] = await ethers.getSigners();
+      const home = HomeGateway__factory.connect((await deployments.get(HG)).address, deployer);
+      const earlier = (await deployments.get(`${HG}_Implementation`)).address;
+      // The records of a 0.9.0 build: the proxy and its recorded implementation answer 0.9.0.
+      await homeGatewayAnswering("0.9.0");
+      expect(await HomeGateway__factory.connect(earlier, ethers.provider).version()).to.equal("0.9.0");
+      const stored = await readHomeGateway(home);
+      const notUpgraded = new RegExp(
+        `HomeGateway ${home.target} is version 0.9.0, expected 0.9.3: its proxy still runs an earlier implementation` +
+          `[^]*Run step 2 \\(${VEASHI_TAGS.home}\\) of this build until the ${HG}_Implementation record answers ` +
+          `version\\(\\) 0\\.9\\.3[^]*the governor then calls upgradeToAndCall\\(<that address>, 0x\\) on this proxy`
+      );
+      // Step 3 needs the HomeGateway step 2 leaves: refused before any transaction. The recorded implementation is
+      // still the 0.9.0 one, which the governor's upgrade would not change, so the text names step 2 first.
+      await refuses("12-veashi-foreign-configure", notUpgraded);
+      // A 0.9.0 build's implementation is not this build's, so deployUpgradable deploys this one.
+      await deployments.delete(`${HG}_Implementation`);
+
+      // Step 2 passes the version check, deploys the 0.9.3 implementation, and hardhat-deploy's
+      // upgradeToAndCall(implementation, initialize(...)) reverts FailedDelegateCall: initialize runs once per proxy.
+      const nonce = await ethers.provider.getTransactionCount(deployer.address);
+      await expect(STEP["11-veashi-home-gateway"](hre)).to.be.rejectedWith(
+        new RegExp(home.interface.getError("FailedDelegateCall")!.selector)
+      );
+      expect(await ethers.provider.getTransactionCount(deployer.address)).to.equal(nonce + 1); // the implementation
+      expect(await home.version()).to.equal("0.9.0");
+      expect(await readHomeGateway(home)).to.deep.equal(stored);
+      const implementation = (await deployments.get(`${HG}_Implementation`)).address;
+      expect(implementation).to.not.equal(earlier);
+      expect(await HomeGateway__factory.connect(implementation, ethers.provider).version()).to.equal("0.9.3");
+      // Run again, hardhat-deploy records the proxy as upgraded with no transaction: the read-back refuses it.
+      await refuses("11-veashi-home-gateway", notUpgraded);
+
+      // The governor upgrades it in place to the recorded implementation, with no call: the storage is kept.
+      await (await home.upgradeToAndCall(implementation, "0x")).wait();
+      expect(await home.version()).to.equal(HOME_GATEWAY_VERSION);
+      expect(await readHomeGateway(home)).to.deep.equal(stored);
       await STEP["11-veashi-home-gateway"](hre);
       await STEP["12-veashi-foreign-configure"](hre);
     });

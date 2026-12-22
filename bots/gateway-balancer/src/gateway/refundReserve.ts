@@ -1,6 +1,7 @@
 import { foreignGatewayAbi } from "../contracts/abi";
 import { isNative, type Address, type Asset, type Hex, type PairId } from "../domain";
 import type {
+  AcceptedGatewayVersions,
   ChainClient,
   ForeignDisputeData,
   ForeignDisputeGateway,
@@ -10,10 +11,7 @@ import type {
   RefundReading,
   RefundReserve,
 } from "../ports";
-import { checkGatewayVersions } from "./versionGate";
-
-/** The one-step gateways' `version()`: they have no `pendingRefunds` and no refund path, so nothing is owed. */
-export const ONE_STEP_GATEWAY_VERSION = "0.8.0";
+import { checkGatewayVersions, ONE_STEP_GATEWAY_VERSION } from "./versionGate";
 
 const ZERO_HASH = /^0x0{64}$/;
 /** `NATIVE_CURRENCY` in the contract: the `feeToken` of a dispute paid in the chain's native asset. */
@@ -61,7 +59,8 @@ export interface RefundReserveDeps {
   /** Only the dispute lane's `probe` cursor is read: the index is foreign IDs 1 to the cursor, with no gaps. */
   journal: Pick<Journal, "getDisputeCursor">;
   pairs: ReadonlyMap<PairId, RefundReservePair>;
-  supportedVersions: readonly string[];
+  /** What the version gate accepts from each gateway (`acceptedGatewayVersions`), as the dispute lane reads it. */
+  supportedVersions: AcceptedGatewayVersions;
 }
 
 /**

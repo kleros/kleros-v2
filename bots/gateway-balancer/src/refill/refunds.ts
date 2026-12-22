@@ -334,8 +334,9 @@ export class RefundHoldBack {
       unsupported: {
         title: "unsupported gateway version",
         action:
-          "Point the pair at gateways of a version in dispute.supportedGatewayVersions (fresh proxies), or at the " +
-          "one-step 0.8.0 pair, whose reserve is 0.",
+          "Point the pair at gateways of a version the dispute lane accepts (dispute.supportedGatewayVersions, and " +
+          "dispute.supportedHomeGatewayVersions for the HomeGateway; fresh proxies), or at the one-step 0.8.0 pair, " +
+          "whose reserve is 0.",
       },
       unreadable: {
         title: "gateway version unreadable",
