@@ -196,7 +196,8 @@ const config: HardhatUserConfig = {
     },
     mainnet: {
       chainId: 1,
-      url: `https://mainnet.infura.io/v3/${process.env.INFURA_API_KEY}`,
+      // Also the companion of `arbitrum`: hardhat-deploy queries it on every arbitrum deploy (the Veashi step 2 too).
+      url: process.env.MAINNET_RPC ?? `https://mainnet.infura.io/v3/${process.env.INFURA_API_KEY}`,
       accounts: process.env.MAINNET_PRIVATE_KEY !== undefined ? [process.env.MAINNET_PRIVATE_KEY] : [],
       live: true,
       saveDeployments: true,
@@ -242,6 +243,22 @@ const config: HardhatUserConfig = {
         etherscan: {
           apiUrl: "https://gnosis-chiado.blockscout.com",
           apiKey: "",
+        },
+      },
+    },
+    base: {
+      // Foreign chain of the Veashi gateways (deploy/1x-veashi-*.ts). No companion network: the Veashi scripts read
+      // deployments/arbitrum directly, so `--reset` here never deletes another network's deployments.
+      chainId: 8453,
+      url: process.env.BASE_RPC ?? `https://base-mainnet.infura.io/v3/${process.env.INFURA_API_KEY}`,
+      accounts: process.env.PRIVATE_KEY !== undefined ? [process.env.PRIVATE_KEY] : [],
+      live: true,
+      saveDeployments: true,
+      tags: ["production", "foreign"],
+      verify: {
+        etherscan: {
+          apiUrl: "https://api.etherscan.io/v2/api",
+          apiKey: process.env.ETHERSCAN_API_KEY,
         },
       },
     },

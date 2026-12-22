@@ -213,6 +213,19 @@ The deployed addresses should be displayed to the screen after the deployment is
 
 Same steps as above but append `Devnet` to the `--network` parameter.
 
+#### Veashi gateways (Base and Arbitrum One)
+
+Three tagged steps, with every parameter in `deploy/utils/veashi/parameters.ts`. The full procedure is in `bots/gateway-balancer/RUNBOOK.md`, "Mainnet launch".
+
+```bash
+export VEASHI_KEEPER_ADDRESS=0x… # the gateway balancer bot's address
+yarn deploy --network base --tags VeashiForeign              # ForeignGateway, its minThreshold, GatewayLightbulb
+yarn deploy --network arbitrum --tags VeashiHome             # KlerosCoreRuler, HomeGateway, manual ruling, minThreshold, creationTimeout
+yarn deploy --network base --tags VeashiForeignConfigure     # home gateway, court juror fee, bridging costs, USDC, read-back
+```
+
+The two-step gateways (ForeignGateway version 0.9.0, HomeGateway 0.9.3) always go on fresh proxies: never upgrade a 0.8.0 `VeashiForeignGateway` or `VeashiHomeGateway` proxy in place. The ForeignGateway's `disputeIDtoHash` is new storage, so an upgraded proxy reads 0 for every older dispute and the bot's dispute probe never gets past ID 1. The HomeGateway's `ReceivedDispute` layout changed too. If `deployments/{base,arbitrum}` still hold 0.8.0 `Veashi*` records, archive them all under other names first (never `--reset`). Before any transaction, each step refuses a recorded gateway whose `version()` is not a two-step one (ForeignGateway 0.9.0; HomeGateway 0.9.3, or 0.9.0 in step 2) or that is not the gateway its record names (a HomeGateway answers `foreignChainID()`, a ForeignGateway `homeChainID()`): left in place, hardhat-deploy would try `upgradeToAndCall(initialize)` on the old proxy, and step 3 would repoint the live ForeignGateway with `changeHomeGateway`. Steps 1 and 2 read back the version of the gateway they deploy, and step 3 requires both before any transaction. A recorded 0.9.0 HomeGateway has the storage layout, functions and messages of the 0.9.3 one (0.9.3 changes only the events of a dispute creation), so it may be upgraded in place, but not by step 2: hardhat-deploy deploys the 0.9.3 implementation, then its `upgradeToAndCall` calls `initialize` again, which reverts and leaves the proxy as it was. The governor calls `upgradeToAndCall(<the VeashiHomeGateway_Implementation address>, 0x)` on the HomeGateway, then step 2 runs again. Steps 1 and 3 also refuse a `VeashiGatewayLightbulb` record not bound to the ForeignGateway they use, with the parameters' court and template: hardhat-deploy reuses a recorded Lightbulb as is. Step 2 reads the ForeignGateway on Base (`BASE_RPC`) and step 3 the HomeGateway on Arbitrum (`ARBITRUM_RPC`). Never select `VeashiMock` in the same run: it deploys under the same names, and the Veashi steps refuse to run next to it.
+
 #### Running Test Fixtures
 
 **Shell 1: the node**

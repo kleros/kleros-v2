@@ -1,0 +1,41 @@
+{
+  "supportedGatewayVersions": [
+    "0.9.0"
+  ],
+  "supportedHomeGatewayVersions": [
+    "0.9.3"
+  ],
+  "versionRecheckMs": 3600000,
+  "pairs": {
+    "arc-arbitrum": {
+      "enabled": false,
+      "logChunkBlocks": 10000,
+      "maxProbePerTick": 25,
+      "maxReadsPerTick": 50,
+      "maxSubmitsPerTick": 1,
+      "stallAlertMs": 3600000,
+      "gasCaps": {
+        "createReceivedDispute": 3000000,
+        "executeRuling": 1000000,
+        "sendCreationFailure": 3000000
+      },
+      "executeRuling": {
+        "maxAttempts": 5,
+        "arbitrables": "any",
+        "recheckMs": 21600000
+      },
+      "creationFailure": {
+        "lightClientOracles": [],
+        "marginSeconds": 300
+      },
+      "backoff": {
+        "initialMs": 60000,
+        "maxMs": 3600000,
+        "warnAfterAttempts": 3
+      }
+    },
+    "base-arbitrum": {
+      "enabled": false
+    }
+  }
+}

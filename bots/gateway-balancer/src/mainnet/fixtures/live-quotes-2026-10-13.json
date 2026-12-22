@@ -1,0 +1,57 @@
+{
+ "_provenance": {
+  "what": "Live read-only quotes of the deployed Veashi reporters' per-message fees between Base (8453) and Arbitrum (42161), one message per leg, in wei; eth_call against public RPCs, nothing signed.",
+  "when": "2026-10-13",
+  "how": "CCIP router.getFee with the reporter's chain selector and defaultGasLimit (EVMExtraArgsV1); LayerZero endpoint.quote with the reporter's gasLimit() as the lzReceive option; Axelar the reporter's fixed fee(). Deployed reporters are an older build than @kleros/veashi-sdk 0.1.0 (vea 4eff563): CCIP has no feeToken(), LayerZero exposes gasLimit().",
+  "gasPriceWei": {
+   "8453": 6000000,
+   "42161": 20034000
+  }
+ },
+ "legs": {
+  "8453->42161": {
+   "ccip": {
+    "wei": 63883476538787,
+    "selector": "4949039107694359620",
+    "gasLimit": 200000,
+    "feeToken": "reverts (no feeToken(): older build, native fees)"
+   },
+   "lz": {
+    "wei": 116029841355179,
+    "eid": "30110",
+    "executorGas": 100000
+   },
+   "axelar": {
+    "wei": 20000000000000,
+    "chainName": "\"arbitrum\""
+   },
+   "balances": {
+    "ccip": 1056563558019800,
+    "lz": 675971358027059,
+    "axelar": 976484730505456
+   }
+  },
+  "42161->8453": {
+   "ccip": {
+    "wei": 43693467393620,
+    "selector": "15971525489660198786",
+    "gasLimit": 200000,
+    "feeToken": "reverts (no feeToken(): older build, native fees)"
+   },
+   "lz": {
+    "wei": 103376019220557,
+    "eid": "30184",
+    "executorGas": 100000
+   },
+   "axelar": {
+    "wei": 20000000000000,
+    "chainName": "\"base\""
+   },
+   "balances": {
+    "ccip": 1021218679261314,
+    "lz": 818094317859140,
+    "axelar": 1165171640481531
+   }
+  }
+ }
+}

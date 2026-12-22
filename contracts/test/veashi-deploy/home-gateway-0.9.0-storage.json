@@ -1,0 +1,251 @@
+{
+  "_what": "The storageLayout solc 0.8.30 reports for HomeGateway.sol at version 0.9.0 (before its DisputeRequest carried the hashed external dispute ID), without AST ids: what a recorded 0.9.0 proxy holds. guards.ts compares the current HomeGateway with it.",
+  "storage": [
+    {
+      "label": "governor",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_address"
+    },
+    {
+      "label": "arbitrator",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_contract(IArbitratorV2)"
+    },
+    {
+      "label": "foreignChainID",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_uint256"
+    },
+    {
+      "label": "foreignGateway",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_address"
+    },
+    {
+      "label": "disputeIDtoHash",
+      "offset": 0,
+      "slot": "4",
+      "type": "t_mapping(t_uint256,t_bytes32)"
+    },
+    {
+      "label": "disputeHashtoID",
+      "offset": 0,
+      "slot": "5",
+      "type": "t_mapping(t_bytes32,t_uint256)"
+    },
+    {
+      "label": "yaho",
+      "offset": 0,
+      "slot": "6",
+      "type": "t_contract(IYaho)"
+    },
+    {
+      "label": "yaru",
+      "offset": 0,
+      "slot": "7",
+      "type": "t_address"
+    },
+    {
+      "label": "oracleCount",
+      "offset": 0,
+      "slot": "8",
+      "type": "t_uint256"
+    },
+    {
+      "label": "oracles",
+      "offset": 0,
+      "slot": "9",
+      "type": "t_mapping(t_uint256,t_struct(Oracle)_storage)"
+    },
+    {
+      "label": "isOutboundAdapter",
+      "offset": 0,
+      "slot": "10",
+      "type": "t_mapping(t_contract(IAdapter),t_bool)"
+    },
+    {
+      "label": "isInboundAdapter",
+      "offset": 0,
+      "slot": "11",
+      "type": "t_mapping(t_contract(IAdapter),t_bool)"
+    },
+    {
+      "label": "receivedDisputes",
+      "offset": 0,
+      "slot": "12",
+      "type": "t_mapping(t_bytes32,t_struct(ReceivedDispute)_storage)"
+    },
+    {
+      "label": "minThreshold",
+      "offset": 0,
+      "slot": "13",
+      "type": "t_uint256"
+    },
+    {
+      "label": "creationTimeout",
+      "offset": 0,
+      "slot": "14",
+      "type": "t_uint256"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_uint256)dyn_storage": {
+      "base": "t_uint256",
+      "encoding": "dynamic_array",
+      "label": "uint256[]",
+      "numberOfBytes": "32"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_bytes32": {
+      "encoding": "inplace",
+      "label": "bytes32",
+      "numberOfBytes": "32"
+    },
+    "t_contract(IAdapter)": {
+      "encoding": "inplace",
+      "label": "contract IAdapter",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IArbitratorV2)": {
+      "encoding": "inplace",
+      "label": "contract IArbitratorV2",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IReporter)": {
+      "encoding": "inplace",
+      "label": "contract IReporter",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IYaho)": {
+      "encoding": "inplace",
+      "label": "contract IYaho",
+      "numberOfBytes": "20"
+    },
+    "t_mapping(t_bytes32,t_struct(ReceivedDispute)_storage)": {
+      "encoding": "mapping",
+      "key": "t_bytes32",
+      "label": "mapping(bytes32 => struct HomeGateway.ReceivedDispute)",
+      "numberOfBytes": "32",
+      "value": "t_struct(ReceivedDispute)_storage"
+    },
+    "t_mapping(t_bytes32,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_bytes32",
+      "label": "mapping(bytes32 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_contract(IAdapter),t_bool)": {
+      "encoding": "mapping",
+      "key": "t_contract(IAdapter)",
+      "label": "mapping(contract IAdapter => bool)",
+      "numberOfBytes": "32",
+      "value": "t_bool"
+    },
+    "t_mapping(t_uint256,t_bytes32)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => bytes32)",
+      "numberOfBytes": "32",
+      "value": "t_bytes32"
+    },
+    "t_mapping(t_uint256,t_struct(Oracle)_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct HomeGateway.Oracle)",
+      "numberOfBytes": "32",
+      "value": "t_struct(Oracle)_storage"
+    },
+    "t_struct(Oracle)_storage": {
+      "encoding": "inplace",
+      "label": "struct HomeGateway.Oracle",
+      "members": [
+        {
+          "label": "outboundReporter",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_contract(IReporter)"
+        },
+        {
+          "label": "outboundAdapter",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_contract(IAdapter)"
+        },
+        {
+          "label": "inboundAdapter",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_contract(IAdapter)"
+        }
+      ],
+      "numberOfBytes": "96"
+    },
+    "t_struct(ReceivedDispute)_storage": {
+      "encoding": "inplace",
+      "label": "struct HomeGateway.ReceivedDispute",
+      "members": [
+        {
+          "label": "created",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_bool"
+        },
+        {
+          "label": "threshold",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "label": "oracleIDs",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_array(t_uint256)dyn_storage"
+        },
+        {
+          "label": "creationFailed",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_bool"
+        },
+        {
+          "label": "receivedAt",
+          "offset": 1,
+          "slot": "3",
+          "type": "t_uint64"
+        },
+        {
+          "label": "messageHash",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_bytes32"
+        }
+      ],
+      "numberOfBytes": "160"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    },
+    "t_uint64": {
+      "encoding": "inplace",
+      "label": "uint64",
+      "numberOfBytes": "8"
+    }
+  }
+}
