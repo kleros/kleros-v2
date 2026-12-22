@@ -107,11 +107,34 @@ describe("configuration loading", () => {
     const badWait = writeConfig((c) => (c.platform = { executor: { waitMs: "soon" as never } }));
     expect(
       errorOf(() => loadConfig({ GATEWAY_BALANCER_CONFIG: badWait }, { requireSecrets: false })).message
-    ).toContain("platform.executor.waitMs: Expected number, received string");
+    ).toContain("platform.executor.waitMs: Invalid input: expected number, received string");
     const badGas = writeConfig((c) => (c.platform = { gas: { minimumReserveWei: { "42161": "0.01" as never } } }));
     expect(errorOf(() => loadConfig({ GATEWAY_BALANCER_CONFIG: badGas }, { requireSecrets: false })).message).toContain(
       "platform.gas.minimumReserveWei.42161"
     );
+  });
+
+  it("names the expected form of a value that fits no option of a union, and of an invalid record key", () => {
+    const load = (path: string) =>
+      errorOf(() => loadConfig({ GATEWAY_BALANCER_CONFIG: path }, { requireSecrets: false }));
+    const badCollected = writeConfig((c) => (c.topology.pairs[0]!.collectedAssets[0]!.address = "nat" as never));
+    expect(load(badCollected).problems).toEqual([
+      'topology.pairs[0].collectedAssets[0].address: expected "native" or a 0x-prefixed 20-byte hex address',
+    ]);
+    const badLimit = writeConfig((c) => {
+      c.lifi = { limits: [{ chainId: 8453, asset: "0x12" as never, decimals: 18, perTransfer: "1", daily: "2" }] };
+    });
+    expect(load(badLimit).problems).toEqual([
+      'lifi.limits[0].asset: expected "native" or a 0x-prefixed 20-byte hex address',
+    ]);
+    const feeds = (value: unknown) =>
+      writeConfig((c) => (c.rates = { providers: [{ id: "chainlink", chainId: 42161, feeds: value as never }] }));
+    expect(load(feeds({ ETH: "0x12" })).problems).toEqual([
+      'rates.providers[0].feeds.ETH: expected a 0x-prefixed 20-byte hex address or { "address", "freshnessSeconds" }',
+    ]);
+    expect(load(feeds({ eth: `0x${"1".repeat(40)}` })).problems).toEqual([
+      "rates.providers[0].feeds.eth: expected an upper-case symbol such as ETH or USDC",
+    ]);
   });
 
   it("fails the load on validateTopology problems", () => {

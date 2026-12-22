@@ -15,14 +15,14 @@ export const slackProviderSchema = z
     /** Per-provider floor on top of the global one. */
     minSeverity: severitySchema.default("info"),
   })
-  .default({});
+  .prefault({});
 
 export const telegramProviderSchema = z
   .object({
     /** The Telegram adapter is deferred; enabling it is refused at startup. */
     enabled: z.literal(false).default(false),
   })
-  .default({});
+  .prefault({});
 
 function isLoopback(host: string): boolean {
   return host === "localhost" || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
@@ -30,7 +30,8 @@ function isLoopback(host: string): boolean {
 
 /**
  * Owned by the platform: scheduling, confirmations, retry/backoff, gas reserves, notifications, journal
- * path, health. Every field has a default, so `"platform": {}` is a valid section.
+ * path, health. Every field has a default, so `"platform": {}` is a valid section. An absent object is parsed as `{}`
+ * (`.prefault({})`), so it takes every default nested in it.
  */
 export const platformConfigSchema = z
   .object({
@@ -50,7 +51,7 @@ export const platformConfigSchema = z
             factor: z.number().min(1).default(2),
             maxMs: positiveMs.default(1_800_000),
           })
-          .default({}),
+          .prefault({}),
         /** How long shutdown waits for the in-flight tick; the container stop timeout must exceed it. */
         stopTimeoutMs: positiveMs.default(60_000),
         /**
@@ -61,7 +62,7 @@ export const platformConfigSchema = z
          */
         failingAfterMs: positiveMs.default(900_000),
       })
-      .default({}),
+      .prefault({}),
     executor: z
       .object({
         /**
@@ -87,20 +88,20 @@ export const platformConfigSchema = z
         replayMaxAgeMs: positiveMs.default(600_000),
         replayMinAttempts: z.number().int().min(1).default(2),
       })
-      .default({}),
+      .prefault({}),
     ownership: z
       .object({
         heartbeatMs: positiveMs.default(15_000),
         /** A row whose heartbeat is older than this is taken over. */
         staleAfterMs: positiveMs.default(180_000),
       })
-      .default({}),
+      .prefault({}),
     gas: z
       .object({
         intervalMs: positiveMs.default(300_000),
         /** Minimum reserve (native balance minus ledger `eoa` native holdings) per chain id, in wei. */
         minimumReserveWei: z.record(z.string().regex(/^[0-9]+$/), weiSchema).default({}),
-        defaultMinimumReserveWei: weiSchema.default("5000000000000000"),
+        defaultMinimumReserveWei: weiSchema.prefault("5000000000000000"),
         /**
          * How long a chain's head, as the gas monitor reads it every `intervalMs`, may show no higher block before
          * the chain counts as frozen: a critical per chain and a liveness problem that makes `/healthz` answer 503.
@@ -108,7 +109,7 @@ export const platformConfigSchema = z
          */
         frozenHeadAfterMs: positiveMs.default(900_000),
       })
-      .default({}),
+      .prefault({}),
     notifications: z
       .object({
         minSeverity: severitySchema.default("info"),
@@ -118,9 +119,9 @@ export const platformConfigSchema = z
             slack: slackProviderSchema,
             telegram: telegramProviderSchema,
           })
-          .default({}),
+          .prefault({}),
       })
-      .default({}),
+      .prefault({}),
     health: z
       .object({
         enabled: z.boolean().default(true),
@@ -130,38 +131,38 @@ export const platformConfigSchema = z
         /** Explicit opt-in to bind `host` to a non-loopback address (for example behind a private network). */
         allowNonLoopback: z.boolean().default(false),
       })
-      .default({}),
+      .prefault({}),
     http: z
       .object({
         /** Timeout of every `ports.fetch` request. */
         timeoutMs: positiveMs.default(30_000),
       })
-      .default({}),
+      .prefault({}),
   })
   .superRefine((value, ctx) => {
     const { heartbeatMs, staleAfterMs } = value.ownership;
     const floor = Math.max(3 * heartbeatMs, value.executor.waitMs + value.schedule.stopTimeoutMs + 1);
     if (staleAfterMs < floor) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["ownership", "staleAfterMs"],
         message: `must be at least ${floor} (3 x heartbeatMs and above executor.waitMs + schedule.stopTimeoutMs)`,
       });
     }
     if (!value.health.allowNonLoopback && !isLoopback(value.health.host)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["health", "host"],
         message: "is not a loopback address; the health endpoint is unauthenticated, set health.allowNonLoopback",
       });
     }
     if (value.schedule.stopTimeoutMs <= value.executor.waitMs) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["schedule", "stopTimeoutMs"],
         message: "must exceed executor.waitMs so an in-flight confirmation wait can finish",
       });
     }
   })
-  .default({});
+  .prefault({});
 export type PlatformConfig = z.infer<typeof platformConfigSchema>;

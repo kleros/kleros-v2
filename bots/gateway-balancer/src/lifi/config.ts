@@ -6,7 +6,9 @@ const addressSchema = z
   .string()
   .regex(/^0x[0-9a-fA-F]{40}$/, "expected a 0x-prefixed 20-byte hex address")
   .transform((value) => value as Address);
-const assetAddressSchema = z.union([z.literal("native"), addressSchema]);
+const assetAddressSchema = z.union([z.literal("native"), addressSchema], {
+  error: 'expected "native" or a 0x-prefixed 20-byte hex address',
+});
 
 const decimalAmount = z.string().regex(/^\d+(\.\d+)?$/, 'expected a decimal amount such as "0.5"');
 const chainAddress = z.object({ chainId: z.number().int().positive(), address: addressSchema });
@@ -38,7 +40,7 @@ const routeClassSchema = z.object({
  */
 export const lifiConfigSchema = z
   .object({
-    endpoint: z.string().url().default("https://li.quest/v1"),
+    endpoint: z.url().default("https://li.quest/v1"),
     /** Sent as LI.FI's `integrator` parameter when set; not a secret. */
     integrator: z.string().min(1).optional(),
     /** LI.FI's per-request slippage parameter (fraction); the operation-level budget is `maxLossBps`. */
@@ -86,7 +88,7 @@ export const lifiConfigSchema = z
       .array(z.object({ chainId: z.number().int().positive(), address: addressSchema, decimals: z.number().int() }))
       .default([]),
     /** Maps token symbols onto price-oracle symbols for the baseline and fee normalization. */
-    priceSymbols: z.record(z.string()).default({ WETH: "ETH", "USDC.e": "USDC", USDbC: "USDC" }),
+    priceSymbols: z.record(z.string(), z.string()).default({ WETH: "ETH", "USDC.e": "USDC", USDbC: "USDC" }),
     /** A quote older than this is requoted (against the original baseline) before the send. */
     quoteMaxAgeSeconds: z.number().int().positive().default(120),
     /** Minimum time between two status polls of one transfer. */
@@ -109,6 +111,6 @@ export const lifiConfigSchema = z
     /** Route classes the `lifi-probe` quotes; derived from the topology when empty. */
     routeClasses: z.array(routeClassSchema).default([]),
   })
-  .default({});
+  .prefault({});
 export type LifiConfig = z.infer<typeof lifiConfigSchema>;
 export type RouteClass = z.infer<typeof routeClassSchema>;

@@ -19,7 +19,9 @@ export const addressSchema = z
   .regex(/^0x[0-9a-fA-F]{40}$/, "expected a 0x-prefixed 20-byte hex address")
   .transform((value) => value as Address);
 
-export const assetAddressSchema = z.union([z.literal("native"), addressSchema]);
+export const assetAddressSchema = z.union([z.literal("native"), addressSchema], {
+  error: 'expected "native" or a 0x-prefixed 20-byte hex address',
+});
 
 export const chainConfigSchema = z.object({
   id: z.number().int().positive(),

@@ -56,7 +56,7 @@ export const reporterConfigSchema = z
       }
     }
   })
-  .default({});
+  .prefault({});
 export type ReporterConfig = z.infer<typeof reporterConfigSchema>;
 
 /** A route's balance thresholds in the smallest unit of its chain's native token. */

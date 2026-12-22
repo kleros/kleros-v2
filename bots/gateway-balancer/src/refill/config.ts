@@ -6,7 +6,7 @@ const decimalAmount = z.string().regex(/^\d+(\.\d+)?$/, 'expected a decimal amou
 
 /** The HomeGateway is funded by a plain native transfer; it has no deposit function. `"function"` is rejected. */
 const depositMethodSchema = z.literal("nativeTransfer", {
-  errorMap: () => ({ message: 'depositMethod must be "nativeTransfer" (the HomeGateway has no deposit function)' }),
+  error: 'depositMethod must be "nativeTransfer" (the HomeGateway has no deposit function)',
 });
 
 const pairOverrideSchema = z.object({
@@ -15,7 +15,7 @@ const pairOverrideSchema = z.object({
   lowWaterCases: z.number().int().positive().optional(),
   targetCases: z.number().int().positive().optional(),
   /** Per collected-asset symbol: amounts below this are deferred (uneconomical to withdraw and bridge). */
-  economicMinimums: z.record(decimalAmount).optional(),
+  economicMinimums: z.record(z.string(), decimalAmount).optional(),
   depositMethod: depositMethodSchema.optional(),
 });
 
@@ -31,7 +31,7 @@ export const refillConfigSchema = z
     lowWaterCases: z.number().int().positive().default(20),
     /** Nominal capacity; a sweep that cannot reach it is a partial refill and notifies. */
     targetCases: z.number().int().positive().default(100),
-    economicMinimums: z.record(decimalAmount).default({ ETH: "0.002", USDC: "5" }),
+    economicMinimums: z.record(z.string(), decimalAmount).default({ ETH: "0.002", USDC: "5" }),
     /** How the HomeGateway is funded: a plain native transfer to its `receive()`, the only method. */
     depositMethod: depositMethodSchema.default("nativeTransfer"),
     /**
@@ -41,9 +41,9 @@ export const refillConfigSchema = z
     maxAmbiguousDeferrals: z.number().int().positive().default(10),
     /** ...or for at most this long after the first one of the run, whichever comes first. */
     ambiguousDeferralMaxAgeSeconds: z.number().int().positive().default(3600),
-    pairs: z.record(pairOverrideSchema).default({}),
+    pairs: z.record(z.string(), pairOverrideSchema).default({}),
   })
-  .default({});
+  .prefault({});
 export type RefillConfig = z.infer<typeof refillConfigSchema>;
 
 /**
@@ -57,7 +57,7 @@ export const refundConfigSchema = z
     holdDays: z.number().int().positive().default(30),
   })
   .strict()
-  .default({});
+  .prefault({});
 export type RefundConfig = z.infer<typeof refundConfigSchema>;
 export type DepositMethodConfig = z.infer<typeof depositMethodSchema>;
 

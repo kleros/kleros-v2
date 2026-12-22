@@ -114,25 +114,23 @@ const quoteBodySchema = z.object({
   transactionId: z.string().optional(),
 });
 
-const errorBodySchema = z.object({ message: z.string().optional(), code: z.number().optional() }).passthrough();
+const errorBodySchema = z.looseObject({ message: z.string().optional(), code: z.number().optional() });
 
-const statusBodySchema = z
-  .object({
-    status: z.string(),
-    substatus: z.string().optional(),
-    substatusMessage: z.string().optional(),
-    tool: z.string().optional(),
-    receiving: z
-      .object({
-        txHash: z.string().optional(),
-        chainId: z.number().optional(),
-        amount: intString.optional(),
-        token: tokenSchema.optional(),
-      })
-      .partial()
-      .optional(),
-  })
-  .passthrough();
+const statusBodySchema = z.looseObject({
+  status: z.string(),
+  substatus: z.string().optional(),
+  substatusMessage: z.string().optional(),
+  tool: z.string().optional(),
+  receiving: z
+    .object({
+      txHash: z.string().optional(),
+      chainId: z.number().optional(),
+      amount: intString.optional(),
+      token: tokenSchema.optional(),
+    })
+    .partial()
+    .optional(),
+});
 
 export type LifiToken = z.infer<typeof tokenSchema>;
 

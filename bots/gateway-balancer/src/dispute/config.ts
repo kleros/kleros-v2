@@ -25,12 +25,12 @@ const gasUnits = positiveInt.transform((value) => BigInt(value));
  */
 const gasCapsSchema = z
   .object({
-    createReceivedDispute: gasUnits.default(3_000_000),
-    executeRuling: gasUnits.default(1_000_000),
-    sendCreationFailure: gasUnits.default(3_000_000),
+    createReceivedDispute: gasUnits.prefault(3_000_000),
+    executeRuling: gasUnits.prefault(1_000_000),
+    sendCreationFailure: gasUnits.prefault(3_000_000),
   })
   .strict()
-  .default({});
+  .prefault({});
 
 const executeRulingSchema = z
   .object({
@@ -49,7 +49,7 @@ const executeRulingSchema = z
     recheckMs: positiveMs.default(21_600_000),
   })
   .strict()
-  .default({});
+  .prefault({});
 
 const creationFailureSchema = z
   .object({
@@ -66,7 +66,7 @@ const creationFailureSchema = z
     marginSeconds: z.number().int().min(0).default(300),
   })
   .strict()
-  .default({});
+  .prefault({});
 
 const backoffSchema = z
   .object({
@@ -80,7 +80,7 @@ const backoffSchema = z
     warnAfterAttempts: positiveInt.default(3),
   })
   .strict()
-  .default({});
+  .prefault({});
 
 export const pairDisputeConfigSchema = z
   .object({
@@ -119,13 +119,13 @@ export const pairDisputeConfigSchema = z
   .superRefine((pair, ctx) => {
     if (pair.enabled && pair.homeStartBlock === undefined) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["homeStartBlock"],
         message: "is required when the pair is enabled: the HomeGateway's deployment block",
       });
     }
     if (pair.backoff.maxMs < pair.backoff.initialMs) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["backoff", "maxMs"], message: "must be at least initialMs" });
+      ctx.addIssue({ code: "custom", path: ["backoff", "maxMs"], message: "must be at least initialMs" });
     }
   });
 
@@ -152,7 +152,7 @@ export const disputeConfigSchema = z
     pairs: z.record(z.string().min(1), pairDisputeConfigSchema).default({}),
   })
   .strict()
-  .default({});
+  .prefault({});
 
 export type DisputeConfig = z.infer<typeof disputeConfigSchema>;
 export type PairDisputeConfig = z.infer<typeof pairDisputeConfigSchema>;

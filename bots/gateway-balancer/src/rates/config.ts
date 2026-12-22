@@ -18,16 +18,19 @@ const symbol = z.string().regex(/^[A-Z0-9]+$/, "expected an upper-case symbol su
  * A Chainlink feed: its address, or the address with its own freshness limit. Feeds have different heartbeats
  * (USDC/USD updates every 24 h, ETH/USD far more often), so one limit for every feed marks the slow ones stale.
  */
-const chainlinkFeedSchema = z.union([
-  address,
-  z
-    .object({
-      address,
-      /** Seconds after `updatedAt` the answer is stale: the feed's heartbeat plus a margin. */
-      freshnessSeconds: z.number().int().positive().optional(),
-    })
-    .strict(),
-]);
+const chainlinkFeedSchema = z.union(
+  [
+    address,
+    z
+      .object({
+        address,
+        /** Seconds after `updatedAt` the answer is stale: the feed's heartbeat plus a margin. */
+        freshnessSeconds: z.number().int().positive().optional(),
+      })
+      .strict(),
+  ],
+  { error: 'expected a 0x-prefixed 20-byte hex address or { "address", "freshnessSeconds" }' }
+);
 
 const chainlinkProviderSchema = z
   .object({
@@ -58,7 +61,7 @@ const apiKeyEnvSchema = z
   .string()
   .min(1)
   .refine((name) => !RESERVED_ENV_NAMES.includes(name), {
-    message: "names a reserved variable (the private key or the configuration path), not an API key",
+    error: "names a reserved variable (the private key or the configuration path), not an API key",
   });
 
 const coingeckoProviderSchema = z
@@ -67,7 +70,7 @@ const coingeckoProviderSchema = z
     source: z.string().min(1).optional(),
     enabled: z.boolean().default(true),
     /** `https://pro-api.coingecko.com` with `apiKeyHeader: "x-cg-pro-api-key"` for a paid plan. */
-    baseUrl: z.string().url().default("https://api.coingecko.com"),
+    baseUrl: z.url().default("https://api.coingecko.com"),
     /** Name of the environment variable holding the API key; no key is sent when absent or empty. */
     apiKeyEnv: apiKeyEnvSchema.optional(),
     apiKeyHeader: z.enum(["x-cg-demo-api-key", "x-cg-pro-api-key"]).default("x-cg-demo-api-key"),
@@ -149,7 +152,7 @@ export const ratesConfigSchema = z
       const source = providerSource(provider);
       if (seen.has(source)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["providers", index, "source"],
           message: `duplicate price source ${source}`,
         });
@@ -157,7 +160,7 @@ export const ratesConfigSchema = z
       seen.add(source);
     });
   })
-  .default({});
+  .prefault({});
 
 export type RatesConfig = z.infer<typeof ratesConfigSchema>;
 export type PriceProviderConfig = z.infer<typeof priceProviderConfigSchema>;

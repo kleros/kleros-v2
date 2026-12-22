@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ZodIssue } from "zod";
+import type { z } from "zod";
 import { appConfigSchema, type AppConfig, type ChainConfig } from "../../config/schema";
 import { validateTopology } from "../../config/validate";
 import type { ChainId, Hex } from "../../domain";
@@ -26,15 +26,17 @@ export interface Secrets {
 }
 
 /** `topology.pairs[0].foreignGateway`. */
-export function jsonPath(path: ReadonlyArray<string | number>): string {
+export function jsonPath(path: ReadonlyArray<PropertyKey>): string {
   return path.reduce<string>(
-    (acc, part) => (typeof part === "number" ? `${acc}[${part}]` : acc ? `${acc}.${part}` : part),
+    (acc, part) => (typeof part === "number" ? `${acc}[${part}]` : acc ? `${acc}.${String(part)}` : String(part)),
     ""
   );
 }
 
-function describeIssue(issue: ZodIssue): string {
-  return `${jsonPath(issue.path) || "(root)"}: ${issue.message}`;
+function describeIssue(issue: z.core.$ZodIssue): string {
+  // A record key its schema refuses is one issue at the key; the key schema's own issues say what was expected.
+  const message = issue.code === "invalid_key" ? issue.issues.map((inner) => inner.message).join("; ") : issue.message;
+  return `${jsonPath(issue.path) || "(root)"}: ${message}`;
 }
 
 /** Parses and validates a configuration value (the file's JSON). Throws `ConfigError` naming each JSON path. */
