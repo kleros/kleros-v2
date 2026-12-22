@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Vm} from "forge-std/Test.sol";
 import {HomeGateway} from "../../src/gateway/HomeGateway.sol";
 import {ForeignGateway} from "../../src/gateway/ForeignGateway.sol";
 import {IForeignGateway} from "../../src/gateway/interfaces/IForeignGateway.sol";
+import {IHomeGateway} from "../../src/gateway/interfaces/IHomeGateway.sol";
 import {GatewayLightbulb} from "../../src/gateway/mock/GatewayLightbulb.sol";
-import {IArbitrableV2} from "../../src/arbitration/interfaces/IArbitrableV2.sol";
+import {IArbitrableV2, IArbitratorV2} from "../../src/arbitration/interfaces/IArbitrableV2.sol";
+import {IYaho} from "@kleros/veashi-sdk/contracts/interfaces/IYaho.sol";
 import {Message} from "@kleros/veashi-sdk/contracts/interfaces/IMessage.sol";
 import {GatewayHarness} from "./gateway/GatewayHarness.sol";
 import "../../src/libraries/Constants.sol";
@@ -96,6 +99,76 @@ contract GatewayRoundTripTest is GatewayHarness {
         assertEq(owner.balance, ownerBalance + feesForJurors, "owner refunded");
         vm.expectRevert(ForeignGateway.NoRefundPending.selector);
         lightbulb.claimRefund(disputeID);
+    }
+
+    /// @dev A lightbulb's own template reaches the court: the dispute message it relays through the ForeignGateway
+    /// carries its template ID, its template URI and its dispute ID as the external dispute ID; the HomeGateway's
+    /// `DisputeRequest` carries the template ID and URI, with that external dispute ID hashed with the foreign chain ID
+    /// and the lightbulb's address, and its `CrossChainDisputeIncoming` the template ID. The template ID differs
+    /// from the harness's `TEMPLATE_ID` and from 0, so a template that is dropped, or taken from elsewhere, fails.
+    function test_roundTrip_lightbulb_carriesItsTemplate() public {
+        uint256 templateId = 197;
+        string memory templateUri = "/ipfs/lightbulb-template";
+        bytes memory extraData = abi.encode(uint256(MIRRORED_COURT), uint256(3));
+        GatewayLightbulb lightbulb = new GatewayLightbulb(
+            IForeignGateway(address(foreignGateway)),
+            extraData,
+            templateId,
+            templateUri
+        );
+        address owner = makeAddr("owner");
+        vm.deal(owner, 1 ether);
+        uint256 cost = foreignGateway.arbitrationCost(extraData);
+
+        // Foreign chain: the dispute message Yaho dispatched.
+        vm.recordLogs();
+        vm.prank(owner);
+        uint256 disputeID = lightbulb.requestSwitch{value: cost}();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 disputeMessageId;
+        Message memory disputeMessage;
+        for (uint256 i = 0; i < logs.length; i++) {
+            Vm.Log memory log = logs[i];
+            if (log.emitter == address(foreignYaho) && log.topics[0] == IYaho.MessageDispatched.selector) {
+                disputeMessageId = uint256(log.topics[1]);
+                disputeMessage = abi.decode(log.data, (Message));
+            }
+        }
+        assertEq(disputeMessage.receiver, address(homeGateway), "dispute receiver");
+        IForeignGateway.DisputeMessage memory message = abi.decode(
+            disputeMessage.data,
+            (IForeignGateway.DisputeMessage)
+        );
+        assertEq(message.foreignArbitrable, address(lightbulb), "message arbitrable");
+        assertEq(message.foreignDisputeID, disputeID, "message dispute ID");
+        assertEq(message.externalDisputeID, disputeID, "message external dispute ID");
+        assertEq(message.templateId, templateId, "message template ID");
+        assertEq(message.templateUri, templateUri, "message template URI");
+
+        // Home chain: both court events of the created dispute carry the lightbulb's template ID.
+        _deliver(homeYaru, foreignYaho, disputeMessageId, disputeMessage);
+        uint256 foreignChainID = homeGateway.foreignChainID();
+        uint256 homeDisputeID = ruler.getNextDisputeID();
+        uint256 externalDisputeID = uint256(keccak256(abi.encodePacked(foreignChainID, address(lightbulb), disputeID)));
+        vm.expectEmit(true, true, true, true, address(homeGateway));
+        emit IArbitrableV2.DisputeRequest(
+            IArbitratorV2(address(ruler)),
+            homeDisputeID,
+            externalDisputeID,
+            templateId,
+            templateUri
+        );
+        vm.expectEmit(true, true, true, true, address(homeGateway));
+        emit IHomeGateway.CrossChainDisputeIncoming(
+            IArbitratorV2(address(ruler)),
+            foreignChainID,
+            address(lightbulb),
+            disputeID,
+            homeDisputeID,
+            templateId
+        );
+        vm.prank(other);
+        assertEq(homeGateway.createReceivedDispute(message), homeDisputeID, "home dispute ID");
     }
 
     function _roundTrip(bytes memory _extraData, bool _defaultSelection) internal {
