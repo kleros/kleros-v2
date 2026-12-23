@@ -24,6 +24,7 @@ import JurorLink from "components/JurorLink";
 import { ExternalLink } from "./ExternalLink";
 import { InternalLink } from "./InternalLink";
 import MarkdownRenderer from "./MarkdownRenderer";
+import UnverifiedLink from "./UnverifiedLink";
 
 const StyledCard = styled(Card)`
   width: 100%;
@@ -161,6 +162,10 @@ const StyledInternalLink = styled(InternalLink)`
 
 const FileLinkContainer = styled.div`
   margin-left: auto;
+
+  svg {
+    width: 16px;
+  }
 `;
 
 const StyledJurorInternalLink = styled(InternalLink)`
@@ -210,6 +215,8 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
 }) => {
   const { i18n } = useTranslation();
   const { id } = useParams();
+  const hasFile = typeof fileURI === "string" && fileURI.trim() !== "" && fileURI !== "-";
+  const fileUrl = hasFile && fileURI ? getIpfsUrl(fileURI) : null;
   const profileLink = `/profile/stakes/1?address=${sender}`;
 
   const transactionExplorerLink = useMemo(() => {
@@ -247,12 +254,19 @@ const EvidenceCard: React.FC<IEvidenceCard> = ({
             </StyledExternalLink>
           )}
         </BottomLeftContent>
-        {fileURI && fileURI !== "-" ? (
+        {fileUrl ? (
           <FileLinkContainer>
-            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.evidence_file&url=${getIpfsUrl(fileURI)}`}>
+            <StyledInternalLink to={`/attachment/?disputeId=${id}&title=misc.evidence_file&url=${fileUrl}`}>
               <AttachmentIcon />
               <AttachedFileText />
             </StyledInternalLink>
+          </FileLinkContainer>
+        ) : hasFile ? (
+          <FileLinkContainer>
+            <UnverifiedLink value={fileURI}>
+              <AttachmentIcon />
+              <AttachedFileText />
+            </UnverifiedLink>
           </FileLinkContainer>
         ) : null}
       </BottomShade>
