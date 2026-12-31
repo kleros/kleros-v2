@@ -32,6 +32,7 @@ export const usePopulatedDisputeData = (disputeID?: string, arbitrableAddress?: 
   const { graphqlBatcher } = useGraphqlBatcher();
   const isEnabled =
     !isUndefined(disputeID) &&
+    !isUndefined(arbitrableAddress) &&
     !isUndefined(disputeData) &&
     !isUndefined(disputeData?.dispute) &&
     !isUndefined(disputeData.dispute?.arbitrableChainId) &&
