@@ -80,7 +80,7 @@
     "undici@npm:7.3.0": "npm:7.5.0",
     "viem@npm:2.x": "npm:^2.23.2",
     "@zksync/contracts": "npm:empty-npm-package@1.0.0",
-    "@graphprotocol/graph-cli/glob": "^11.1.0",
+    "@graphprotocol/graph-cli/glob": "^15.0.0",
     "@graphprotocol/graph-cli/immutable": "^5.1.5",
     "@graphprotocol/graph-cli/undici": "^7.24.0",
     "picomatch": "^4.0.4",
